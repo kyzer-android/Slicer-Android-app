@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@{"message":"GitHub access to this repository is not enabled for this session
+      - uses: actions/checkout@v7
 
       - name: Construire
         run: docker build --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" -t "$IMAGE:$GITHUB_SHA" server
