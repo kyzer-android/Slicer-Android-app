@@ -171,3 +171,16 @@ def test_settings_file_survives_garbage(settings) -> None:
     (settings.data_dir / "settings.json").write_text("{abîmé")
     assert create_app(settings)
     assert json.dumps(settings.printer_host) == '""'
+
+
+def test_forgotten_purge_tower_is_sliced_again(phone: TestClient, tmp_path: Path) -> None:
+    """Le slicer oublie la tour aux deux premiers essais."""
+    script = tmp_path / "AppRun"
+    script.write_text(
+        '#!/bin/sh\nwhile [ "$1" != --outputdir ]; do shift; done\n'
+        f'echo x >> {tmp_path}/essais\n[ $(wc -l < {tmp_path}/essais) -ge 3 ] && T=1 || T=0\n'
+        f'(cat {tmp_path}/faux.gcode; echo "; enable_prime_tower = $T") > "$2/plate_1.gcode"\n')
+    phone.output("T0\nT1")
+    job = slice_model(phone, [0, 1, None, None], bambu_project(paint=[1, 2, 1, 1, 1, 1]))
+    assert (tmp_path / "essais").read_text().count("x") == 3
+    assert job["warnings"] == []

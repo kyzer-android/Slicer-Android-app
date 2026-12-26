@@ -65,6 +65,20 @@ REASONS = {
 }
 
 
+# ElegooSlicer 1.5.3.5 compte parfois mal les filaments d'une pièce peinte
+# (ModelVolume::get_extruders relit un cache jamais rempli). S'il croit n'en voir
+# qu'un, il retire la tour de purge sans le dire. Le même fichier passe à l'essai
+# suivant ; c'est aussi bien plus rare avec le journal complet (--debug 5).
+TOWER_TRIES = 6
+
+
+def lost_tower(expected: dict[str, Any], final: dict[str, str], tools: list[int]) -> bool:
+    return (
+        len(tools) > 1 and str(expected.get("enable_prime_tower")) == "1"
+        and expected.get("print_sequence") != "by object" and str(expected.get("spiral_mode")) != "1"
+        and final.get("enable_prime_tower") == "0")
+
+
 def _new_id() -> str:
     return uuid.uuid4().hex[:12]
 
@@ -265,7 +279,7 @@ class JobStore:
         plate_index = request["plate_index"]
         filaments = [self.presets.require("filament", name) for name in request["filaments"]]
         base = [
-            "--debug", "2", "--datadir", str(work / "datadir"),
+            "--debug", "5", "--datadir", str(work / "datadir"),
             "--slice", str(plate_index), "--outputdir", str(out), "--export-3mf", "result.3mf",
         ]
         if info["kind"] == "3mf":
@@ -278,14 +292,22 @@ class JobStore:
             notes = []
             args, expected = self._stl_arguments(base, work, model, request, filaments[0])
 
-        self._run(args, work)
-        produced = sorted(out.glob("*.gcode"))
-        if not produced:
-            raise AppError("Le slicer n'a produit aucun G-code : " + self._reason(out))
         result = folder / "result.gcode"
-        shutil.move(produced[0], result)
-        final = read_config(result)
-        tools = read_tools(result)
+        for _ in range(TOWER_TRIES):
+            shutil.rmtree(out, ignore_errors=True)
+            out.mkdir()
+            self._run(args, work)
+            produced = sorted(out.glob("*.gcode"))
+            if not produced:
+                raise AppError("Le slicer n'a produit aucun G-code : " + self._reason(out))
+            shutil.move(produced[0], result)
+            final = read_config(result)
+            tools = read_tools(result)
+            if not lost_tower(expected, final, tools):
+                break
+            LOG.warning("tour de purge oubliée par le slicer, on recommence")
+        else:
+            raise AppError("Le slicer oublie la tour de purge de cette pièce multicolore. Réessaie.")
         warnings = notes + self._verify(expected, final, len(tools))
         warnings += self._embed_preview(folder, result, info, model, plate_index, filaments[0], request)
         stats = read_stats(result, len(filaments))
