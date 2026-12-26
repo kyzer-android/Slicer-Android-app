@@ -26,12 +26,14 @@ Il faut une machine **x86-64** avec Docker (ElegooSlicer n'existe pas pour ARM) 
 3. Lance :
 
    ```bash
-   docker compose up -d --build
+   docker compose up -d
    ```
 
 4. Ouvre `http://IP-DU-SERVEUR:8480` et saisis ton `API_TOKEN`.
 
-Avec Portainer : crée une stack depuis ce dépôt Git et saisis les mêmes variables dans « Environment variables ».
+Avec Portainer : colle `docker-compose.yml` dans une nouvelle stack et saisis les mêmes variables dans « Environment variables ».
+
+L'image est construite et testée par GitHub Actions, puis publiée sur `ghcr.io/kyzer-android/slicer-android-app`. Pour la construire toi-même : `docker build -t slicer-centauri server`.
 
 > **Réseau local uniquement.** L'API est en HTTP simple et commande une machine qui chauffe. Ne l'expose pas sur Internet.
 

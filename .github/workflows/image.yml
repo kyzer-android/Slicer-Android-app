@@ -1,0 +1,52 @@
+# Construit l'image du serveur, la teste, puis la publie sur ghcr.io.
+name: Image du serveur
+
+on:
+  push:
+    branches: [main, serveur-v1]
+    paths:
+      - "server/**"
+      - ".github/workflows/image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/kyzer-android/slicer-android-app
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@{"message":"GitHub access to this repository is not enabled for this session
+
+      - name: Construire
+        run: docker build --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" -t "$IMAGE:$GITHUB_SHA" server
+
+      # Dans l'image elle-même, avec un vrai tranchage de STL.
+      - name: Tester
+        run: |
+          docker run --rm --user root --entrypoint sh \
+            -v "$PWD/server/tests:/srv/tests:ro" \
+            -v "$PWD/server/pytest.ini:/srv/pytest.ini:ro" \
+            -v "$PWD/server/requirements-dev.txt:/srv/requirements-dev.txt:ro" \
+            -e SLICER_DIR=/opt/elegoo-slicer \
+            "$IMAGE:$GITHUB_SHA" -c '
+              /srv/venv/bin/pip install -q -r /srv/requirements-dev.txt &&
+              /srv/venv/bin/python -m pytest -q -p no:cacheprovider'
+
+      - name: Publier
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:latest"

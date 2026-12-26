@@ -1,8 +1,8 @@
 # Les valeurs viennent du fichier .env, ou des variables de la stack Portainer.
 services:
   slicer:
-    build: ./server
-    image: slicer-centauri:1
+    image: ghcr.io/kyzer-android/slicer-android-app:latest   # construite par GitHub Actions
+    pull_policy: always
     container_name: slicer-centauri
     platform: linux/amd64   # ElegooSlicer n'existe pas pour ARM
     restart: unless-stopped
