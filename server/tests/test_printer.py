@@ -63,6 +63,22 @@ def test_multicolour_start(linked: TestClient, fake: FakePrinter) -> None:
     assert linked.post("/api/printer/home").status_code == 409
 
 
+def test_remaining_time_while_heating(linked: TestClient, fake: FakePrinter) -> None:
+    """Mesuré sur une vraie Carbon 2 : 0 seconde restante pendant la chauffe."""
+    fake.files["b.gcode"] = {"filename": "b.gcode", "layer": 75, "print_time": 900}
+    fake.status["machine_status"] = {"status": 2, "sub_status": 1045, "progress": 0}
+    fake.status["print_status"] = {"filename": "b.gcode", "current_layer": 0, "remaining_time_sec": 0}
+
+    def job() -> dict:
+        return linked.app.state.printer._fresh()["job"]
+
+    assert (job()["remaining_s"], job()["layers"]) == (900, 75)
+    fake.status["print_status"].update(current_layer=3, remaining_time_sec=700)
+    assert job()["remaining_s"] == 700
+    fake.status["print_status"].update(filename="inconnu.gcode", current_layer=0, remaining_time_sec=0)
+    assert job()["remaining_s"] is None
+
+
 def test_multicolour_needs_trays(linked: TestClient, fake: FakePrinter) -> None:
     fake.trays = []
     upload(linked, b"T0\nT1\n")

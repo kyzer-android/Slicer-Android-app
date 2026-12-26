@@ -98,7 +98,9 @@ class Printer:
         self._status: dict[str, Any] = {}
         self._attributes: dict[str, Any] = {}
         self._canvas: dict[str, Any] = {}
+        # Connus par fichier : l'imprimante ne les redonne pas dans son état.
         self._layers: dict[str, int] = {}
+        self._estimates: dict[str, int] = {}
         self._lock = threading.RLock()
         self._pending: dict[int, tuple[threading.Event, dict[str, Any]]] = {}
         self._next_id = 0
@@ -210,6 +212,14 @@ class Printer:
             self._status = status
             self._canvas = canvas
             self._gaps = 0
+        # Impression lancée ailleurs, ou serveur redémarré entre-temps.
+        filename = (status.get("print_status") or {}).get("filename")
+        if filename and filename not in self._estimates:
+            try:
+                self._detail(filename)
+            except AppError:
+                pass  # un détail d'affichage ne doit pas couper la connexion
+            self._estimates.setdefault(filename, 0)
 
     def _close(self) -> None:
         client, self._client = self._client, None
@@ -364,7 +374,7 @@ class Printer:
                 "layer": job.get("current_layer"),
                 "layers": job.get("total_layer") or self._layers.get(filename),
                 "elapsed_s": job.get("print_duration"),
-                "remaining_s": job.get("remaining_time_sec"),
+                "remaining_s": self._remaining(job, machine),
             } if filename else None,
             "nozzle": _heater(raw.get("extruder")),
             "bed": _heater(raw.get("heater_bed")),
@@ -377,6 +387,18 @@ class Printer:
             "auto_refill": bool(canvas.get("auto_refill")),
             "trays": _trays(canvas),
         }
+
+    def _remaining(self, job: dict[str, Any], machine: dict[str, Any]) -> int | None:
+        """Temps restant.
+
+        L'imprimante annonce 0 tant qu'elle chauffe : on donne alors la durée
+        prévue par le slicer, ou rien si elle est inconnue.
+        """
+        remaining = job.get("remaining_time_sec")
+        started = job.get("progress", machine.get("progress")) or job.get("current_layer")
+        if remaining or started:
+            return remaining
+        return self._estimates.get(job.get("filename") or "") or None
 
     def _fresh(self) -> dict[str, Any]:
         """État relu sur l'imprimante, avant une action qui compte."""
@@ -391,7 +413,7 @@ class Printer:
 
     # ── Impression ──────────────────────────────────────────────────────────
 
-    def upload(self, path: Path, name: str) -> dict[str, Any]:
+    def upload(self, path: Path, name: str, duration_s: int = 0) -> dict[str, Any]:
         """Dépose un G-code, en une seule connexion HTTP.
 
         L'imprimante refuse une nouvelle connexion par morceau, et réessayer un
@@ -413,6 +435,7 @@ class Printer:
                         start += len(chunk)
             finally:
                 conn.close()
+            self._estimates[name] = duration_s
             detail = self._detail(name)
             if detail.get("size") not in (None, total):
                 raise AppError("L'imprimante n'a pas reçu le fichier en entier", 502)
@@ -453,6 +476,9 @@ class Printer:
         layers = detail.get("TotalLayers") or detail.get("layer") or detail.get("total_layer")
         if isinstance(layers, int):
             self._layers[name] = layers
+        duration = detail.get("print_time")
+        if isinstance(duration, (int, float)) and duration > 0:
+            self._estimates[name] = int(duration)
         return detail
 
     def start_print(

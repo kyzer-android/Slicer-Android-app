@@ -222,7 +222,7 @@ def create_app(settings: Settings) -> FastAPI:
     @api.post("/jobs/{job_id}/upload")
     def upload_job(job_id: str) -> dict[str, Any]:
         path, job = jobs.gcode(job_id)
-        return printer.upload(path, job["gcode_name"])
+        return printer.upload(path, job["gcode_name"], job["stats"]["print_time_s"])
 
     # ── Imprimante ──────────────────────────────────────────────────────────
 
