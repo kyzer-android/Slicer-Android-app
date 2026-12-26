@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import io
+import os
 import struct
 import sys
 import tempfile
@@ -53,7 +54,7 @@ def main() -> None:
     fake = fake_printer.FakePrinter()
     for tray, colour in zip(fake.trays, ("#F5F5F5", "#101010", "#FFFFFF", "#D02020"), strict=True):
         tray["filament_color"] = colour
-    env = {"API_TOKEN": TOKEN, "DATA_DIR": tempfile.mkdtemp()}
+    env = {**os.environ, "API_TOKEN": TOKEN, "DATA_DIR": tempfile.mkdtemp()}
     settings = replace(Settings.from_env(env), mqtt_port=fake.mqtt_port, http_port=fake.http_port, camera_port=fake.camera_port)
     uvicorn.run(create_app(settings), host="0.0.0.0", port=8000, log_level="warning")
 

@@ -2,6 +2,9 @@ package com.kyzer.slicer
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrElseNullable
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -34,8 +37,16 @@ class JourneyTest {
 
     private val tools = InstrumentationRegistry.getInstrumentation()
 
-    private fun wait(text: String, seconds: Long = 20) =
-        rule.waitUntilAtLeastOneExists(hasText(text, substring = true), seconds * 1000)
+    private fun wait(text: String, seconds: Long = 20) {
+        try {
+            rule.waitUntilAtLeastOneExists(hasText(text, substring = true), seconds * 1000)
+        } catch (e: ComposeTimeoutException) {
+            picture("99-echec")
+            val shown = rule.onAllNodes(hasText("", substring = true)).fetchSemanticsNodes()
+                .flatMap { it.config.getOrElseNullable(SemanticsProperties.Text) { null }.orEmpty() }
+            throw AssertionError("« $text » absent. À l'écran : ${shown.joinToString(" | ")}", e)
+        }
+    }
 
     /** Un bouton de la page, à ne pas confondre avec l'onglet du même nom. */
     private fun press(text: String) {

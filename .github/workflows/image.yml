@@ -139,6 +139,20 @@ jobs:
             android/app/build/outputs/connected_android_test_additional_output
             android/app/build/outputs/androidTest-results
           retention-days: 7
+      # Provisoire : les captures en petit dans le journal.
+      - if: always()
+        run: |
+          pip install -q --break-system-packages pillow
+          python3 - <<'PY'
+          import base64, io, pathlib
+          from PIL import Image
+          for f in sorted(pathlib.Path("android/app/build/outputs/connected_android_test_additional_output").rglob("*.png")):
+              image = Image.open(f).convert("RGB"); image.thumbnail((540, 1200))
+              out = io.BytesIO(); image.save(out, "JPEG", quality=70)
+              data = base64.b64encode(out.getvalue()).decode()
+              for i in range(0, len(data), 4000):
+                  print("IMG", f.stem, data[i:i + 4000])
+          PY
 
   publier:
     needs: essai
