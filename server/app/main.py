@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import binascii
 import hmac
+import json
 import logging
+import time
 from collections.abc import AsyncIterator, Callable, Generator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -22,8 +24,11 @@ from .errors import AppError
 from .presets import MAX_PRESET_BYTES, PresetStore
 from .printer import Printer
 from .slicer import JobStore
+from .store import Store
+from .trays import Trays
 
 STATIC = Path(__file__).parent / "static"
+ANDROID = Path(__file__).parent / "android"
 Plate = Literal["textured", "smooth"]
 
 
@@ -35,7 +40,9 @@ class Overrides(BaseModel):
 
 class JobRequest(BaseModel):
     model_id: str
-    filaments: list[str] = Field(min_length=1, max_length=16)
+    # L'appli envoie les bobines, une par couleur ; la page de test, des profils.
+    trays: list[int | None] | None = Field(None, min_length=1, max_length=16)
+    filaments: list[str] | None = Field(None, min_length=1, max_length=16)
     plate: Plate
     process: str | None = None
     plate_index: int = Field(1, ge=1, le=100)
@@ -51,6 +58,23 @@ class StartRequest(BaseModel):
     timelapse: bool = False
     allow_material_mismatch: bool = False
     confirm: Literal[True]
+
+
+class Launch(BaseModel):
+    bed_leveling: bool
+    timelapse: bool = False
+    confirm: Literal[True]
+
+
+class SettingsUpdate(BaseModel):
+    printer_host: str | None = Field(None, max_length=253)
+    printer_serial: str | None = Field(None, max_length=64)
+    printer_access_code: str | None = Field(None, max_length=64)
+    nozzle: str | None = None
+
+
+class PresetChoice(BaseModel):
+    preset: str | None = None
 
 
 class Confirm(BaseModel):
@@ -112,7 +136,7 @@ class UploadGuard:
         self.app, self.authorise, self.limit_mb = app, authorise, limit_mb
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"].startswith("/api/"):
+        if scope["type"] == "http" and scope["method"] in ("POST", "PUT") and scope["path"].startswith("/api/"):
             try:
                 self._check(Request(scope))
             except AppError as err:
@@ -130,12 +154,14 @@ class UploadGuard:
 
 
 def create_app(settings: Settings) -> FastAPI:
-    presets = PresetStore(settings.system_profiles, settings.data_dir / "profiles", settings.machine)
+    store = Store(settings)
+    presets = PresetStore(settings.system_profiles, settings.data_dir / "profiles", store.current.machine)
     if not presets.compatible("process"):
-        raise SystemExit(f"Aucun profil trouvé pour {settings.machine} dans {settings.system_profiles}")
-    jobs = JobStore(settings, presets)
-    printer = Printer(settings)
+        raise SystemExit(f"Aucun profil trouvé pour {store.current.machine} dans {settings.system_profiles}")
+    jobs = JobStore(store, presets)
+    printer = Printer(store)
     camera = Camera(printer)
+    trays = Trays(store, presets, printer)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -158,7 +184,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.exception_handler(AppError)
     async def on_error(_request: Request, err: AppError) -> JSONResponse:
-        return JSONResponse({"error": str(err)}, err.status)
+        return JSONResponse({"error": str(err), **err.extra}, err.status)
 
     app.add_middleware(UploadGuard, authorise=authorise, limit_mb=settings.max_upload_mb)
 
@@ -166,16 +192,71 @@ def create_app(settings: Settings) -> FastAPI:
     def page() -> FileResponse:
         return FileResponse(STATIC / "index.html")
 
+    # L'APK et son numéro de version sont mis dans l'image par GitHub Actions.
+    # Sans jeton : l'appli doit pouvoir se mettre à jour, et la page l'installer.
+    @app.get("/api/app/version")
+    def app_version() -> dict[str, Any]:
+        try:
+            return {"available": True, **json.loads((ANDROID / "version.json").read_text(encoding="utf-8"))}
+        except (OSError, ValueError):
+            return {"available": False}
+
+    @app.get("/api/app/apk")
+    def app_apk() -> FileResponse:
+        path = ANDROID / "slicer.apk"
+        if not path.is_file():
+            raise AppError("Cette version du serveur ne contient pas l'appli", 404)
+        return FileResponse(path, media_type="application/vnd.android.package-archive", filename="slicer-centauri.apk")
+
     @app.get("/health")
     def health() -> dict[str, bool]:
         return {"ok": True}
+
+    # ── Réglages ────────────────────────────────────────────────────────────
+
+    @api.get("/settings")
+    def get_settings() -> dict[str, Any]:
+        return store.public()
+
+    @api.put("/settings")
+    def put_settings(body: SettingsUpdate) -> dict[str, Any]:
+        store.update({k: v.strip() for k, v in body.model_dump(exclude_none=True).items()})
+        presets.machine = store.current.machine
+        return store.public()
+
+    @api.post("/settings/test")
+    def test_settings() -> dict[str, Any]:
+        """Attend le résultat de la connexion à l'imprimante."""
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            status = printer.status()
+            if status["online"] or status["error"] != "Connexion en cours":
+                break
+            time.sleep(0.3)
+        return {k: status.get(k) for k in ("online", "error", "name", "serial", "firmware")}
+
+    # ── Bobines ─────────────────────────────────────────────────────────────
+
+    @api.get("/trays")
+    def get_trays() -> dict[str, Any]:
+        live, found = trays.current()
+        return {"live": live, "trays": found}
+
+    @api.put("/trays/{tray_id}/preset")
+    def choose_tray_preset(tray_id: int, body: PresetChoice) -> dict[str, Any]:
+        return trays.choose_preset(tray_id, body.preset)
+
+    @api.get("/models/{model_id}/trays")
+    def model_trays(model_id: str) -> dict[str, Any]:
+        live, found = trays.current()
+        return {"live": live, "trays": found, "suggested": trays.suggest(jobs.model(model_id)[0]["filaments"])}
 
     # ── Tranchage ───────────────────────────────────────────────────────────
 
     @api.get("/presets")
     def list_presets() -> dict[str, Any]:
         return {
-            "machine": settings.machine,
+            "machine": store.current.machine,
             "process": presets.compatible("process"),
             "filament": presets.compatible("filament"),
         }
@@ -200,6 +281,12 @@ def create_app(settings: Settings) -> FastAPI:
     def create_job(body: JobRequest) -> dict[str, Any]:
         request = body.model_dump()
         request["overrides"] = body.overrides.model_dump(exclude_none=True) if body.overrides else None
+        if body.trays is not None:
+            request["trays"] = trays.select(body.trays)
+            request["filaments"] = [t["preset"] for t in request["trays"]]
+            request["colours"] = [t["colour"] for t in request["trays"]]
+        elif not body.filaments:
+            raise AppError("Choisis une bobine")
         return jobs.create_job(request)
 
     @api.get("/jobs/{job_id}")
@@ -224,6 +311,27 @@ def create_app(settings: Settings) -> FastAPI:
         path, job = jobs.gcode(job_id)
         return printer.upload(path, job["gcode_name"], job["stats"]["print_time_s"])
 
+    @api.get("/jobs/{job_id}/launch")
+    def prepare_launch(job_id: str) -> dict[str, Any]:
+        """Ce que l'appli montre avant de lancer : nivellement conseillé et alertes."""
+        _, job = jobs.gcode(job_id)
+        if not job["request"].get("trays"):
+            raise AppError("Ce tranchage vient de la page de test", 409)
+        return {"leveling": store.leveling_advice(job["area"]), "warnings": trays.check(job)}
+
+    @api.post("/jobs/{job_id}/launch")
+    def launch(job_id: str, body: Launch) -> dict[str, Any]:
+        path, job = jobs.gcode(job_id)
+        if not job["request"].get("trays"):
+            raise AppError("Ce tranchage vient de la page de test", 409)
+        trays.check(job)
+        printer.upload(path, job["gcode_name"], job["stats"]["print_time_s"])
+        started = printer.start_print(
+            job["gcode_name"], {tool: job["request"]["trays"][tool]["tray_id"] for tool in job["tools"]},
+            plate=job["request"]["plate"], bed_leveling=body.bed_leveling, timelapse=body.timelapse)
+        store.printed(body.bed_leveling, job["area"])
+        return started
+
     # ── Imprimante ──────────────────────────────────────────────────────────
 
     @api.get("/printer/status")
@@ -232,9 +340,16 @@ def create_app(settings: Settings) -> FastAPI:
 
     @api.post("/printer/print")
     def start(body: StartRequest) -> dict[str, Any]:
-        return printer.start_print(
+        started = printer.start_print(
             body.filename, body.slot_map, plate=body.plate, bed_leveling=body.bed_leveling,
             timelapse=body.timelapse, allow_material_mismatch=body.allow_material_mismatch)
+        store.printed(body.bed_leveling, None)
+        return started
+
+    @api.get("/printer/leveling")
+    def leveling() -> dict[str, Any]:
+        """Conseil pour un fichier déjà dans l'imprimante, dont la taille est inconnue."""
+        return store.leveling_advice(None)
 
     @api.post("/printer/pause", status_code=204)
     def pause() -> None:
@@ -316,6 +431,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     app.include_router(api)
     app.state.printer = printer
+    app.state.store = store
     app.state.jobs = jobs
     return app
 

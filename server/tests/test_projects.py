@@ -44,7 +44,6 @@ def test_filaments_are_suggested_by_material(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize(("data", "expected"), [
-    (project(printer_model="Bambu Lab A1"), "Bambu"),
     (project(printer_model="Elegoo Neptune 4"), "Neptune 4"),
     (project(nozzle_diameter=["0.6"]), "0.6"),
     (archive({"Metadata/Slic3r_PE.config": "x"}), "PrusaSlicer"),
@@ -65,7 +64,8 @@ def test_only_the_chosen_filament_changes(client: TestClient, tmp_path) -> None:
     source, target = tmp_path / "a.3mf", tmp_path / "b.3mf"
     source.write_bytes(project())
     chosen = [presets.require("filament", "Elegoo PLA @ECC2"), presets.require("filament", "Elegoo PETG @ECC2")]
-    config = project3mf.prepare(source, target, chosen, "textured")
+    config, warnings = project3mf.prepare(source, target, presets, chosen, "textured", None, {})
+    assert warnings == []
     with zipfile.ZipFile(target) as z:
         assert json.loads(z.read(SETTINGS)) == config
     assert config["nozzle_temperature"] == ["210", "240"]

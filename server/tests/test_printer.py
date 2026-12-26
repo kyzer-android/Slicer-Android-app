@@ -127,9 +127,28 @@ def test_files_and_history(linked: TestClient, fake: FakePrinter) -> None:
     fake.keep_deleted = False
     assert linked.delete("/api/printer/files/ma%20piece.gcode").status_code == 204
     [task] = linked.get("/api/printer/history").json()
-    assert (task["result"], task["timelapse"]) == ("Terminée", "video/x.mp4")
-    assert len(linked.get("/api/printer/timelapse", params={"url": "video/x.mp4"}).content) == 5000
+    assert (task["result"], task["timelapse"]) == ("Terminée", "video/ma piece.mp4")
+    assert task["timelapse_state"] == "ready"
+    assert len(linked.get("/api/printer/timelapse", params={"url": "video/ma piece.mp4"}).content) == 5000
     assert linked.get("/api/printer/timelapse", params={"url": "../secret"}).status_code == 404
+
+
+def test_camera_stays_on_while_printing(
+    linked: TestClient, fake: FakePrinter, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.printer.VIDEO_RELEASE_TRIES", 1)
+    fake.status["machine_status"] = {"status": 2, "sub_status": 2075}
+    linked.app.state.printer._full_refresh()
+    linked.app.state.printer.release_video()
+    assert linked.get("/api/printer/timelapse", params={"url": "video/ma piece.mp4"}).status_code == 409
+    fake.status["machine_status"] = {"status": 1, "sub_status": 0}
+    linked.app.state.printer._full_refresh()
+    fake.camera_viewers = 1  # ElegooSlicer regarde
+    linked.app.state.printer.release_video()
+    assert sent(fake, 1042) == []
+    fake.camera_viewers = 0
+    linked.app.state.printer.release_video()
+    assert sent(fake, 1042) == [{"enable": 0}]
 
 
 def test_camera_is_shared_then_released(linked: TestClient, fake: FakePrinter, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -159,7 +178,7 @@ def test_connection_errors_are_explained(settings, fake: FakePrinter, code, regi
 
 
 def test_offline_printer(client: TestClient) -> None:
-    assert client.get("/api/printer/status").json() == {"online": False, "error": "PRINTER_HOST n'est pas configuré"}
+    assert client.get("/api/printer/status").json() == {"online": False, "error": "L'adresse de l'imprimante n'est pas réglée"}
     assert client.post("/api/printer/home").status_code == 503
 
 

@@ -8,6 +8,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 MIN_TOKEN_LENGTH = 16
+NOZZLES = ("0.2", "0.4", "0.6", "0.8")
+
+
+def machine_name(nozzle: str) -> str:
+    return f"Elegoo Centauri Carbon 2 {nozzle} nozzle"
 
 
 @dataclass(frozen=True)
@@ -43,15 +48,15 @@ class Settings:
                 "Exemple pour en créer un : openssl rand -hex 24"
             )
         nozzle = env.get("PRINTER_NOZZLE", "").strip() or "0.4"
-        if nozzle not in ("0.2", "0.4", "0.6", "0.8"):
-            raise SystemExit("PRINTER_NOZZLE doit valoir 0.2, 0.4, 0.6 ou 0.8")
+        if nozzle not in NOZZLES:
+            raise SystemExit(f"PRINTER_NOZZLE doit être parmi : {', '.join(NOZZLES)}")
         slicer = Path(env.get("SLICER_DIR", "/opt/elegoo-slicer"))
         return cls(
             api_token=token,
             data_dir=Path(env.get("DATA_DIR", "/data")),
             slicer_bin=slicer / "AppRun",
             system_profiles=slicer / "resources" / "profiles",
-            machine=f"Elegoo Centauri Carbon 2 {nozzle} nozzle",
+            machine=machine_name(nozzle),
             printer_host=env.get("PRINTER_HOST", "").strip(),
             printer_serial=env.get("PRINTER_SERIAL", "").strip(),
             # Sans code défini sur l'écran, la machine attend « 123456 ».

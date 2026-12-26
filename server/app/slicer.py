@@ -25,10 +25,11 @@ import uuid
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from . import project3mf, thumbnail
+from . import flush, project3mf, thumbnail
 from .config import Settings
 from .errors import AppError
 from .presets import PresetStore
+from .store import Store
 
 LOG = logging.getLogger("slicer")
 
@@ -49,6 +50,21 @@ VERIFIED = (
 )
 
 
+# Erreurs du slicer les plus probables, en clair.
+REASONS = {
+    "no object fully inside": "la pièce est trop grande ou mal placée pour le plateau de 256 × 256 mm",
+    "over the boundary": "la pièce dépasse du plateau de 256 × 256 mm",
+    "conflicts": "deux pièces, ou une pièce et la tour de purge, se touchent",
+    "temperature difference": "les températures de ces filaments sont trop différentes",
+    "compatible with the plate type": "ce filament ne va pas avec cette face du plateau",
+    "incorrect slicing parameters": "un réglage du projet est refusé par le slicer",
+    "Spiral Vase": "un réglage ne va pas avec le mode vase",
+    "Out of memory": "le modèle est trop détaillé pour la mémoire du serveur",
+    "Triangle count": "le modèle est trop détaillé",
+    "can not be parsed": "le fichier est illisible",
+}
+
+
 def _new_id() -> str:
     return uuid.uuid4().hex[:12]
 
@@ -67,9 +83,10 @@ def gcode_name(name: str, title: str = "") -> str:
 
 
 class JobStore:
-    def __init__(self, settings: Settings, presets: PresetStore):
-        self.settings = settings
+    def __init__(self, store: Store, presets: PresetStore):
+        self.store = store
         self.presets = presets
+        settings = store.current
         self.models = settings.data_dir / "models"
         self.jobs = settings.data_dir / "jobs"
         self.models.mkdir(parents=True, exist_ok=True)
@@ -80,6 +97,10 @@ class JobStore:
             if job["state"] in ("queued", "running"):
                 self._update(job["id"], state="failed", error="Serveur redémarré pendant le tranchage")
         threading.Thread(target=self._work, name="slicer", daemon=True).start()
+
+    @property
+    def settings(self) -> Settings:
+        return self.store.current
 
     # ── Modèles ─────────────────────────────────────────────────────────────
 
@@ -158,7 +179,7 @@ class JobStore:
         job = {
             "id": job_id, "state": "queued", "created": int(time.time()),
             "filename": info["filename"], "gcode_name": gcode_name(info["filename"], info["title"]),
-            "request": request, "warnings": [],
+            "request": request, "warnings": [], "nozzle": self.settings.nozzle,
         }
         (self.jobs / job_id).mkdir()
         self._write(self.jobs / job_id / "job.json", job)
@@ -249,9 +270,12 @@ class JobStore:
         ]
         if info["kind"] == "3mf":
             project = work / "project.3mf"
-            expected = project3mf.prepare(model, project, filaments, request["plate"])
+            expected, notes = project3mf.prepare(
+                model, project, self.presets, filaments, request["plate"], request.get("colours"),
+                flush.load_rules(self.settings.system_profiles, self.settings.machine))
             args = [*base, str(project)]
         else:
+            notes = []
             args, expected = self._stl_arguments(base, work, model, request, filaments[0])
 
         self._run(args, work)
@@ -261,11 +285,15 @@ class JobStore:
         result = folder / "result.gcode"
         shutil.move(produced[0], result)
         final = read_config(result)
-        warnings = self._verify(expected, final, len(filaments))
-        warnings += self._embed_preview(folder, result, info, model, plate_index, filaments[0])
+        tools = read_tools(result)
+        warnings = notes + self._verify(expected, final, len(tools))
+        warnings += self._embed_preview(folder, result, info, model, plate_index, filaments[0], request)
         stats = read_stats(result, len(filaments))
         shutil.rmtree(work, ignore_errors=True)
-        return {"stats": stats, "warnings": warnings}
+        area = read_leveling_area(result)
+        if area is None:
+            warnings.append("Ce fichier ne contient pas de ligne de nivellement")
+        return {"stats": stats, "warnings": warnings, "area": area, "tools": tools}
 
     def _stl_arguments(
         self, base: list[str], work: Path, model: Path, request: dict[str, Any], filament: dict[str, Any],
@@ -276,6 +304,9 @@ class JobStore:
         for preset in (process, filament):
             preset["compatible_printers"] = [self.settings.machine]
             preset["compatible_printers_condition"] = ""
+        if colours := request.get("colours"):
+            filament["filament_colour"] = filament["filament_multi_colour"] = colours[:1]
+            filament["filament_colour_type"] = ["1"]
         paths = {}
         for kind, preset in (("machine", machine), ("process", process), ("filament", filament)):
             paths[kind] = work / f"{kind}.json"
@@ -320,6 +351,9 @@ class JobStore:
             text = json.loads((out / "result.json").read_text(encoding="utf-8")).get("error_string")
         except (OSError, ValueError):
             text = None
+        for english, french in REASONS.items():
+            if text and english in text:
+                return french
         return text or (f"code {code}" if code is not None else "raison inconnue")
 
     def _verify(self, expected: dict[str, Any], final: dict[str, str], slots: int) -> list[str]:
@@ -340,18 +374,17 @@ class JobStore:
     @staticmethod
     def _embed_preview(
         folder: Path, gcode: Path, info: dict[str, Any], model: Path, plate_index: int,
-        filament: dict[str, Any],
+        filament: dict[str, Any], request: dict[str, Any],
     ) -> list[str]:
         """Le slicer n'écrit pas d'aperçu en ligne de commande, l'écran en attend un."""
         try:
-            if info["kind"] == "3mf":
-                png = project3mf.preview(model, plate_index, THUMBNAIL_SIZE)
-            elif model.stat().st_size <= MAX_PREVIEW_STL:
-                colour = filament.get("default_filament_colour") or filament.get("filament_colour") or []
+            png = project3mf.preview(model, plate_index, THUMBNAIL_SIZE) if info["kind"] == "3mf" else None
+            if png is not None:
+                pass
+            elif info["plates"] == 1 and model.stat().st_size <= MAX_PREVIEW_STL:
+                colour = request.get("colours") or filament.get("default_filament_colour") or []
                 png = thumbnail.render(
                     thumbnail.load_triangles(model), str(colour[0]) if colour and colour[0] else "#808080")
-            else:
-                png = None
             if png is None:
                 return ["Pas d'aperçu dans le G-code"]
             (folder / "thumbnail.png").write_bytes(png)
@@ -434,3 +467,20 @@ def read_stats(path: Path, slots: int) -> dict[str, Any]:
         "layers": int(find(r"^; total layer number: (\d+)") or 0),
         "filament_changes": int(find(r"^; total filament change = (\d+)") or 0),
     }
+
+
+def read_leveling_area(path: Path) -> list[float] | None:
+    """Zone que le G-code demande de mesurer : x min, y min, x max, y max."""
+    match = re.search(
+        r"^BED_MESH_CALIBRATE mesh_min=([\d.]+),([\d.]+) mesh_max=([\d.]+),([\d.]+)", _ends(path), re.M)
+    return [float(v) for v in match.groups()] if match else None
+
+
+def read_tools(path: Path) -> list[int]:
+    """Les filaments réellement utilisés, d'après les changements d'outil."""
+    tools: set[int] = set()
+    with path.open("rb") as handle:
+        for line in handle:
+            if line.startswith(b"T") and line[1:].strip().isdigit():
+                tools.add(int(line[1:]))
+    return sorted(tools) or [0]

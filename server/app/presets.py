@@ -121,6 +121,32 @@ class PresetStore:
             raise AppError(f"Le profil « {name} » n'est pas prévu pour {self.machine}")
         return full
 
+    def closest_process(self, layer_height: str) -> Preset:
+        """Le profil Elegoo de même hauteur de couche, de préférence « Standard »."""
+        def rank(name: str) -> tuple[float, bool, str]:
+            height = float(self.resolve("process", name).get("layer_height") or 0.2)
+            return abs(height - wanted), "Standard" not in name, name
+
+        try:
+            wanted = float(layer_height)
+        except ValueError:
+            wanted = 0.2
+        names = [p["name"] for p in self.compatible("process") if not p["user"]]
+        return self.require("process", min(names, key=rank))
+
+    def for_tray(self, brand: str, material: str, name: str) -> str | None:
+        """Le profil d'une bobine, d'après ce que l'imprimante sait d'elle."""
+        found = {p["name"].lower(): p["name"] for p in self.compatible("filament")
+                 if (p["type"] or "").upper() == material.upper()}
+        wanted = []
+        if brand.lower() == "elegoo":
+            wanted += [f"elegoo {name.lower().removeprefix('elegoo ')} @ecc2", f"elegoo {material.lower()} @ecc2"]
+        for candidate in wanted:
+            if candidate in found:
+                return found[candidate]
+        generic = next((v for k, v in found.items() if k.startswith(f"generic {material.lower()} @")), None)
+        return generic or self.suggest_filament(material)
+
     def suggest_filament(self, material: str) -> str | None:
         """Le profil Elegoo générique pour une matière (PLA, PETG...)."""
         names = {p["name"] for p in self.compatible("filament") if p["type"] == material}

@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.slicer import read_config
+from tests.bambu_project import bambu_project
 from tests.conftest import TOKEN, wait_until
 
 PLA = "Elegoo PLA @ECC2"
@@ -60,6 +61,35 @@ def test_stl(real: TestClient) -> None:
     assert job["stats"]["layers"] == 50 and job["stats"]["print_time_s"] > 60
     assert real.get(f"/api/jobs/{job['id']}/thumbnail").content.startswith(b"\x89PNG")
     assert b"; thumbnail begin 144x144" in real.get(f"/api/jobs/{job['id']}/gcode").content[:100_000]
+
+
+def test_bambu_project(real: TestClient) -> None:
+    """Un projet H2C multicolore : choix de l'auteur gardés, tout le reste d'Elegoo."""
+    data = bambu_project(paint=[1, 2, 3, 4, 2, 3], object_settings={"wall_loops": "5"})
+    job, config = run(real, "bambu.3mf", data, plate="textured")
+    assert job["warnings"] == [] and job["tools"] == [0, 1, 2, 3]
+    assert (config["layer_height"], config["sparse_infill_pattern"], config["wall_loops"]) == ("0.16", "gyroid", "3")
+    assert config["printer_settings_id"].startswith("Elegoo") and config["enable_prime_tower"] == "1"
+    gcode = real.app.state.jobs.gcode(job["id"])[0].read_text(errors="replace")
+    assert "CC2_START_GCODE" in gcode and "M620" not in gcode and "M1002" not in gcode
+    x0, y0, x1, y1 = job["area"]
+    assert 0 < x0 < x1 < 256 and 0 < y0 < y1 < 256
+
+
+def test_bambu_second_plate(real: TestClient) -> None:
+    job, _ = run(real, "deux.3mf", bambu_project(plates=3), plate="textured", plate_index=3)
+    x0, y0, x1, y1 = job["area"]
+    assert ((x0 + x1) / 2, (y0 + y1) / 2) == pytest.approx((128, 128), abs=1)
+
+
+def test_bambu_part_too_big(real: TestClient) -> None:
+    """300 mm tiennent sur une H2C, pas sur la Carbon 2."""
+    model = real.post("/api/models", files={"file": ("grand.3mf", bambu_project(size=300))}).json()
+    job = real.post("/api/jobs", json={"model_id": model["id"], "plate": "textured", "filaments": [PLA] * 4}).json()
+    wait_until(lambda: real.get(f"/api/jobs/{job['id']}").json()["state"] in ("done", "failed"), 300)
+    job = real.get(f"/api/jobs/{job['id']}").json()
+    assert job["state"] == "failed"
+    assert "trop grande" in job["error"]
 
 
 def test_project(real: TestClient) -> None:

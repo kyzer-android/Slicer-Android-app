@@ -98,6 +98,7 @@ button, input, select { font: inherit; color: inherit; min-height: var(--control
 <main class="page">
   <h1 class="page-title">Slicer Centauri</h1>
   <p class="message" id="message" role="alert"></p>
+  <p id="install" hidden><a href="/api/app/apk">Installer l'appli Android</a> <span class="muted" id="install-version"></span></p>
 
   <form class="card" id="login" hidden>
     <label class="field">Jeton d'accès (API_TOKEN) <input id="token" type="password" autocomplete="current-password" required></label>
@@ -107,7 +108,7 @@ button, input, select { font: inherit; color: inherit; min-height: var(--control
   <div class="grid" id="content" hidden>
     <section class="card">
       <h2 class="card-title">1. Modèle</h2>
-      <label class="field">Fichier STL ou projet 3MF Elegoo <input id="file" type="file" accept=".stl,.3mf"></label>
+      <label class="field">Fichier STL, ou projet 3MF Elegoo ou Bambu <input id="file" type="file" accept=".stl,.3mf"></label>
       <div id="model" hidden>
         <img class="preview" id="model-preview" alt="Aperçu du projet">
         <p id="model-title"></p>
@@ -514,6 +515,12 @@ const open = async () => {
   clearTimeout(timer);
   poll();
 };
+
+(async () => {
+  const app = await fetch("/api/app/version").then((r) => r.json()).catch(() => ({}));
+  $("install").hidden = !app.available;
+  $("install-version").textContent = app.versionName ? `version ${app.versionName}` : "";
+})();
 
 (async () => {
   token = store.get();

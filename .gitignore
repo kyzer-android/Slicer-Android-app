@@ -17,3 +17,6 @@ build/
 local.properties
 *.jks
 *.keystore
+
+# Appli mise dans l'image par GitHub Actions
+server/app/android/

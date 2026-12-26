@@ -27,12 +27,14 @@ import time
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import paho.mqtt.client as mqtt
 
 from .config import Settings
 from .errors import AppError
+from .store import Store
 
 LOG = logging.getLogger("printer")
 
@@ -66,6 +68,8 @@ ERRORS = {
     1010: "aucune impression en cours", 1012: "tâche introuvable", 9000: "envoi décalé",
     9004: "fichier abîmé pendant l'envoi",
 }
+# Images prises mais vidéo pas encore créée, vidéo prête, création échouée.
+TIMELAPSE_STATES = {0: "none", 1: "to_render", 2: "ready", 3: "failed"}
 SPEED_MODES = {"silencieux": 0, "normal": 1, "sport": 2, "extreme": 3}
 FANS = {"piece": "fan", "auxiliaire": "aux_fan", "caisson": "box_fan"}
 TEMPERATURE_LIMITS = {"nozzle": ("extruder", 320), "bed": ("heater_bed", 110)}
@@ -79,6 +83,7 @@ FULL_REFRESH = 300
 CANVAS_REFRESH = 30
 MAX_GAPS = 5
 DISCOVERY_PORT = 52700
+VIDEO_RELEASE_TRIES = 5
 
 
 def _merge(base: dict[str, Any], update: dict[str, Any]) -> None:
@@ -90,11 +95,11 @@ def _merge(base: dict[str, Any], update: dict[str, Any]) -> None:
 
 
 class Printer:
-    def __init__(self, settings: Settings):
-        self.settings = settings
-        self.host = settings.printer_host
-        self.serial = settings.printer_serial
-        self.error = "Connexion en cours" if self.host else "PRINTER_HOST n'est pas configuré"
+    def __init__(self, store: Store):
+        self.store = store
+        store.on_printer_change = self.reconnect
+        self.serial = ""
+        self.error = "Connexion en cours"
         self._status: dict[str, Any] = {}
         self._attributes: dict[str, Any] = {}
         self._canvas: dict[str, Any] = {}
@@ -113,6 +118,7 @@ class Printer:
         self._registration_error = ""
         self._lost = threading.Event()
         self._stop = threading.Event()
+        self._wake = threading.Event()
         # Un seul envoi ou lancement à la fois, quel que soit le téléphone.
         self._operation = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -120,43 +126,65 @@ class Printer:
     # ── Connexion ───────────────────────────────────────────────────────────
 
     @property
+    def settings(self) -> Settings:
+        return self.store.current
+
+    @property
+    def host(self) -> str:
+        return self.settings.printer_host
+
+    @property
     def online(self) -> bool:
         return self._registered.is_set() and not self._lost.is_set()
 
     def start(self) -> None:
-        if self.host:
-            self._thread = threading.Thread(target=self._run, name="printer", daemon=True)
-            self._thread.start()
+        self._thread = threading.Thread(target=self._run, name="printer", daemon=True)
+        self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
-        self._lost.set()
-        self._refresh.set()
+        self.reconnect()
         if self._thread:
             self._thread.join(timeout=10)
+
+    def reconnect(self) -> None:
+        """Repart de zéro, par exemple après un changement d'adresse."""
+        self.error = "Connexion en cours"
+        self._wake.set()
+        self._lost.set()
+        self._refresh.set()
 
     def _run(self) -> None:
         delay = 5
         while not self._stop.is_set():
+            self._wake.clear()
+            if not self.host:
+                self.error = "L'adresse de l'imprimante n'est pas réglée"
+                self._wake.wait()
+                continue
             try:
                 self._session()
             except (AppError, OSError, ValueError) as err:
-                if not self.error:  # la connexion avait abouti : on repart vite
+                if self._wake.is_set():
+                    delay = 0  # réglages modifiés : on repart tout de suite
+                elif not self.error:  # la connexion avait abouti : on repart vite
                     delay = 5
-                self.error = str(err)
-                LOG.warning("imprimante : %s", err)
+                if delay:
+                    self.error = str(err)
+                    LOG.warning("imprimante : %s", err)
             finally:
                 self._close()
-            self._stop.wait(delay)
-            delay = min(delay * 2, 60)
+            self._wake.wait(delay)
+            delay = min(max(delay, 5) * 2, 60) if delay else 5
 
     def _session(self) -> None:
         """Une connexion, de l'enregistrement jusqu'à sa perte."""
-        if not self.serial:
-            self.serial = self._discover_serial()
+        self.serial = self.settings.printer_serial or self._discover_serial()
         self._client_id = f"1_PC_{random.randint(1000, 9999)}"
-        self._lost.clear()
         self._registered.clear()
+        self._lost.clear()
+        if self._wake.is_set():
+            raise AppError("Réglages modifiés", 503)
         self._registration_error = ""
         client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2, client_id=self._client_id,
@@ -202,6 +230,7 @@ class Printer:
                 next_canvas = now + CANVAS_REFRESH
             elif now >= next_canvas:
                 self._canvas = self.request(CANVAS).get("canvas_info") or {}
+                self.store.remember_trays(_trays(self._canvas))
                 next_canvas = now + CANVAS_REFRESH
             self._refresh.wait(1)
 
@@ -212,6 +241,7 @@ class Printer:
             self._status = status
             self._canvas = canvas
             self._gaps = 0
+        self.store.remember_trays(_trays(canvas))
         # Impression lancée ailleurs, ou serveur redémarré entre-temps.
         filename = (status.get("print_status") or {}).get("filename")
         if filename and filename not in self._estimates:
@@ -244,7 +274,7 @@ class Printer:
                     continue
                 if re.fullmatch(r"[A-Za-z0-9_-]{4,64}", serial):
                     return serial
-        raise AppError("Numéro de série non détecté : renseigne PRINTER_SERIAL", 504)
+        raise AppError("Imprimante introuvable à cette adresse. Vérifie l'IP, ou saisis son numéro de série.", 504)
 
     # ── MQTT ────────────────────────────────────────────────────────────────
 
@@ -360,6 +390,7 @@ class Printer:
         filename = job.get("filename") or ""
         return {
             "online": True,
+            "serial": self.serial,
             "name": self._attributes.get("hostname") or self._attributes.get("machine_model"),
             "firmware": (self._attributes.get("software_version") or {}).get("ota_version"),
             "state": STATES.get(code, f"État inconnu ({code})"),
@@ -588,6 +619,21 @@ class Printer:
                 raise AppError("Lance d'abord le retour à l'origine", 409)
             self.request(MOVE, {"axes": axis, "distance": distance})
 
+    def release_video(self) -> None:
+        """Coupe la caméra, sauf si elle sert encore.
+
+        Pendant une impression elle peut filmer un timelapse, et ElegooSlicer
+        peut la regarder en même temps que nous.
+        """
+        for _ in range(VIDEO_RELEASE_TRIES):
+            if not self.status().get("idle"):
+                return
+            # L'imprimante met un instant à voir que notre propre flux est fermé.
+            if not self.request(ATTRIBUTES).get("video_connections"):
+                self.set_video(False)
+                return
+            time.sleep(1)
+
     def set_video(self, on: bool) -> None:
         self.request(VIDEO, {"enable": int(on)})
 
@@ -632,7 +678,9 @@ class Printer:
         for task in tasks:
             url = str(task.get("time_lapse_video_url") or "")
             video = task.get("time_lapse_video_status")
+            printing = task.get("task_status") in (4, 5)
             out.append({
+                "timelapse_state": "none" if printing else TIMELAPSE_STATES.get(video, "none"),
                 "id": task.get("task_id"), "filename": task.get("task_name"),
                 "begin": task.get("begin_time"), "end": task.get("end_time"),
                 "result": results.get(task.get("task_status"), "Inconnu"),
@@ -648,13 +696,16 @@ class Printer:
 
     def timelapse(self, url: str) -> Generator[bytes]:
         """Relaie une vidéo. L'imprimante ne répond rien si elle a disparu."""
+        if not self.status().get("idle"):
+            raise AppError("L'imprimante ne donne aucune vidéo pendant qu'elle travaille. Réessaie ensuite.", 409)
         if not any(t["timelapse"] == url for t in self.history()):
             raise AppError("Timelapse introuvable", 404)
         client = httpx.Client(timeout=httpx.Timeout(10, read=15))
         try:
+            # L'imprimante veut des espaces en %20 : avec « + », elle ne répond rien.
+            query = f"X-Token={quote(self.settings.printer_access_code, safe='')}&file_name={quote(url, safe='')}"
             response = client.send(client.build_request(
-                "GET", f"http://{self.host}:{self.settings.http_port}/download",
-                params={"X-Token": self.settings.printer_access_code, "file_name": url}), stream=True)
+                "GET", f"http://{self.host}:{self.settings.http_port}/download?{query}"), stream=True)
             if response.status_code != 200:
                 raise AppError("Timelapse introuvable", 404)
         except httpx.HTTPError:

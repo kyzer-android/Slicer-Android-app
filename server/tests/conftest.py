@@ -30,7 +30,7 @@ def profiles(tmp_path: Path) -> Path:
     """Quelques profils minimaux, pour tester sans ElegooSlicer."""
     root = tmp_path / "profiles"
     entries = [
-        ("machine", {"name": MACHINE}),
+        ("machine", {"name": MACHINE, "printable_area": ["0x0", "256x0", "256x256", "0x256"]}),
         ("process", {"name": "commun", "instantiation": "false", "wall_loops": "2", "layer_height": "0.2"}),
         ("process", {"name": "0.20mm Standard", "inherits": "commun", "compatible_printers": [MACHINE]}),
         ("process", {"name": "Autre machine", "inherits": "commun", "compatible_printers": ["Neptune 4"]}),
@@ -38,6 +38,11 @@ def profiles(tmp_path: Path) -> Path:
                       "filament_colour": ["#000000"], "compatible_printers": [MACHINE]}),
         ("filament", {"name": "Elegoo PETG @ECC2", "filament_type": ["PETG"], "nozzle_temperature": ["240"],
                       "compatible_printers": [MACHINE]}),
+        ("filament", {"name": "Elegoo PLA Silk @ECC2", "inherits": "Elegoo PLA @ECC2"}),
+        ("filament", {"name": "Generic PLA @Elegoo Centauri", "inherits": "Elegoo PLA @ECC2"}),
+        ("machine", {"name": MACHINE.replace("0.4", "0.6")}),
+        ("process", {"name": "0.30mm Standard", "inherits": "commun", "layer_height": "0.3",
+                     "compatible_printers": [MACHINE.replace("0.4", "0.6")]}),
     ]
     for i, (kind, data) in enumerate(entries):
         folder = root / "Elegoo" / kind

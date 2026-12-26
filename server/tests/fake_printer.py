@@ -146,7 +146,8 @@ class FakePrinter:
             self.commands.append((method, params))
         ok: dict[str, Any] = {"error_code": 0}
         if method == 1001:
-            return {**ok, "hostname": "Ma Centauri", "software_version": {"ota_version": "02.01"}}
+            return {**ok, "hostname": "Ma Centauri", "software_version": {"ota_version": "02.01"},
+                    "video_connections": self.camera_viewers}
         if method == 1002:
             return {**ok, **self.status}
         if method == 2005:
@@ -160,7 +161,7 @@ class FakePrinter:
         if method == 1036:
             return {**ok, "history_task_list": [
                 {"task_id": "a", "task_name": "x.gcode", "begin_time": 5, "task_status": 1,
-                 "time_lapse_video_status": 2, "time_lapse_video_url": "video/x.mp4"}]}
+                 "time_lapse_video_status": 2, "time_lapse_video_url": "video/ma piece.mp4"}]}
         if method == 1044:
             return {**ok, "file_list": list(self.files.values())}
         if method == 1045:
@@ -206,6 +207,10 @@ class FakePrinter:
                 self.reply(json.dumps({"error_code": code}).encode())
 
             def do_GET(self) -> None:
+                if "file_name=video%2Fma%20piece.mp4" not in self.path:
+                    time.sleep(1)  # la vraie machine ne répond jamais
+                    self.close_connection = True
+                    return
                 self.reply(b"video" * 1000)
 
             def reply(self, body: bytes) -> None:

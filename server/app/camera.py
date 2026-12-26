@@ -90,7 +90,7 @@ class Camera:
             # les deux verrait sinon sa caméra coupée juste après l'allumage.
             if self._viewers == 0:
                 try:
-                    self.printer.set_video(False)
+                    self.printer.release_video()
                 except AppError:
                     pass
             with self._cond:
