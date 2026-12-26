@@ -1,0 +1,25 @@
+# Les valeurs viennent du fichier .env, ou des variables de la stack Portainer.
+services:
+  slicer:
+    build: ./server
+    image: slicer-centauri:1
+    container_name: slicer-centauri
+    platform: linux/amd64   # ElegooSlicer n'existe pas pour ARM
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8480}:8000"
+    environment:
+      API_TOKEN: ${API_TOKEN:?API_TOKEN est obligatoire}
+      PRINTER_HOST: ${PRINTER_HOST:-}
+      PRINTER_SERIAL: ${PRINTER_SERIAL:-}
+      PRINTER_ACCESS_CODE: ${PRINTER_ACCESS_CODE:-}
+      PRINTER_NOZZLE: ${PRINTER_NOZZLE:-0.4}
+    volumes:
+      - slicer-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  slicer-data:

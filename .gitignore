@@ -1,0 +1,19 @@
+# Secrets et données locales : ce dépôt est public
+.env
+data/
+*.3mf
+*.gcode
+*.stl
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Android (à venir)
+.gradle/
+build/
+local.properties
+*.jks
+*.keystore

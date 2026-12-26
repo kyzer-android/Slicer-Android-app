@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slicer Centauri</title>
+<style>
+/* ── Variables ── */
+:root {
+  /* Couleurs */
+  --color-bg: #f4f5f3;
+  --color-surface: #ffffff;
+  --color-text: #1d2321;
+  --color-muted: #5b6662;
+  --color-border: #d5dad7;
+  --color-primary: #0b6b57;
+  --color-on-primary: #ffffff;
+  --color-danger: #b3261e;
+  --color-track: #e3e8e5;
+  /* Espacements */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  /* Tailles */
+  --font-size: 16px;
+  --font-size-sm: 14px;
+  --font-size-lg: 20px;
+  --control-height: 44px;
+  --radius: 8px;
+  --page-width: 1080px;
+  --card-min: 320px;
+  --preview-size: 160px;
+  --swatch-size: 20px;
+  --progress-height: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #131715;
+    --color-surface: #1c2220;
+    --color-text: #e8edea;
+    --color-muted: #a3aeaa;
+    --color-border: #35403c;
+    --color-primary: #58c7ab;
+    --color-on-primary: #06211a;
+    --color-danger: #ff8a80;
+    --color-track: #2b3431;
+  }
+}
+
+/* ── Reset ── */
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--color-bg); color: var(--color-text); font: var(--font-size)/1.5 system-ui, sans-serif; }
+h1, h2, h3, p { margin: 0; }
+img { max-width: 100%; display: block; }
+button, input, select { font: inherit; color: inherit; min-height: var(--control-height); }
+
+/* ── Components ── */
+.page { max-width: var(--page-width); margin: 0 auto; padding: var(--space-md); display: grid; gap: var(--space-md); }
+.page-title { font-size: var(--font-size-lg); }
+.grid { display: grid; gap: var(--space-md); grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--card-min)), 1fr)); align-items: start; }
+.card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius); padding: var(--space-md); display: grid; gap: var(--space-md); min-width: 0; }
+.card-title { font-size: var(--font-size); }
+.field { display: grid; gap: var(--space-xs); font-size: var(--font-size-sm); min-width: 0; }
+.field input, .field select { width: 100%; padding: 0 var(--space-sm); background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius); }
+.field input[type="file"] { padding: var(--space-sm); height: auto; }
+.check { display: flex; align-items: center; gap: var(--space-sm); min-height: var(--control-height); }
+.check input { width: var(--swatch-size); min-height: var(--swatch-size); }
+.button { padding: 0 var(--space-md); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius); cursor: pointer; }
+.button:disabled { opacity: .5; cursor: default; }
+.button-primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
+.button-danger { color: var(--color-danger); border-color: var(--color-danger); }
+.button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.progress { width: 100%; height: var(--progress-height); accent-color: var(--color-primary); }
+.swatch { width: var(--swatch-size); height: var(--swatch-size); border-radius: 50%; border: 1px solid var(--color-border); flex: none; }
+.preview { width: var(--preview-size); border-radius: var(--radius); background: var(--color-track); }
+.table-wrap { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }
+.table th, .table td { text-align: left; padding: var(--space-sm); border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; }
+.message { color: var(--color-danger); }
+.message:empty { display: none; }
+
+/* ── Utilities ── */
+.row { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }
+.row > .field { flex: 1 1 calc(var(--card-min) / 3); }
+.nowrap { flex-wrap: nowrap; }
+.muted { color: var(--color-muted); font-size: var(--font-size-sm); }
+.numbers { font-variant-numeric: tabular-nums; }
+[hidden] { display: none !important; }
+
+/* ── Responsive ── */
+@media (max-width: 480px) {
+  :root { --space-md: 12px; --preview-size: 120px; }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <h1 class="page-title">Slicer Centauri</h1>
+  <p class="message" id="message" role="alert"></p>
+
+  <form class="card" id="login" hidden>
+    <label class="field">Jeton d'accès (API_TOKEN) <input id="token" type="password" autocomplete="current-password" required></label>
+    <button class="button button-primary">Se connecter</button>
+  </form>
+
+  <div class="grid" id="content" hidden>
+    <section class="card">
+      <h2 class="card-title">1. Modèle</h2>
+      <label class="field">Fichier STL ou projet 3MF Elegoo <input id="file" type="file" accept=".stl,.3mf"></label>
+      <div id="model" hidden>
+        <img class="preview" id="model-preview" alt="Aperçu du projet">
+        <p id="model-title"></p>
+        <p class="muted" id="model-details"></p>
+      </div>
+      <form id="slice" class="field" hidden>
+        <div id="stl-options" class="field">
+          <label class="field">Profil d'impression <select id="process"></select></label>
+          <div class="row">
+            <label class="field">Remplissage (%) <input id="infill" type="number" min="0" max="100" placeholder="profil"></label>
+            <label class="field">Parois <input id="walls" type="number" min="1" max="20" placeholder="profil"></label>
+          </div>
+          <label class="check"><input id="supports" type="checkbox"> Supports</label>
+          <label class="check"><input id="orient" type="checkbox"> Orienter automatiquement</label>
+        </div>
+        <div id="filaments" class="field"></div>
+        <label class="field">Face du plateau
+          <select id="plate"><option value="textured">Texturée</option><option value="smooth">Lisse</option></select>
+        </label>
+        <label class="field" id="plate-index-field">Plateau du projet <input id="plate-index" type="number" min="1" value="1"></label>
+        <button class="button button-primary">Trancher</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">2. Impression</h2>
+      <p id="job-state" class="muted">Aucun tranchage.</p>
+      <div id="job" class="field" hidden>
+        <img class="preview" id="job-preview" alt="Aperçu du G-code">
+        <p class="numbers" id="job-stats"></p>
+        <p class="message" id="job-warnings"></p>
+        <div class="row">
+          <button class="button" id="download" type="button">Télécharger le G-code</button>
+          <button class="button button-primary" id="upload" type="button">Envoyer à l'imprimante</button>
+        </div>
+      </div>
+      <form id="start" class="field" hidden>
+        <p id="start-name"></p>
+        <div id="slots" class="field"></div>
+        <label class="field">Face du plateau
+          <select id="start-plate"><option value="textured">Texturée</option><option value="smooth">Lisse</option></select>
+        </label>
+        <label class="check"><input id="leveling" type="checkbox" checked> Nivellement avant l'impression</label>
+        <label class="check"><input id="timelapse" type="checkbox"> Timelapse</label>
+        <button class="button button-primary">Lancer l'impression</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">Imprimante</h2>
+      <p id="state">Connexion…</p>
+      <div id="printing" class="field" hidden>
+        <p id="job-name"></p>
+        <progress class="progress" id="progress" max="100" value="0"></progress>
+        <p class="muted numbers" id="job-progress"></p>
+        <div class="row">
+          <button class="button" data-post="/printer/pause" id="pause" type="button">Pause</button>
+          <button class="button" data-post="/printer/resume" id="resume" type="button">Reprendre</button>
+          <button class="button button-danger" id="stop" type="button">Arrêter</button>
+        </div>
+      </div>
+      <p class="numbers" id="temperatures"></p>
+      <div id="trays" class="field"></div>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">Caméra</h2>
+      <img id="camera" alt="Image de la caméra" hidden>
+      <button class="button" id="camera-toggle" type="button">Afficher la caméra</button>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">Réglages</h2>
+      <form class="row" data-temperature="nozzle">
+        <label class="field">Buse (°C) <input type="number" min="0" max="320" required></label><button class="button">Appliquer</button>
+      </form>
+      <form class="row" data-temperature="bed">
+        <label class="field">Plateau (°C) <input type="number" min="0" max="110" required></label><button class="button">Appliquer</button>
+      </form>
+      <label class="field">Vitesse
+        <select id="speed">
+          <option value="silencieux">Silencieux (50 %)</option><option value="normal">Normal (100 %)</option>
+          <option value="sport">Sport (150 %)</option><option value="extreme">Extrême (200 %)</option>
+        </select>
+      </label>
+      <label class="field">Ventilateur de la pièce <input type="range" min="0" max="100" data-fan="piece"></label>
+      <label class="field">Ventilateur auxiliaire <input type="range" min="0" max="100" data-fan="auxiliaire"></label>
+      <label class="field">Ventilateur du caisson <input type="range" min="0" max="100" data-fan="caisson"></label>
+      <label class="check"><input id="light" type="checkbox"> Lumière</label>
+      <label class="check"><input id="auto-refill" type="checkbox"> Relais automatique des bobines</label>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">Déplacements</h2>
+      <p class="muted numbers" id="position"></p>
+      <label class="field">Pas <select id="step"><option value="1">1 mm</option><option value="10" selected>10 mm</option><option value="50">50 mm</option></select></label>
+      <div class="row" id="moves"></div>
+      <button class="button" data-post="/printer/home" type="button">Retour à l'origine</button>
+    </section>
+  </div>
+
+  <section class="card" id="storage" hidden>
+    <div class="row">
+      <button class="button" id="show-files" type="button">Fichiers de l'imprimante</button>
+      <button class="button" id="show-history" type="button">Historique</button>
+    </div>
+    <div class="table-wrap"><table class="table" id="table" hidden><thead></thead><tbody></tbody></table></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const POLL_MS = 2000;
+let token = "";
+let presets = null;
+let model = null;
+let job = null;
+let status = {};
+let timer = null;
+
+const store = {
+  get: () => { try { return localStorage.getItem("token") || ""; } catch { return ""; } },
+  set: (value) => { try { localStorage.setItem("token", value); } catch { /* navigation privée */ } },
+};
+
+/* ── Outils ── */
+const say = (text = "") => { $("message").textContent = text; };
+const withToken = (path) => `/api${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
+
+const api = async (path, { method = "GET", json, form } = {}) => {
+  const headers = { Authorization: `Bearer ${token}` };
+  if (json !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(`/api${path}`, { method, headers, body: form ?? (json === undefined ? undefined : JSON.stringify(json)) });
+  if (response.status === 204) return null;
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || (response.status === 422 ? "Valeur refusée par le serveur" : `Erreur ${response.status}`));
+  return data;
+};
+
+const attempt = async (action, button) => {
+  say();
+  if (button) button.disabled = true;
+  try { return await action(); } catch (error) { say(error.message); return undefined; } finally { if (button) button.disabled = false; }
+};
+
+const make = (tag, props = {}, ...children) => {
+  const element = Object.assign(document.createElement(tag), props);
+  element.append(...children);
+  return element;
+};
+
+const swatch = (colour) => {
+  const element = make("span", { className: "swatch" });
+  if (/^#[0-9a-f]{6}/i.test(colour || "")) element.style.background = colour;
+  return element;
+};
+
+const duration = (seconds) => {
+  if (seconds === null || seconds === undefined) return "–";
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.round((seconds % 3600) / 60);
+  return hours ? `${hours} h ${String(minutes).padStart(2, "0")}` : `${minutes} min`;
+};
+
+const number = (value) => (value === null || value === undefined ? "–" : Math.round(value));
+
+/* ── Modèle et tranchage ── */
+const filamentSelect = (label, colour, selected) => {
+  const select = make("select", { required: true });
+  select.append(make("option", { value: "", textContent: "Choisir…" }));
+  presets.filament.forEach((p) => select.append(make("option", { value: p.name, textContent: p.name, selected: p.name === selected })));
+  const title = make("span", { className: "row nowrap" }, ...(colour ? [swatch(colour)] : []), make("span", { textContent: label }));
+  return make("label", { className: "field" }, title, select);
+};
+
+const showModel = () => {
+  const project = model.kind === "3mf";
+  $("model").hidden = false;
+  $("slice").hidden = false;
+  $("model-preview").hidden = !project;
+  if (project) $("model-preview").src = withToken(`/models/${model.id}/preview`);
+  $("model-title").textContent = model.title || model.filename;
+  $("model-details").textContent = project
+    ? `${model.process} · couche ${model.layer_height} mm · ${model.wall_loops} parois · remplissage ${model.infill}`
+      + ` · supports ${model.supports ? "oui" : "non"} · tour de purge ${model.prime_tower ? "oui" : "non"}`
+    : "Pièce centrée sur le plateau, sans rotation.";
+  $("stl-options").hidden = project;
+  $("plate-index-field").hidden = model.plates < 2;
+  $("plate-index").max = model.plates;
+  $("plate-index").value = 1;
+  $("plate").value = model.plate || "textured";
+  $("filaments").replaceChildren(...(project
+    ? model.filaments.map((f) => filamentSelect(
+      f.native ? `Couleur ${f.slot + 1}` : `Couleur ${f.slot + 1} (remplace ${f.project_preset})`, f.colour, f.suggested))
+    : [filamentSelect("Filament", null, "Elegoo PLA @ECC2")]));
+};
+
+const optional = (id) => ($(id).value === "" ? null : Number($(id).value));
+
+const slice = async () => {
+  const project = model.kind === "3mf";
+  const body = {
+    model_id: model.id,
+    plate: $("plate").value,
+    plate_index: Number($("plate-index").value) || 1,
+    filaments: [...$("filaments").querySelectorAll("select")].map((s) => s.value),
+  };
+  if (!project) {
+    body.process = $("process").value;
+    body.orient = $("orient").checked;
+    body.overrides = { infill: optional("infill"), walls: optional("walls"), supports: $("supports").checked };
+  }
+  job = await api("/jobs", { method: "POST", json: body });
+  $("job").hidden = true;
+  $("start").hidden = true;
+  followJob();
+};
+
+const followJob = async () => {
+  const id = job.id;
+  try { job = await api(`/jobs/${id}`); } catch (error) { say(error.message); return; }
+  const labels = { queued: "En attente…", running: "Tranchage en cours…", done: "Tranchage terminé.", failed: job.error };
+  $("job-state").textContent = labels[job.state];
+  if (["queued", "running"].includes(job.state)) { setTimeout(followJob, POLL_MS / 2); return; }
+  if (job.state !== "done") return;
+  const { stats } = job;
+  $("job").hidden = false;
+  $("job-preview").hidden = false;
+  $("job-preview").src = withToken(`/jobs/${id}/thumbnail`);
+  $("job-stats").textContent = `${duration(stats.print_time_s)} · ${stats.filament_g} g · ${stats.layers} couches`
+    + (stats.filament_changes ? ` · ${stats.filament_changes} changements de filament` : "");
+  $("job-warnings").textContent = job.warnings.join(" · ");
+};
+
+/* ── Lancement ── */
+const prepareStart = (file, plate) => {
+  $("start").hidden = false;
+  $("start-name").textContent = file.filename;
+  $("start-plate").value = plate || "textured";
+  const colours = file.colours.length ? file.colours : [{ tool: 0, colour: "", material: "" }];
+  $("slots").replaceChildren(...(status.trays?.length ? colours.map((c) => {
+    const select = make("select", { required: true });
+    select.dataset.tool = c.tool;
+    select.append(make("option", { value: "", textContent: "Choisir la bobine…" }));
+    status.trays.forEach((t) => select.append(make("option", {
+      value: t.tray_id, disabled: !t.loaded,
+      textContent: `${t.label} : ${t.loaded ? `${t.name || t.material} ${t.colour}` : "vide"}`,
+    })));
+    return make("label", { className: "field" }, make("span", { className: "row" }, swatch(c.colour), make("span", { textContent: `Couleur ${c.tool + 1} ${c.material}` })), select);
+  }) : []));
+};
+
+const start = async () => {
+  const name = $("start-name").textContent;
+  if (!confirm(`Lancer « ${name} » ? Vérifie que le plateau est vide.`)) return;
+  const slotMap = Object.fromEntries([...$("slots").querySelectorAll("select")].map((s) => [s.dataset.tool, Number(s.value)]));
+  await api("/printer/print", { method: "POST", json: {
+    filename: name, slot_map: slotMap, plate: $("start-plate").value,
+    bed_leveling: $("leveling").checked, timelapse: $("timelapse").checked, confirm: true,
+  } });
+  $("start").hidden = true;
+  await refresh();
+};
+
+/* ── Imprimante ── */
+const refresh = async () => {
+  status = await api("/printer/status");
+  if (!status.online) {
+    $("state").textContent = `Hors ligne : ${status.error}`;
+    $("printing").hidden = true;
+    return;
+  }
+  $("state").textContent = status.step && status.step !== status.state && !status.idle ? `${status.state} : ${status.step}` : status.state;
+  $("printing").hidden = !status.job;
+  if (status.job) {
+    $("job-name").textContent = status.job.filename;
+    $("progress").value = status.job.progress || 0;
+    $("job-progress").textContent = `${number(status.job.progress)} % · couche ${status.job.layer ?? "–"}/${status.job.layers ?? "–"} · reste ${duration(status.job.remaining_s)}`;
+    $("pause").hidden = status.paused;
+    $("resume").hidden = !status.paused;
+  }
+  $("temperatures").textContent = `Buse ${number(status.nozzle.current)}/${number(status.nozzle.target)} °C · `
+    + `plateau ${number(status.bed.current)}/${number(status.bed.target)} °C · caisson ${number(status.chamber)} °C`;
+  $("position").textContent = ["x", "y", "z"].map((a) => `${a.toUpperCase()} ${number(status.position[a])}`).join(" · ");
+  $("trays").replaceChildren(...status.trays.map((t) => make("div", { className: "row" },
+    swatch(t.loaded ? t.colour : ""), `${t.label} : ${t.loaded ? t.name || t.material : "vide"}${t.active ? " (active)" : ""}`)));
+  $("light").checked = status.light;
+  $("auto-refill").checked = status.auto_refill;
+  if (document.activeElement !== $("speed") && status.speed_mode) $("speed").value = status.speed_mode;
+  document.querySelectorAll("[data-fan]").forEach((input) => {
+    if (document.activeElement !== input) input.value = status.fans[input.dataset.fan] ?? 0;
+  });
+};
+
+const poll = async () => {
+  if (!document.hidden) { try { await refresh(); } catch { $("state").textContent = "Serveur injoignable"; } }
+  timer = setTimeout(poll, POLL_MS);
+};
+
+/* ── Fichiers et historique ── */
+const table = (headers, rows) => {
+  $("table").hidden = false;
+  $("table").tHead.replaceChildren(make("tr", {}, ...headers.map((h) => make("th", { scope: "col", textContent: h }))));
+  $("table").tBodies[0].replaceChildren(...rows.map((cells) => make("tr", {}, ...cells.map((c) => make("td", {}, c)))));
+};
+
+const button = (label, action, className = "button") => {
+  const element = make("button", { type: "button", className, textContent: label });
+  element.addEventListener("click", () => attempt(action, element));
+  return element;
+};
+
+const showFiles = async () => {
+  const files = await api("/printer/files");
+  table(["Fichier", "Durée", "Poids", "Actions"], files.map((f) => [
+    f.filename, duration(f.print_time_s), `${number(f.filament_g)} g`,
+    make("div", { className: "row" },
+      button("Imprimer", async () => { prepareStart(f); $("start").scrollIntoView(); }),
+      button("Supprimer", async () => {
+        if (!confirm(`Supprimer « ${f.filename} » de l'imprimante ?`)) return;
+        await api(`/printer/files/${encodeURIComponent(f.filename)}`, { method: "DELETE" });
+        await showFiles();
+      }, "button button-danger")),
+  ]));
+};
+
+const showHistory = async () => {
+  const tasks = await api("/printer/history");
+  table(["Fichier", "Début", "Résultat", "Timelapse"], tasks.map((t) => [
+    t.filename || "", t.begin ? new Date(t.begin * 1000).toLocaleString("fr-FR") : "–", t.result,
+    t.timelapse ? make("a", { href: withToken(`/printer/timelapse?url=${encodeURIComponent(t.timelapse)}`), textContent: "Voir", target: "_blank" })
+      : t.timelapse_to_render ? button("Créer la vidéo", () => api("/printer/timelapse/render", { method: "POST", json: { url: t.timelapse_to_render } }))
+        : "–",
+  ]));
+};
+
+/* ── Événements ── */
+const onSubmit = (form, action) => form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  attempt(action, form.querySelector("button"));
+});
+
+onSubmit($("slice"), slice);
+onSubmit($("start"), start);
+onSubmit($("login"), async () => { token = $("token").value.trim(); await open(); store.set(token); });
+
+$("file").addEventListener("change", (event) => attempt(async () => {
+  const [file] = event.target.files;
+  if (!file) return;
+  $("model").hidden = true;
+  $("slice").hidden = true;
+  const form = new FormData();
+  form.append("file", file);
+  model = await api("/models", { method: "POST", form });
+  showModel();
+}, event.target));
+
+$("job-preview").addEventListener("error", (event) => { event.target.hidden = true; });
+$("model-preview").addEventListener("error", (event) => { event.target.hidden = true; });
+$("download").addEventListener("click", () => { location.href = withToken(`/jobs/${job.id}/gcode`); });
+$("upload").addEventListener("click", (event) => attempt(async () => {
+  const { filename } = await api(`/jobs/${job.id}/upload`, { method: "POST" });
+  const file = (await api("/printer/files")).find((f) => f.filename === filename);
+  if (!file) throw new Error("Le fichier n'apparaît pas sur l'imprimante");
+  prepareStart(file, job.request.plate);
+}, event.target));
+$("stop").addEventListener("click", (event) => {
+  if (confirm("Arrêter l'impression ? Elle ne pourra pas reprendre.")) attempt(() => api("/printer/stop", { method: "POST", json: { confirm: true } }), event.target);
+});
+$("camera-toggle").addEventListener("click", (event) => {
+  const image = $("camera");
+  const show = image.hidden;
+  image.hidden = !show;
+  if (show) image.src = withToken(`/camera/stream?t=${Date.now()}`); else image.removeAttribute("src");
+  event.target.textContent = show ? "Masquer la caméra" : "Afficher la caméra";
+});
+$("camera").addEventListener("error", () => { if (!$("camera").hidden) { $("camera-toggle").click(); say("Caméra indisponible"); } });
+$("speed").addEventListener("change", (event) => { event.target.blur(); attempt(() => api("/printer/speed", { method: "POST", json: { mode: event.target.value } })); });
+$("light").addEventListener("change", (event) => attempt(() => api("/printer/light", { method: "POST", json: { on: event.target.checked } })));
+$("auto-refill").addEventListener("change", (event) => attempt(() => api("/printer/auto-refill", { method: "POST", json: { on: event.target.checked } })));
+$("show-files").addEventListener("click", (event) => attempt(showFiles, event.target));
+$("show-history").addEventListener("click", (event) => attempt(showHistory, event.target));
+document.querySelectorAll("[data-post]").forEach((element) => element.addEventListener("click", () => attempt(() => api(element.dataset.post, { method: "POST" }), element)));
+document.querySelectorAll("[data-fan]").forEach((element) => element.addEventListener("change", () => {
+  element.blur();
+  attempt(() => api("/printer/fan", { method: "POST", json: { fan: element.dataset.fan, percent: Number(element.value) } }));
+}));
+document.querySelectorAll("[data-temperature]").forEach((form) => onSubmit(form, () => api("/printer/temperature", {
+  method: "POST", json: { target: form.dataset.temperature, value: Number(form.querySelector("input").value) },
+})));
+["x", "y", "z"].forEach((axis) => [-1, 1].forEach((sign) => $("moves").append(button(
+  `${axis.toUpperCase()} ${sign > 0 ? "+" : "−"}`,
+  () => api("/printer/move", { method: "POST", json: { axis, distance: sign * Number($("step").value) } }),
+))));
+
+/* ── Démarrage ── */
+const open = async () => {
+  presets = await api("/presets");
+  const standard = presets.process.find((p) => /Standard/.test(p.name));
+  $("process").replaceChildren(...presets.process.map((p) => make("option", { value: p.name, textContent: p.name, selected: p === standard })));
+  $("login").hidden = true;
+  $("content").hidden = false;
+  $("storage").hidden = false;
+  clearTimeout(timer);
+  poll();
+};
+
+(async () => {
+  token = store.get();
+  if (token) { try { await open(); return; } catch (error) { say(error.message); } }
+  $("login").hidden = false;
+})();
+</script>
+</body>
+</html>

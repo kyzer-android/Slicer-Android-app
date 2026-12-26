@@ -1,0 +1,332 @@
+"""API HTTP utilisée par la page de test et, ensuite, par l'appli Android."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import hmac
+import logging
+from collections.abc import AsyncIterator, Callable, Generator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from .camera import BOUNDARY, Camera
+from .config import Settings
+from .errors import AppError
+from .presets import MAX_PRESET_BYTES, PresetStore
+from .printer import Printer
+from .slicer import JobStore
+
+STATIC = Path(__file__).parent / "static"
+Plate = Literal["textured", "smooth"]
+
+
+class Overrides(BaseModel):
+    infill: int | None = None
+    walls: int | None = None
+    supports: bool | None = None
+
+
+class JobRequest(BaseModel):
+    model_id: str
+    filaments: list[str] = Field(min_length=1, max_length=16)
+    plate: Plate
+    process: str | None = None
+    plate_index: int = Field(1, ge=1, le=100)
+    orient: bool = False
+    overrides: Overrides | None = None
+
+
+class StartRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=200)
+    slot_map: dict[int, int] = {}
+    plate: Plate
+    bed_leveling: bool = True
+    timelapse: bool = False
+    allow_material_mismatch: bool = False
+    confirm: Literal[True]
+
+
+class Confirm(BaseModel):
+    confirm: Literal[True]
+
+
+class Switch(BaseModel):
+    on: bool
+
+
+class Temperature(BaseModel):
+    target: Literal["nozzle", "bed"]
+    value: int
+
+
+class Fan(BaseModel):
+    fan: Literal["piece", "auxiliaire", "caisson"]
+    percent: int = Field(ge=0, le=100)
+
+
+class Speed(BaseModel):
+    mode: Literal["silencieux", "normal", "sport", "extreme"]
+
+
+class Move(BaseModel):
+    axis: Literal["x", "y", "z"]
+    distance: float = Field(ge=-50, le=50)
+
+
+class Url(BaseModel):
+    url: str = Field(min_length=1, max_length=300)
+
+
+class RelayResponse(StreamingResponse):
+    """Referme sa source dès que le client part.
+
+    Sans cela, le flux de la caméra resterait ouvert côté imprimante.
+    """
+
+    def __init__(self, source: Generator[bytes], media_type: str):
+        super().__init__(source, media_type=media_type)
+        self.source = source
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.source.close()
+
+
+class UploadGuard:
+    """Refuse un envoi sans jeton ou trop gros avant de l'écrire sur le disque.
+
+    Écrit en ASGI brut : un middleware « http » de Starlette masquerait au flux
+    de la caméra le départ du client.
+    """
+
+    def __init__(self, app: ASGIApp, authorise: Callable[[Request], None], limit_mb: int):
+        self.app, self.authorise, self.limit_mb = app, authorise, limit_mb
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"].startswith("/api/"):
+            try:
+                self._check(Request(scope))
+            except AppError as err:
+                await JSONResponse({"error": str(err)}, err.status)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+    def _check(self, request: Request) -> None:
+        self.authorise(request)
+        length = request.headers.get("content-length", "0")
+        if "transfer-encoding" in request.headers or not length.isdigit():
+            raise AppError("Taille de l'envoi absente", 411)
+        if int(length) > (self.limit_mb + 1) * 1024**2:
+            raise AppError(f"Fichier trop gros ({self.limit_mb} Mo maximum)", 413)
+
+
+def create_app(settings: Settings) -> FastAPI:
+    presets = PresetStore(settings.system_profiles, settings.data_dir / "profiles", settings.machine)
+    if not presets.compatible("process"):
+        raise SystemExit(f"Aucun profil trouvé pour {settings.machine} dans {settings.system_profiles}")
+    jobs = JobStore(settings, presets)
+    printer = Printer(settings)
+    camera = Camera(printer)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        printer.start()
+        yield
+        printer.stop()
+
+    def authorise(request: Request) -> None:
+        # Une balise <img> ne peut pas envoyer d'en-tête : le jeton passe alors
+        # dans l'adresse, en lecture seulement.
+        header = request.headers.get("authorization", "")
+        given = header[7:] if header.lower().startswith("bearer ") else ""
+        if not given and request.method == "GET":
+            given = request.query_params.get("token", "")
+        if not hmac.compare_digest(given.encode(), settings.api_token.encode()):
+            raise AppError("Jeton absent ou incorrect", 401)
+
+    app = FastAPI(title="Slicer Centauri", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    api = APIRouter(prefix="/api", dependencies=[Depends(authorise)])
+
+    @app.exception_handler(AppError)
+    async def on_error(_request: Request, err: AppError) -> JSONResponse:
+        return JSONResponse({"error": str(err)}, err.status)
+
+    app.add_middleware(UploadGuard, authorise=authorise, limit_mb=settings.max_upload_mb)
+
+    @app.get("/", include_in_schema=False)
+    def page() -> FileResponse:
+        return FileResponse(STATIC / "index.html")
+
+    @app.get("/health")
+    def health() -> dict[str, bool]:
+        return {"ok": True}
+
+    # ── Tranchage ───────────────────────────────────────────────────────────
+
+    @api.get("/presets")
+    def list_presets() -> dict[str, Any]:
+        return {
+            "machine": settings.machine,
+            "process": presets.compatible("process"),
+            "filament": presets.compatible("filament"),
+        }
+
+    @api.post("/presets")
+    def add_preset(kind: Annotated[str, Form()], file: Annotated[UploadFile, File()]) -> dict[str, str]:
+        return {"name": presets.add_user(file.file.read(MAX_PRESET_BYTES + 1), kind)}
+
+    @api.post("/models")
+    def add_model(file: Annotated[UploadFile, File()]) -> dict[str, Any]:
+        return jobs.add_model(file.filename or "", file.file)
+
+    @api.get("/models/{model_id}/preview")
+    def model_preview(model_id: str, plate: int = 1) -> Response:
+        return Response(jobs.model_preview(model_id, plate), media_type="image/png")
+
+    @api.get("/jobs")
+    def list_jobs() -> list[dict[str, Any]]:
+        return jobs.list_jobs()
+
+    @api.post("/jobs", status_code=202)
+    def create_job(body: JobRequest) -> dict[str, Any]:
+        request = body.model_dump()
+        request["overrides"] = body.overrides.model_dump(exclude_none=True) if body.overrides else None
+        return jobs.create_job(request)
+
+    @api.get("/jobs/{job_id}")
+    def get_job(job_id: str) -> dict[str, Any]:
+        return jobs.job(job_id)
+
+    @api.delete("/jobs/{job_id}", status_code=204)
+    def delete_job(job_id: str) -> None:
+        jobs.delete_job(job_id)
+
+    @api.get("/jobs/{job_id}/thumbnail")
+    def job_thumbnail(job_id: str) -> FileResponse:
+        return FileResponse(jobs.thumbnail(job_id), media_type="image/png")
+
+    @api.get("/jobs/{job_id}/gcode")
+    def job_gcode(job_id: str) -> FileResponse:
+        path, job = jobs.gcode(job_id)
+        return FileResponse(path, media_type="text/x-gcode", filename=job["gcode_name"])
+
+    @api.post("/jobs/{job_id}/upload")
+    def upload_job(job_id: str) -> dict[str, Any]:
+        path, job = jobs.gcode(job_id)
+        return printer.upload(path, job["gcode_name"])
+
+    # ── Imprimante ──────────────────────────────────────────────────────────
+
+    @api.get("/printer/status")
+    def printer_status() -> dict[str, Any]:
+        return printer.status()
+
+    @api.post("/printer/print")
+    def start(body: StartRequest) -> dict[str, Any]:
+        return printer.start_print(
+            body.filename, body.slot_map, plate=body.plate, bed_leveling=body.bed_leveling,
+            timelapse=body.timelapse, allow_material_mismatch=body.allow_material_mismatch)
+
+    @api.post("/printer/pause", status_code=204)
+    def pause() -> None:
+        printer.pause()
+
+    @api.post("/printer/resume", status_code=204)
+    def resume() -> None:
+        printer.resume()
+
+    @api.post("/printer/stop", status_code=204)
+    def stop(_body: Confirm) -> None:
+        printer.stop_print()
+
+    @api.post("/printer/temperature", status_code=204)
+    def temperature(body: Temperature) -> None:
+        printer.set_temperature(body.target, body.value)
+
+    @api.post("/printer/fan", status_code=204)
+    def fan(body: Fan) -> None:
+        printer.set_fan(body.fan, body.percent)
+
+    @api.post("/printer/light", status_code=204)
+    def light(body: Switch) -> None:
+        printer.set_light(body.on)
+
+    @api.post("/printer/speed", status_code=204)
+    def speed(body: Speed) -> None:
+        printer.set_speed(body.mode)
+
+    @api.post("/printer/auto-refill", status_code=204)
+    def auto_refill(body: Switch) -> None:
+        printer.set_auto_refill(body.on)
+
+    @api.post("/printer/home", status_code=204)
+    def home() -> None:
+        printer.home()
+
+    @api.post("/printer/move", status_code=204)
+    def move(body: Move) -> None:
+        printer.move(body.axis, body.distance)
+
+    @api.get("/printer/files")
+    def files() -> list[dict[str, Any]]:
+        return printer.files()
+
+    @api.get("/printer/files/{name}/thumbnail")
+    def file_thumbnail(name: str) -> Response:
+        try:
+            data = base64.b64decode(printer.file_thumbnail(name))
+        except binascii.Error:
+            raise AppError("Aperçu illisible", 502) from None
+        return Response(data, media_type="image/png")
+
+    @api.delete("/printer/files/{name}", status_code=204)
+    def delete_file(name: str) -> None:
+        printer.delete_file(name)
+
+    @api.get("/printer/history")
+    def history() -> list[dict[str, Any]]:
+        return printer.history()
+
+    @api.post("/printer/timelapse/render", status_code=204)
+    def render_timelapse(body: Url) -> None:
+        printer.render_timelapse(body.url)
+
+    @api.get("/printer/timelapse")
+    def timelapse(url: str) -> RelayResponse:
+        return RelayResponse(printer.timelapse(url), media_type="video/mp4")
+
+    # ── Caméra ──────────────────────────────────────────────────────────────
+
+    @api.get("/camera/stream")
+    def camera_stream() -> RelayResponse:
+        return RelayResponse(camera.stream(), media_type=f"multipart/x-mixed-replace; boundary={BOUNDARY}")
+
+    @api.get("/camera/snapshot")
+    def camera_snapshot() -> Response:
+        return Response(camera.snapshot(), media_type="image/jpeg")
+
+    app.include_router(api)
+    app.state.printer = printer
+    app.state.jobs = jobs
+    return app
+
+
+def main() -> None:
+    import uvicorn
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # Le journal d'accès contiendrait le jeton des adresses d'images.
+    uvicorn.run(create_app(Settings.from_env()), host="0.0.0.0", port=8000, access_log=False)
+
+
+if __name__ == "__main__":
+    main()

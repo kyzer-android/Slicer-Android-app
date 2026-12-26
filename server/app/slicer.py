@@ -1,0 +1,436 @@
+"""Modèles reçus et travaux de tranchage.
+
+Un seul tranchage à la fois (le slicer est gourmand), les autres attendent.
+Chaque modèle et chaque travail a son dossier dans DATA_DIR et survit à un
+redémarrage.
+
+La construction de la commande est en partie adaptée de
+nict41/nict41-s-HA-Apps (MIT, voir THIRD_PARTY_NOTICES.md).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import queue
+import re
+import shutil
+import signal
+import subprocess
+import threading
+import time
+import unicodedata
+import uuid
+from pathlib import Path
+from typing import Any, BinaryIO
+
+from . import project3mf, thumbnail
+from .config import Settings
+from .errors import AppError
+from .presets import PresetStore
+
+LOG = logging.getLogger("slicer")
+
+ID_RE = re.compile(r"[0-9a-f]{12}")
+THUMBNAIL_SIZE = 144
+# Le rendu d'aperçu est en Python pur : au-delà, il prendrait trop longtemps.
+MAX_PREVIEW_STL = 20 * 1024**2
+
+# Réglages modifiables pour un STL, avec leur format. Un 3MF garde les siens.
+OVERRIDES = {
+    "infill": ("sparse_infill_density", re.compile(r"(100|[1-9]?\d)"), "{}%"),
+    "walls": ("wall_loops", re.compile(r"[1-9]|1\d|20"), "{}"),
+}
+# Comparés entre le projet et le G-code : ils ne doivent jamais bouger seuls.
+VERIFIED = (
+    "layer_height", "wall_loops", "sparse_infill_density", "sparse_infill_pattern",
+    "enable_support", "enable_prime_tower", "print_sequence", "outer_wall_speed",
+)
+
+
+def _new_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+def gcode_name(name: str, title: str = "") -> str:
+    """Un nom que l'imprimante accepte à coup sûr : ASCII, sans chemin.
+
+    Un nom entièrement en chinois, par exemple, se replie sur le titre du projet.
+    """
+    for candidate in (Path(name).stem, title):
+        ascii_name = unicodedata.normalize("NFKD", candidate).encode("ascii", "ignore").decode()
+        clean = re.sub(r"[^A-Za-z0-9 .()+-]+", "_", ascii_name).strip(" ._-")[:80].strip(" ._-")
+        if clean:
+            return clean + ".gcode"
+    return "piece.gcode"
+
+
+class JobStore:
+    def __init__(self, settings: Settings, presets: PresetStore):
+        self.settings = settings
+        self.presets = presets
+        self.models = settings.data_dir / "models"
+        self.jobs = settings.data_dir / "jobs"
+        self.models.mkdir(parents=True, exist_ok=True)
+        self.jobs.mkdir(parents=True, exist_ok=True)
+        self._queue: queue.Queue[str] = queue.Queue()
+        self._lock = threading.Lock()
+        for job in self.list_jobs():
+            if job["state"] in ("queued", "running"):
+                self._update(job["id"], state="failed", error="Serveur redémarré pendant le tranchage")
+        threading.Thread(target=self._work, name="slicer", daemon=True).start()
+
+    # ── Modèles ─────────────────────────────────────────────────────────────
+
+    def add_model(self, filename: str, stream: BinaryIO) -> dict[str, Any]:
+        suffix = Path(filename).suffix.lower()
+        if suffix not in (".stl", ".3mf"):
+            raise AppError("Seuls les fichiers STL et 3MF sont acceptés", 415)
+        model_id = _new_id()
+        folder = self.models / model_id
+        folder.mkdir()
+        try:
+            path = folder / f"model{suffix}"
+            size, limit = 0, self.settings.max_upload_mb * 1024**2
+            with path.open("wb") as out:
+                while chunk := stream.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > limit:
+                        raise AppError(f"Fichier trop gros ({self.settings.max_upload_mb} Mo maximum)", 413)
+                    out.write(chunk)
+            if suffix == ".3mf":
+                info = project3mf.inspect(
+                    path, self.presets, self.settings.printer_model, self.settings.nozzle)
+            else:
+                info = self._inspect_stl(path, size)
+            info.update(id=model_id, filename=Path(filename).name[:200], size=size, created=int(time.time()))
+            self._write(folder / "info.json", info)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        self._prune(self.models)
+        return info
+
+    @staticmethod
+    def _inspect_stl(path: Path, size: int) -> dict[str, Any]:
+        with path.open("rb") as handle:
+            head = handle.read(84)
+        count = int.from_bytes(head[80:84], "little") if len(head) == 84 else 0
+        binary = count > 0 and size >= 84 + 50 * count
+        if not binary and not head.lstrip().startswith(b"solid"):
+            raise AppError("Ce fichier n'est pas un STL valide", 422)
+        return {"kind": "stl", "title": "", "plates": 1, "filaments": []}
+
+    def model(self, model_id: str) -> tuple[dict[str, Any], Path]:
+        info = self._load(self.models, model_id, "Modèle", "info.json")
+        return info, self.models / model_id / f"model.{info['kind']}"
+
+    def model_preview(self, model_id: str, plate_index: int) -> bytes:
+        info, path = self.model(model_id)
+        png = project3mf.preview(path, plate_index, 512) if info["kind"] == "3mf" else None
+        if png is None:
+            raise AppError("Pas d'aperçu pour ce modèle", 404)
+        return png
+
+    # ── Travaux ─────────────────────────────────────────────────────────────
+
+    def create_job(self, request: dict[str, Any]) -> dict[str, Any]:
+        info, _ = self.model(request["model_id"])
+        filaments = request["filaments"]
+        for name in filaments:
+            self.presets.require("filament", name)
+        if info["kind"] == "3mf":
+            if len(filaments) != len(info["filaments"]):
+                raise AppError(f"Il faut choisir {len(info['filaments'])} filament(s), un par couleur")
+            if request.get("process") or request.get("overrides"):
+                raise AppError("Un projet 3MF garde ses propres réglages d'impression")
+            if not 1 <= request["plate_index"] <= info["plates"]:
+                raise AppError(f"Ce projet contient {info['plates']} plateau(x)")
+        else:
+            if len(filaments) != 1:
+                raise AppError("Un STL s'imprime avec un seul filament")
+            if not request.get("process"):
+                raise AppError("Choisis un profil d'impression pour ce STL")
+            self.presets.require("process", request["process"])
+            self._overrides(request.get("overrides") or {})
+        job_id = _new_id()
+        job = {
+            "id": job_id, "state": "queued", "created": int(time.time()),
+            "filename": info["filename"], "gcode_name": gcode_name(info["filename"], info["title"]),
+            "request": request, "warnings": [],
+        }
+        (self.jobs / job_id).mkdir()
+        self._write(self.jobs / job_id / "job.json", job)
+        self._queue.put(job_id)
+        self._prune(self.jobs)
+        return job
+
+    @staticmethod
+    def _overrides(values: dict[str, Any]) -> dict[str, str]:
+        out = {}
+        for key, value in values.items():
+            if value is None:
+                continue
+            if key == "supports":
+                out["enable_support"] = "1" if value else "0"
+                continue
+            if key not in OVERRIDES:
+                raise AppError(f"Réglage non modifiable : {key}")
+            setting, pattern, template = OVERRIDES[key]
+            if not pattern.fullmatch(str(value)):
+                raise AppError(f"Valeur refusée pour {key} : {value}")
+            out[setting] = template.format(value)
+        return out
+
+    def job(self, job_id: str) -> dict[str, Any]:
+        return self._load(self.jobs, job_id, "Tranchage", "job.json")
+
+    def list_jobs(self) -> list[dict[str, Any]]:
+        found = []
+        for path in self.jobs.glob("*/job.json"):
+            try:
+                found.append(json.loads(path.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                continue
+        return sorted(found, key=lambda j: j["created"], reverse=True)
+
+    def gcode(self, job_id: str) -> tuple[Path, dict[str, Any]]:
+        job = self.job(job_id)
+        path = self.jobs / job_id / "result.gcode"
+        if job["state"] != "done" or not path.is_file():
+            raise AppError("Le G-code n'est pas prêt", 409)
+        return path, job
+
+    def thumbnail(self, job_id: str) -> Path:
+        self.job(job_id)
+        path = self.jobs / job_id / "thumbnail.png"
+        if not path.is_file():
+            raise AppError("Pas d'aperçu pour ce tranchage", 404)
+        return path
+
+    def delete_job(self, job_id: str) -> None:
+        if self.job(job_id)["state"] == "running":
+            raise AppError("Ce tranchage est en cours", 409)
+        shutil.rmtree(self.jobs / job_id, ignore_errors=True)
+
+    # ── Exécution ───────────────────────────────────────────────────────────
+
+    def _work(self) -> None:
+        while True:
+            job_id = self._queue.get()
+            try:
+                job = self.job(job_id)
+            except AppError:
+                continue  # supprimé pendant l'attente
+            try:
+                self._update(job_id, state="running", started=int(time.time()))
+                result = self._slice(job)
+                self._update(job_id, state="done", finished=int(time.time()), **result)
+            except AppError as err:
+                self._update(job_id, state="failed", error=str(err))
+            except Exception:
+                LOG.exception("tranchage %s", job_id)
+                self._update(job_id, state="failed", error="Erreur interne, voir le journal du serveur")
+
+    def _slice(self, job: dict[str, Any]) -> dict[str, Any]:
+        request = job["request"]
+        info, model = self.model(request["model_id"])
+        folder = self.jobs / job["id"]
+        work = folder / "work"
+        out = work / "out"
+        out.mkdir(parents=True)
+        (work / "datadir").mkdir()
+        plate_index = request["plate_index"]
+        filaments = [self.presets.require("filament", name) for name in request["filaments"]]
+        base = [
+            "--debug", "2", "--datadir", str(work / "datadir"),
+            "--slice", str(plate_index), "--outputdir", str(out), "--export-3mf", "result.3mf",
+        ]
+        if info["kind"] == "3mf":
+            project = work / "project.3mf"
+            expected = project3mf.prepare(model, project, filaments, request["plate"])
+            args = [*base, str(project)]
+        else:
+            args, expected = self._stl_arguments(base, work, model, request, filaments[0])
+
+        self._run(args, work)
+        produced = sorted(out.glob("*.gcode"))
+        if not produced:
+            raise AppError("Le slicer n'a produit aucun G-code : " + self._reason(out))
+        result = folder / "result.gcode"
+        shutil.move(produced[0], result)
+        final = read_config(result)
+        warnings = self._verify(expected, final, len(filaments))
+        warnings += self._embed_preview(folder, result, info, model, plate_index, filaments[0])
+        stats = read_stats(result, len(filaments))
+        shutil.rmtree(work, ignore_errors=True)
+        return {"stats": stats, "warnings": warnings}
+
+    def _stl_arguments(
+        self, base: list[str], work: Path, model: Path, request: dict[str, Any], filament: dict[str, Any],
+    ) -> tuple[list[str], dict[str, Any]]:
+        machine = self.presets.resolve("machine", self.settings.machine)
+        process = self.presets.require("process", request["process"])
+        process.update(self._overrides(request.get("overrides") or {}))
+        for preset in (process, filament):
+            preset["compatible_printers"] = [self.settings.machine]
+            preset["compatible_printers_condition"] = ""
+        paths = {}
+        for kind, preset in (("machine", machine), ("process", process), ("filament", filament)):
+            paths[kind] = work / f"{kind}.json"
+            self._write(paths[kind], preset)
+        args = [
+            *base,
+            "--load-settings", f"{paths['machine']};{paths['process']}",
+            "--load-filaments", str(paths["filament"]),
+            "--curr-bed-type", project3mf.PLATES[request["plate"]],
+            # Centre la pièce sur le plateau sans la faire pivoter.
+            "--arrange", "1", "--allow-rotations=0",
+        ]
+        if request.get("orient"):
+            args += ["--orient", "1"]
+        return [*args, str(model)], process
+
+    def _run(self, args: list[str], work: Path) -> None:
+        # Le slicer a besoin d'un écran, même en ligne de commande.
+        cmd = ["xvfb-run", "-a", str(self.settings.slicer_bin), *args]
+        with (work / "slicer.log").open("wb") as log:
+            proc = subprocess.Popen(
+                cmd, cwd=work, stdout=log, stderr=subprocess.STDOUT,
+                env={**os.environ, "HOME": str(work)}, start_new_session=True,
+            )
+            try:
+                code = proc.wait(timeout=self.settings.slice_timeout_s)
+            except subprocess.TimeoutExpired:
+                raise AppError("Tranchage trop long, abandonné") from None
+            finally:
+                # xvfb-run et le slicer partagent le groupe : rien ne reste derrière.
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait()
+        if code != 0:
+            raise AppError("Le slicer a échoué : " + self._reason(work / "out", code))
+
+    @staticmethod
+    def _reason(out: Path, code: int | None = None) -> str:
+        try:
+            text = json.loads((out / "result.json").read_text(encoding="utf-8")).get("error_string")
+        except (OSError, ValueError):
+            text = None
+        return text or (f"code {code}" if code is not None else "raison inconnue")
+
+    def _verify(self, expected: dict[str, Any], final: dict[str, str], slots: int) -> list[str]:
+        """Compare le G-code à ce qui a été demandé.
+
+        Une mauvaise machine bloque : ce G-code pourrait abîmer l'imprimante.
+        """
+        if final.get("printer_model") != self.settings.printer_model:
+            raise AppError(f"G-code produit pour {final.get('printer_model')}, refusé")
+        # Avec un seul filament, le slicer retire la tour de purge : c'est normal.
+        checked = VERIFIED if slots > 1 else [k for k in VERIFIED if k != "enable_prime_tower"]
+        return [
+            f"{key} : {expected[key]} demandé, {final[key]} dans le G-code"
+            for key in checked
+            if isinstance(expected.get(key), str) and key in final and final[key] != expected[key]
+        ]
+
+    @staticmethod
+    def _embed_preview(
+        folder: Path, gcode: Path, info: dict[str, Any], model: Path, plate_index: int,
+        filament: dict[str, Any],
+    ) -> list[str]:
+        """Le slicer n'écrit pas d'aperçu en ligne de commande, l'écran en attend un."""
+        try:
+            if info["kind"] == "3mf":
+                png = project3mf.preview(model, plate_index, THUMBNAIL_SIZE)
+            elif model.stat().st_size <= MAX_PREVIEW_STL:
+                colour = filament.get("default_filament_colour") or filament.get("filament_colour") or []
+                png = thumbnail.render(
+                    thumbnail.load_triangles(model), str(colour[0]) if colour and colour[0] else "#808080")
+            else:
+                png = None
+            if png is None:
+                return ["Pas d'aperçu dans le G-code"]
+            (folder / "thumbnail.png").write_bytes(png)
+            thumbnail.embed(gcode, png)
+        except Exception:  # un aperçu ne doit jamais faire échouer un tranchage
+            LOG.exception("aperçu de %s", model)
+            return ["Pas d'aperçu dans le G-code"]
+        return []
+
+    # ── Fichiers ────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _write(path: Path, data: dict[str, Any]) -> None:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(path)
+
+    @staticmethod
+    def _load(root: Path, item_id: str, label: str, name: str) -> dict[str, Any]:
+        if ID_RE.fullmatch(item_id):
+            try:
+                return json.loads((root / item_id / name).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        raise AppError(f"{label} introuvable", 404)
+
+    def _update(self, job_id: str, **changes: Any) -> None:
+        with self._lock:
+            path = self.jobs / job_id / "job.json"
+            if path.is_file():
+                self._write(path, {**json.loads(path.read_text(encoding="utf-8")), **changes})
+
+    def _prune(self, root: Path) -> None:
+        """Garde les plus récents, sans toucher à ce qui sert encore."""
+        jobs = self.list_jobs()
+        active = [j for j in jobs if j["state"] in ("queued", "running")]
+        busy = {j["id"] for j in active} | {j["request"]["model_id"] for j in active}
+        folders = sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True)
+        for folder in folders[self.settings.keep_jobs:]:
+            if folder.name not in busy:
+                shutil.rmtree(folder, ignore_errors=True)
+
+
+# ── Lecture du G-code ───────────────────────────────────────────────────────
+
+_CONFIG_LINE = re.compile(r"^; ([a-z0-9_]+) = (.*)$", re.M)
+
+
+def _ends(path: Path) -> str:
+    """Début et fin du fichier : le slicer y écrit tout ce qu'on cherche."""
+    size = path.stat().st_size
+    with path.open("rb") as handle:
+        head = handle.read(256 * 1024)
+        handle.seek(max(len(head), size - 512 * 1024))
+        return (head + b"\n" + handle.read()).decode("utf-8", "replace")
+
+
+def read_config(path: Path) -> dict[str, str]:
+    return {key: value.strip() for key, value in _CONFIG_LINE.findall(_ends(path))}
+
+
+def _seconds(text: str) -> int:
+    units = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+    return sum(int(n) * units[u] for n, u in re.findall(r"(\d+)\s*([dhms])", text))
+
+
+def read_stats(path: Path, slots: int) -> dict[str, Any]:
+    text = _ends(path)
+
+    def find(pattern: str) -> str | None:
+        match = re.search(pattern, text, re.M)
+        return match.group(1).strip() if match else None
+
+    grams = [float(v) for v in (find(r"^; filament used \[g\] = (.+)$") or "").split(",") if v.strip()]
+    return {
+        "bytes": path.stat().st_size,
+        "print_time_s": _seconds(find(r"^; estimated printing time \(normal mode\) = (.+)$") or ""),
+        "filament_g": round(float(find(r"^; total filament used \[g\] = ([\d.]+)") or sum(grams)), 2),
+        "filament_g_by_slot": (grams + [0.0] * slots)[:slots],
+        "layers": int(find(r"^; total layer number: (\d+)") or 0),
+        "filament_changes": int(find(r"^; total filament change = (\d+)") or 0),
+    }
