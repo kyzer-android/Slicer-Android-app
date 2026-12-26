@@ -1,0 +1,85 @@
+package com.kyzer.slicer
+
+import com.kyzer.slicer.net.Api
+import com.kyzer.slicer.net.ApiError
+import com.kyzer.slicer.net.readFiles
+import com.kyzer.slicer.net.readModel
+import com.kyzer.slicer.net.readModelTrays
+import com.kyzer.slicer.net.readStatus
+import com.kyzer.slicer.ui.duration
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class ReadersTest {
+    @Test
+    fun `l'adresse du serveur est completee`() {
+        assertEquals("http://192.168.1.10:8480", Api.normalise(" 192.168.1.10 "))
+        assertEquals("http://192.168.1.10:9000", Api.normalise("192.168.1.10:9000/"))
+        assertEquals("https://slicer.maison", Api.normalise("https://slicer.maison/"))
+        assertNull(Api.normalise("pas une adresse"))
+        assertNull(Api.normalise(" "))
+    }
+
+    @Test
+    fun `une image de la camera est trouvee dans le flux`() {
+        val lines = listOf("--image", "Content-Type: image/jpeg", "Content-Length: 1234", "", "suite").iterator()
+        assertEquals(1234L, Api.nextFrameSize { if (lines.hasNext()) lines.next() else null })
+        assertNull(Api.nextFrameSize { null })
+    }
+
+    @Test
+    fun `le nom du fichier garde une extension sure`() {
+        val zip = "PK".toByteArray()
+        val other = "so".toByteArray()
+        assertEquals("cube.3mf", modelName("cube.3mf", zip))
+        assertEquals("cube.3mf", modelName("dossier/cube", zip))
+        assertEquals("cube.stl", modelName("cube", other))
+        assertThrows(ApiError::class.java) { modelName("cube.gcode", other) }
+    }
+
+    @Test
+    fun `une imprimante hors ligne se lit sans donnees`() {
+        val status = readStatus(JSONObject("""{"online":false,"error":"Éteinte","name":"","job":null,"nozzle":{"current":null}}"""))
+        assertFalse(status.online)
+        assertEquals("Centauri Carbon 2", status.name)
+        assertNull(status.job)
+        assertNull(status.nozzle.current)
+        assertEquals(0, status.fans["piece"])
+    }
+
+    @Test
+    fun `seules les couleurs du plateau demandent une bobine`() {
+        val project = readModel(JSONObject("""{"id":"a","kind":"3mf","filename":"x.3mf","bambu":true,"plates":2,"used_filaments":[[0,2],[1]],
+            "filaments":[{"slot":0,"colour":"#FFFFFF","material":"PLA"},{"slot":1,"colour":"#000000","material":"PLA"},{"slot":2,"colour":"#FF0000","material":"PLA"}]}"""))
+        assertEquals(listOf(0, 2), project.slots(1))
+        assertEquals(listOf(1), project.slots(2))
+        assertEquals("x.3mf", project.title)
+        val stl = readModel(JSONObject("""{"id":"b","kind":"stl","filename":"x.stl"}"""))
+        assertEquals(listOf(0), stl.slots(1))
+    }
+
+    @Test
+    fun `une bobine sans proposition reste vide`() {
+        val trays = readModelTrays(JSONObject("""{"live":true,"suggested":[1,null],"trays":[{"tray_id":1,"label":"A2","loaded":true,"brand":"ELEGOO","name":"PLA","colour":"#000000","preset":null}]}"""))
+        assertEquals(listOf(1, null), trays.suggested)
+        assertEquals("ELEGOO PLA", trays.trays[0].title)
+        assertNull(trays.trays[0].preset)
+    }
+
+    @Test
+    fun `un fichier sans couleurs demande une seule bobine`() {
+        assertEquals(1, readFiles(JSONArray("""[{"filename":"a.gcode","colours":[]}]"""))[0].colours.size)
+    }
+
+    @Test
+    fun `les durees sont lisibles`() {
+        assertEquals("12 min", duration(725))
+        assertEquals("1 h 05", duration(3900))
+        assertEquals("–", duration(null))
+    }
+}

@@ -1,0 +1,226 @@
+package com.kyzer.slicer.net
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okio.BufferedSink
+import okio.source
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import java.util.concurrent.TimeUnit
+
+/** Toutes les demandes au serveur. Chaque fonction lève [ApiError] avec un message à afficher. */
+class Api(val base: String, private val token: String) {
+    private val root: HttpUrl = base.toHttpUrlOrNull() ?: throw ApiError("Adresse du serveur incorrecte")
+
+    suspend fun status() = get("printer/status", ::readStatus)
+    suspend fun presets() = get("presets", ::readPresets)
+    suspend fun settings() = get("settings", ::readSettings)
+    suspend fun saveSettings(changes: JSONObject) = send("PUT", "settings", changes, read = ::readSettings)
+    suspend fun testPrinter() = send("POST", "settings/test", read = ::readTest)
+
+    suspend fun trays(): Pair<Boolean, List<Tray>> = get("trays") { j ->
+        val a = j.getJSONArray("trays")
+        j.optBoolean("live") to (0 until a.length()).map { readTray(a.getJSONObject(it)) }
+    }
+
+    suspend fun choosePreset(tray: Int, preset: String?) {
+        send("PUT", "trays/$tray/preset", JSONObject().put("preset", preset ?: JSONObject.NULL)) { }
+    }
+
+    suspend fun modelTrays(model: String) = get("models/$model/trays", ::readModelTrays)
+
+    suspend fun upload(file: File, name: String, onProgress: (Int) -> Unit): Model {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", name, FileBody(file, onProgress)).build()
+        return call(request("models").post(body).build(), slow) { readModel(JSONObject(it)) }
+    }
+
+    suspend fun slice(body: JSONObject) = send("POST", "jobs", body, read = ::readJob)
+    suspend fun job(id: String) = get("jobs/$id", ::readJob)
+    suspend fun launchAdvice(job: String) = get("jobs/$job/launch", ::readLaunch)
+
+    suspend fun launch(job: String, leveling: Boolean, timelapse: Boolean) {
+        send("POST", "jobs/$job/launch", JSONObject().put("bed_leveling", leveling).put("timelapse", timelapse).put("confirm", true), slow) { }
+    }
+
+    suspend fun files() = call(request("printer/files").build()) { readFiles(JSONArray(it)) }
+    suspend fun history() = call(request("printer/history").build()) { readHistory(JSONArray(it)) }
+    suspend fun filesLeveling() = get("printer/leveling", ::readLeveling)
+    suspend fun deleteFile(name: String) = call(request("printer/files", name).delete().build()) { }
+
+    suspend fun printFile(name: String, slots: Map<Int, Int>, plate: String, leveling: Boolean, timelapse: Boolean) {
+        val map = JSONObject().apply { slots.forEach { (tool, tray) -> put(tool.toString(), tray) } }
+        send(
+            "POST", "printer/print",
+            JSONObject().put("filename", name).put("slot_map", map).put("plate", plate)
+                .put("bed_leveling", leveling).put("timelapse", timelapse).put("confirm", true),
+            slow,
+        ) { }
+    }
+
+    /** Commande simple : pause, lumière, déplacement... */
+    suspend fun command(path: String, body: JSONObject = JSONObject()) = send("POST", "printer/$path", body) { }
+
+    suspend fun modelPicture(model: String, plate: Int): Bitmap? = picture(request("models/$model/preview", query = mapOf("plate" to "$plate")).build())
+    suspend fun jobPicture(job: String): Bitmap? = picture(request("jobs/$job/thumbnail").build())
+
+    /** Une image absente n'est pas une erreur : on n'affiche simplement rien. */
+    private suspend fun picture(request: Request): Bitmap? = withContext(Dispatchers.IO) {
+        try {
+            http.newCall(request).execute().use { r -> if (r.isSuccessful) r.body?.byteStream()?.let(BitmapFactory::decodeStream) else null }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    suspend fun saveGcode(job: String, out: OutputStream) = download(request("jobs/$job/gcode").build(), out)
+
+    suspend fun saveVideo(url: String, out: OutputStream) =
+        download(request("printer/timelapse", query = mapOf("url" to url)).build(), out)
+
+    private suspend fun download(request: Request, out: OutputStream) = withContext(Dispatchers.IO) {
+        guarded {
+            slow.newCall(request).execute().use { r ->
+                if (!r.isSuccessful) throw error(r)
+                val buffer = ByteArray(64 * 1024)
+                r.body!!.byteStream().use { input ->
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Images de la caméra, jusqu'à ce que l'écran cesse de les regarder. */
+    fun camera(): Flow<Bitmap> = flow {
+        val call = live.newCall(request("camera/stream").build())
+        try {
+            guarded {
+                call.execute().use { r ->
+                    if (!r.isSuccessful) throw error(r)
+                    val source = r.body!!.source()
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val size = nextFrameSize(source::readUtf8Line) ?: break
+                        val bytes = source.readByteArray(size)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { emit(it) }
+                    }
+                }
+            }
+            throw ApiError("La caméra a coupé le flux")
+        } finally {
+            // Quitter l'écran libère la caméra côté serveur.
+            call.cancel()
+        }
+    }.flowOn(Dispatchers.IO)
+
+    // ------------------------------------------------------------ Technique
+
+    private fun request(path: String, last: String? = null, query: Map<String, String> = emptyMap()): Request.Builder {
+        val url = root.newBuilder().addPathSegments("api/$path").apply {
+            last?.let(::addPathSegment)
+            query.forEach { (k, v) -> addQueryParameter(k, v) }
+        }.build()
+        return Request.Builder().url(url).header("Authorization", "Bearer $token")
+    }
+
+    private suspend fun <T> get(path: String, read: (JSONObject) -> T): T = call(request(path).build()) { read(JSONObject(it)) }
+
+    private suspend fun <T> send(method: String, path: String, body: JSONObject = JSONObject(), client: OkHttpClient = http, read: (JSONObject) -> T): T =
+        call(request(path).method(method, body.toString().toRequestBody(JSON)).build(), client) { read(JSONObject(it.ifBlank { "{}" })) }
+
+    /** La réponse est lue ici : si elle est inattendue, l'appli affiche un message au lieu de planter. */
+    private suspend fun <T> call(request: Request, client: OkHttpClient = http, read: (String) -> T): T = withContext(Dispatchers.IO) {
+        guarded {
+            client.newCall(request).execute().use { r ->
+                if (!r.isSuccessful) throw error(r)
+                read(r.body?.string().orEmpty())
+            }
+        }
+    }
+
+    private inline fun <T> guarded(block: () -> T): T = try {
+        block()
+    } catch (e: IOException) {
+        throw ApiError("Serveur injoignable. Vérifie le Wi-Fi et l'adresse du serveur.")
+    } catch (e: JSONException) {
+        throw ApiError("Réponse inattendue du serveur. Est-il à jour ?")
+    }
+
+    private fun error(r: Response): ApiError {
+        val j = try { JSONObject(r.body?.string().orEmpty()) } catch (_: JSONException) { JSONObject() }
+        val fallback = if (r.code == 422) "Valeur refusée par le serveur" else "Erreur ${r.code} du serveur"
+        return ApiError(j.optString("error").ifEmpty { fallback }, r.code, j.optString("nozzle_wanted").ifEmpty { null })
+    }
+
+    private class FileBody(private val file: File, private val onProgress: (Int) -> Unit) : RequestBody() {
+        override fun contentType() = "application/octet-stream".toMediaType()
+        override fun contentLength() = file.length()
+        override fun writeTo(sink: BufferedSink) {
+            val total = file.length().coerceAtLeast(1)
+            var sent = 0L
+            file.source().use { source ->
+                while (true) {
+                    val n = source.read(sink.buffer, 64 * 1024)
+                    if (n < 0) break
+                    sent += n
+                    sink.emitCompleteSegments()
+                    onProgress((sent * 100 / total).toInt())
+                }
+            }
+        }
+    }
+
+    companion object {
+        private val JSON = "application/json".toMediaType()
+        private val http = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
+
+        /** Envoi du G-code à l'imprimante, puis attente de son démarrage. */
+        private val slow = http.newBuilder().readTimeout(3, TimeUnit.MINUTES).writeTimeout(1, TimeUnit.MINUTES).build()
+        private val live = http.newBuilder().readTimeout(20, TimeUnit.SECONDS).build()
+
+        /** « 192.168.1.10 » suffit : on complète avec http:// et le port 8480. */
+        fun normalise(typed: String): String? {
+            val text = typed.trim().trimEnd('/')
+            if (text.isEmpty()) return null
+            val scheme = Regex("^https?://").find(text)?.value
+            val url = ((scheme ?: "http://") + text.removePrefix(scheme.orEmpty())).toHttpUrlOrNull() ?: return null
+            val hasPort = Regex(":\\d+$").containsMatchIn(text.removePrefix(scheme.orEmpty()).substringBefore('/'))
+            return (if (scheme == null && !hasPort) url.newBuilder().port(8480).build() else url).toString().trimEnd('/')
+        }
+
+        /** Avance jusqu'à la prochaine image et donne sa taille en octets. */
+        fun nextFrameSize(readLine: () -> String?): Long? {
+            var size: Long? = null
+            while (true) {
+                val line = readLine() ?: return null
+                if (line.startsWith("Content-Length:", ignoreCase = true)) size = line.substringAfter(':').trim().toLongOrNull()
+                if (line.isEmpty() && size != null) return size
+            }
+        }
+    }
+}

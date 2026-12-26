@@ -17,6 +17,10 @@ build/
 local.properties
 *.jks
 *.keystore
+!android/debug.keystore
 
 # Appli mise dans l'image par GitHub Actions
 server/app/android/
+
+# Modèles d'essai produits par server/tests/demo.py
+android/app/src/androidTest/assets/

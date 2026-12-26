@@ -1,0 +1,447 @@
+package com.kyzer.slicer
+
+import android.app.Application
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.kyzer.slicer.maj.InstallReceiver
+import com.kyzer.slicer.maj.Updater
+import com.kyzer.slicer.net.Api
+import com.kyzer.slicer.net.ApiError
+import com.kyzer.slicer.net.HistoryEntry
+import com.kyzer.slicer.net.Job
+import com.kyzer.slicer.net.Launch
+import com.kyzer.slicer.net.Leveling
+import com.kyzer.slicer.net.Model
+import com.kyzer.slicer.net.ModelTrays
+import com.kyzer.slicer.net.Presets
+import com.kyzer.slicer.net.PrinterFile
+import com.kyzer.slicer.net.PrinterTest
+import com.kyzer.slicer.net.ServerSettings
+import com.kyzer.slicer.net.Status
+import com.kyzer.slicer.net.Tray
+import kotlinx.coroutines.Job as Coroutine
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class Tab { Print, Monitor, Control, Files, Settings }
+
+/** Un modèle en préparation, du fichier jusqu'au lancement. */
+data class Draft(
+    val model: Model,
+    val trays: ModelTrays? = null,
+    /** Bobine choisie pour chaque couleur du modèle. */
+    val chosen: Map<Int, Int> = emptyMap(),
+    val picture: Bitmap? = null,
+    val plateIndex: Int = 1,
+    val textured: Boolean = true,
+    val process: String = "",
+    val infill: String = "",
+    val walls: String = "",
+    val supports: Boolean = false,
+    val orient: Boolean = false,
+    val job: Job? = null,
+    val launch: Launch? = null,
+    val launchError: String? = null,
+    val leveling: Boolean = false,
+    val timelapse: Boolean = false,
+) {
+    val slots get() = model.slots(plateIndex)
+    val slicing get() = job != null && !job.done && !job.failed
+    val ready get() = slots.all { slot -> trays?.trays?.any { it.id == chosen[slot] && it.loaded && it.preset != null } == true }
+}
+
+/** Un fichier de l'imprimante qu'on s'apprête à relancer. */
+data class Reprint(
+    val file: PrinterFile,
+    val trays: List<Tray>,
+    val chosen: Map<Int, Int>,
+    val leveling: Leveling,
+    val levelingOn: Boolean,
+    val timelapse: Boolean = false,
+    val textured: Boolean = true,
+)
+
+data class Ui(
+    val tab: Tab = Tab.Print,
+    val configured: Boolean = false,
+    val status: Status? = null,
+    val serverError: String? = null,
+    val message: String? = null,
+    /** Libellé de l'action en cours ; les boutons sont alors bloqués. */
+    val busy: String? = null,
+    val draft: Draft? = null,
+    val nozzleWanted: String? = null,
+    val presets: Presets? = null,
+    val files: List<PrinterFile>? = null,
+    val history: List<HistoryEntry>? = null,
+    val reprint: Reprint? = null,
+    val settings: ServerSettings? = null,
+    val trays: List<Tray>? = null,
+    val test: PrinterTest? = null,
+)
+
+class SlicerViewModel(app: Application) : AndroidViewModel(app) {
+    private val prefs = Prefs(app)
+    private val _ui = MutableStateFlow(Ui())
+    val ui: StateFlow<Ui> = _ui
+    val updater = Updater(app) { prefs.server.ifEmpty { null } }
+    var api: Api? = null
+        private set
+
+    val server get() = prefs.server
+    private var slicing: Coroutine? = null
+    private var pending: Uri? = null
+
+    init {
+        InstallReceiver.onEnd = updater::installEnded
+        if (prefs.server.isNotEmpty() && prefs.token.isNotEmpty()) {
+            try {
+                api = Api(prefs.server, prefs.token)
+                _ui.update { it.copy(configured = true) }
+            } catch (_: ApiError) {
+                // Adresse devenue illisible : on la redemande.
+            }
+        }
+        if (api == null) _ui.update { it.copy(tab = Tab.Settings) }
+    }
+
+    override fun onCleared() {
+        InstallReceiver.onEnd = null
+    }
+
+    // ------------------------------------------------------------ Général
+
+    fun show(tab: Tab) {
+        _ui.update { it.copy(tab = tab) }
+        when (tab) {
+            Tab.Files -> refreshFiles()
+            Tab.Settings -> refreshSettings()
+            else -> Unit
+        }
+    }
+
+    fun dismissMessage() = _ui.update { it.copy(message = null) }
+
+    /** Lance une action et affiche son erreur éventuelle. */
+    private fun act(label: String? = null, block: suspend (Api) -> Unit): Coroutine? {
+        val api = api ?: return null.also { show(Tab.Settings) }
+        if (label != null && _ui.value.busy != null) return null
+        return viewModelScope.launch {
+            if (label != null) _ui.update { it.copy(busy = label) }
+            try {
+                block(api)
+            } catch (e: ApiError) {
+                _ui.update { it.copy(message = e.message, nozzleWanted = e.nozzleWanted ?: it.nozzleWanted) }
+            } finally {
+                if (label != null) _ui.update { it.copy(busy = null) }
+            }
+        }
+    }
+
+    /** Appelée tant que l'appli est à l'écran. */
+    suspend fun follow() {
+        while (true) {
+            api?.let { api ->
+                try {
+                    val status = api.status()
+                    _ui.update { it.copy(status = status, serverError = null) }
+                } catch (e: ApiError) {
+                    _ui.update { it.copy(serverError = e.message) }
+                }
+                updater.check()
+            }
+            delay(2_000)
+        }
+    }
+
+    // ------------------------------------------------------------ Imprimer
+
+    fun open(uri: Uri) {
+        if (api == null) {
+            pending = uri
+            _ui.update { it.copy(tab = Tab.Settings, message = "Règle d'abord l'adresse du serveur, le fichier s'ouvrira ensuite.") }
+            return
+        }
+        slicing?.cancel()
+        _ui.update { it.copy(tab = Tab.Print, draft = null, nozzleWanted = null) }
+        act("Lecture du fichier…") { api ->
+            pending = uri
+            val (file, name) = importFile(getApplication(), uri)
+            val model = api.upload(file, name) { percent -> _ui.update { it.copy(busy = if (percent < 100) "Envoi au serveur… $percent %" else "Analyse du modèle…") } }
+            file.delete()
+            pending = null
+            _ui.update { it.copy(draft = Draft(model)) }
+            loadTrays(api)
+            if (_ui.value.presets == null) api.presets().let { new -> _ui.update { it.copy(presets = new) } }
+            val standard = _ui.value.presets?.process.orEmpty().let { all -> all.firstOrNull { "Standard" in it.name } ?: all.firstOrNull() }
+            val picture = if (model.project) api.modelPicture(model.id, 1) else null
+            edit { it.copy(process = standard?.name.orEmpty(), picture = picture) }
+        }
+    }
+
+    fun closeDraft() {
+        slicing?.cancel()
+        _ui.update { it.copy(draft = null, nozzleWanted = null) }
+    }
+
+    private suspend fun loadTrays(api: Api) {
+        val model = _ui.value.draft?.model ?: return
+        val trays = api.modelTrays(model.id)
+        edit { draft ->
+            val kept = draft.chosen.filterValues { id -> trays.trays.any { it.id == id && it.loaded } }
+            val suggested = trays.suggested.withIndex().mapNotNull { (slot, tray) -> tray?.let { slot to it } }.toMap()
+            draft.copy(trays = trays, chosen = suggested + kept)
+        }
+    }
+
+    private fun edit(change: (Draft) -> Draft) = _ui.update { ui -> ui.copy(draft = ui.draft?.let(change)) }
+
+    /** Tout réglage changé après un tranchage rend ce tranchage caduc. */
+    fun adjust(change: (Draft) -> Draft) {
+        slicing?.cancel()
+        edit { change(it).copy(job = null, launch = null, launchError = null) }
+    }
+
+    fun setLaunch(change: (Draft) -> Draft) = edit(change)
+
+    fun choosePlate(index: Int) {
+        adjust { it.copy(plateIndex = index) }
+        act { api -> _ui.value.draft?.let { d -> val picture = api.modelPicture(d.model.id, index); edit { it.copy(picture = picture) } } }
+    }
+
+    fun slice() {
+        val draft = _ui.value.draft ?: return
+        slicing?.cancel()
+        slicing = act("Envoi au slicer…") { api ->
+            val slots = draft.slots
+            // Une couleur déclarée mais inutilisée est envoyée vide.
+            val trays = JSONArray().apply {
+                val count = if (draft.model.project) draft.model.filaments.size else 1
+                repeat(count) { slot -> put(if (slot in slots) draft.chosen.getValue(slot) else JSONObject.NULL) }
+            }
+            val body = JSONObject().put("model_id", draft.model.id).put("trays", trays)
+                .put("plate", if (draft.textured) "textured" else "smooth").put("plate_index", draft.plateIndex)
+            if (!draft.model.project) {
+                val overrides = JSONObject().put("supports", draft.supports)
+                draft.infill.toIntOrNull()?.let { overrides.put("infill", it) }
+                draft.walls.toIntOrNull()?.let { overrides.put("walls", it) }
+                body.put("process", draft.process).put("orient", draft.orient).put("overrides", overrides)
+            }
+            var job = api.slice(body)
+            edit { it.copy(job = job, launch = null, launchError = null) }
+            _ui.update { it.copy(busy = null) }
+            while (!job.done && !job.failed) {
+                delay(700)
+                job = api.job(job.id)
+                edit { it.copy(job = job) }
+            }
+            if (job.done) {
+                val picture = api.jobPicture(job.id)
+                edit { it.copy(picture = picture ?: it.picture) }
+                loadLaunch(api, job.id)
+            }
+        }
+    }
+
+    private suspend fun loadLaunch(api: Api, job: String) {
+        try {
+            val launch = api.launchAdvice(job)
+            edit { it.copy(launch = launch, launchError = null, leveling = launch.leveling.checked) }
+        } catch (e: ApiError) {
+            // Bobine ou buse changée : l'appli propose de retrancher.
+            edit { it.copy(launch = null, launchError = e.message) }
+        }
+    }
+
+    fun launchPrint() {
+        val draft = _ui.value.draft ?: return
+        val job = draft.job ?: return
+        act("Envoi à l'imprimante…") { api ->
+            try {
+                api.launch(job.id, draft.leveling, draft.timelapse)
+                _ui.update { it.copy(tab = Tab.Monitor, draft = null) }
+            } catch (e: ApiError) {
+                loadLaunch(api, job.id)
+                throw e
+            }
+        }
+    }
+
+    fun saveGcode() {
+        val job = _ui.value.draft?.job ?: return
+        act("Enregistrement…") { api ->
+            save(getApplication(), job.gcodeName, "application/octet-stream", video = false) { api.saveGcode(job.id, it) }
+            _ui.update { it.copy(message = "G-code enregistré dans Téléchargements, dossier Slicer Centauri") }
+        }
+    }
+
+    /** Le projet est fait pour une autre buse : on change celle déclarée, puis on rouvre le fichier. */
+    fun useNozzle(nozzle: String) {
+        act("Changement de buse…") { api ->
+            val settings = api.saveSettings(JSONObject().put("nozzle", nozzle))
+            _ui.update { it.copy(settings = settings, presets = null, nozzleWanted = null, message = null) }
+        }?.invokeOnCompletion { if (_ui.value.nozzleWanted == null) pending?.let(::open) }
+    }
+
+    // ------------------------------------------------------------ Bobines
+
+    fun choosePreset(tray: Tray, preset: String?) {
+        act("Enregistrement…") { api ->
+            api.choosePreset(tray.id, preset)
+            if (_ui.value.draft != null) {
+                adjust { it }
+                loadTrays(api)
+            }
+            api.trays().second.let { new -> _ui.update { it.copy(trays = new) } }
+        }
+    }
+
+    fun needPresets() {
+        if (_ui.value.presets == null) act { api -> api.presets().let { new -> _ui.update { it.copy(presets = new) } } }
+    }
+
+    fun refreshTrays() {
+        act { api -> if (_ui.value.draft != null) loadTrays(api) }
+    }
+
+    // ------------------------------------------------------------ Imprimante
+
+    fun command(path: String, body: JSONObject = JSONObject()) {
+        act { api ->
+            api.command(path, body)
+            api.status().let { new -> _ui.update { it.copy(status = new) } }
+        }
+    }
+
+    // ------------------------------------------------------------ Fichiers
+
+    fun refreshFiles() {
+        act { api ->
+            api.files().let { new -> _ui.update { it.copy(files = new) } }
+            api.history().let { new -> _ui.update { it.copy(history = new) } }
+        }
+    }
+
+    fun deleteFile(file: PrinterFile) {
+        act("Suppression…") { api ->
+            api.deleteFile(file.name)
+            api.files().let { new -> _ui.update { it.copy(files = new) } }
+        }
+    }
+
+    fun prepareReprint(file: PrinterFile) {
+        act("Préparation…") { api ->
+            val (_, trays) = api.trays()
+            val leveling = api.filesLeveling()
+            _ui.update { it.copy(reprint = Reprint(file, trays, emptyMap(), leveling, leveling.checked)) }
+        }
+    }
+
+    fun editReprint(change: (Reprint) -> Reprint?) = _ui.update { ui -> ui.copy(reprint = ui.reprint?.let(change)) }
+
+    fun startReprint() {
+        val r = _ui.value.reprint ?: return
+        act("Lancement…") { api ->
+            api.printFile(r.file.name, r.chosen, if (r.textured) "textured" else "smooth", r.levelingOn, r.timelapse)
+            _ui.update { it.copy(reprint = null, tab = Tab.Monitor) }
+        }
+    }
+
+    fun renderVideo(entry: HistoryEntry) {
+        val url = entry.toRender ?: return
+        act("Demande envoyée…") { api ->
+            api.command("timelapse/render", JSONObject().put("url", url))
+            _ui.update { it.copy(message = "L'imprimante crée la vidéo. Actualise la liste dans une minute.") }
+        }
+    }
+
+    fun openVideo(entry: HistoryEntry) {
+        val url = entry.video ?: return
+        act("Récupération de la vidéo…") { api ->
+            val app = getApplication<Application>()
+            val name = entry.filename.removeSuffix(".gcode") + ".mp4"
+            val uri = save(app, name, "video/mp4", video = true) { api.saveVideo(url, it) }
+            val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                app.startActivity(view)
+            } catch (_: android.content.ActivityNotFoundException) {
+                _ui.update { it.copy(message = "Vidéo enregistrée dans Films, dossier Slicer Centauri") }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ Réglages
+
+    fun refreshSettings() {
+        if (api == null) return
+        act { api ->
+            api.settings().let { new -> _ui.update { it.copy(settings = new) } }
+            api.trays().second.let { new -> _ui.update { it.copy(trays = new) } }
+        }
+    }
+
+    fun connect(address: String, token: String) {
+        val url = Api.normalise(address)
+        if (url == null || token.isBlank()) {
+            _ui.update { it.copy(message = if (url == null) "Adresse du serveur incorrecte" else "Saisis le jeton (API_TOKEN)") }
+            return
+        }
+        if (_ui.value.busy != null) return
+        viewModelScope.launch {
+            _ui.update { it.copy(busy = "Connexion au serveur…") }
+            try {
+                val candidate = Api(url, token.trim())
+                val settings = candidate.settings()
+                prefs.server = url
+                prefs.token = token.trim()
+                api = candidate
+                _ui.update { it.copy(configured = true, settings = settings, serverError = null, presets = null, message = "Serveur connecté") }
+            } catch (e: ApiError) {
+                _ui.update { it.copy(message = e.message) }
+            } finally {
+                _ui.update { it.copy(busy = null) }
+            }
+            if (api != null) {
+                refreshSettings()
+                pending?.let(::open)
+            }
+        }
+    }
+
+    fun savePrinter(host: String, code: String, serial: String) {
+        act("Connexion à l'imprimante…") { api ->
+            val changes = JSONObject().put("printer_host", host.trim()).put("printer_serial", serial.trim())
+            if (code.isNotBlank()) changes.put("printer_access_code", code.trim())
+            val settings = api.saveSettings(changes)
+            _ui.update { it.copy(settings = settings, test = null) }
+            api.testPrinter().let { new -> _ui.update { it.copy(test = new) } }
+        }
+    }
+
+    fun setNozzle(nozzle: String) {
+        act("Enregistrement…") { api ->
+            val settings = api.saveSettings(JSONObject().put("nozzle", nozzle))
+            _ui.update { it.copy(settings = settings, presets = null) }
+            if (_ui.value.draft != null) adjust { it }
+        }
+    }
+
+    fun update() {
+        viewModelScope.launch {
+            when (val state = updater.state.value) {
+                is com.kyzer.slicer.maj.UpdateState.Required -> updater.download(state.version).also { updater.install() }
+                is com.kyzer.slicer.maj.UpdateState.Ready -> updater.install()
+                else -> Unit
+            }
+        }
+    }
+}

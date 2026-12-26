@@ -1,0 +1,254 @@
+package com.kyzer.slicer.net
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+// Ce que renvoie le serveur, réduit à ce que l'appli affiche.
+
+data class Tray(
+    val id: Int,
+    val label: String,
+    val loaded: Boolean,
+    val active: Boolean,
+    val material: String,
+    val name: String,
+    val brand: String,
+    val colour: String,
+    val preset: String?,
+    val presetChosen: Boolean,
+) {
+    val title get() = if (loaded) listOf(brand, name.ifBlank { material }).filter { it.isNotBlank() }.joinToString(" ") else "Vide"
+}
+
+data class Heater(val current: Double?, val target: Double?)
+
+data class PrintJob(val filename: String, val progress: Int, val layer: Int?, val layers: Int?, val remaining: Int?, val elapsed: Int?)
+
+data class Status(
+    val online: Boolean,
+    val error: String,
+    val name: String,
+    val state: String,
+    val step: String,
+    val idle: Boolean,
+    val printing: Boolean,
+    val paused: Boolean,
+    val job: PrintJob?,
+    val nozzle: Heater,
+    val bed: Heater,
+    val chamber: Double?,
+    val fans: Map<String, Int>,
+    val light: Boolean,
+    val speed: String?,
+    val position: Map<String, Double?>,
+    val homed: String,
+    val autoRefill: Boolean,
+    val trays: List<Tray>,
+)
+
+data class ModelFilament(val slot: Int, val colour: String, val material: String)
+
+data class Model(
+    val id: String,
+    val filename: String,
+    val title: String,
+    val project: Boolean,
+    val bambu: Boolean,
+    val sourcePrinter: String,
+    val plates: Int,
+    val used: List<List<Int>>,
+    val layerHeight: String,
+    val walls: String,
+    val infill: String,
+    val supports: Boolean,
+    val primeTower: Boolean,
+    val filaments: List<ModelFilament>,
+) {
+    /** Couleurs pour lesquelles il faut une bobine sur ce plateau. */
+    fun slots(plate: Int): List<Int> = if (project) used.getOrNull(plate - 1) ?: filaments.map { it.slot } else listOf(0)
+}
+
+data class ModelTrays(val live: Boolean, val trays: List<Tray>, val suggested: List<Int?>)
+
+data class Process(val name: String, val layerHeight: String, val mine: Boolean)
+
+data class Filament(val name: String, val material: String, val mine: Boolean)
+
+data class Presets(val process: List<Process>, val filaments: List<Filament>)
+
+data class Stats(val seconds: Int, val grams: Double, val layers: Int, val changes: Int)
+
+data class Job(
+    val id: String,
+    val state: String,
+    val error: String,
+    val gcodeName: String,
+    val stats: Stats?,
+    val warnings: List<String>,
+) {
+    val done get() = state == "done"
+    val failed get() = state == "failed"
+}
+
+data class Leveling(val checked: Boolean, val reason: String?, val since: Int?)
+
+data class Launch(val leveling: Leveling, val warnings: List<String>)
+
+data class PrinterFile(val name: String, val seconds: Int?, val grams: Double?, val layers: Int?, val colours: List<ModelFilament>)
+
+data class HistoryEntry(
+    val id: String,
+    val filename: String,
+    val begin: Long?,
+    val result: String,
+    val timelapse: String,
+    val video: String?,
+    val toRender: String?,
+)
+
+data class ServerSettings(
+    val host: String,
+    val serial: String,
+    val accessCodeSet: Boolean,
+    val nozzle: String,
+    val nozzles: List<String>,
+)
+
+data class PrinterTest(val online: Boolean, val error: String, val name: String, val serial: String, val firmware: String)
+
+/** Erreur du serveur, déjà rédigée pour être affichée. */
+class ApiError(message: String, val code: Int = 0, val nozzleWanted: String? = null) : Exception(message)
+
+// ---------------------------------------------------------------- Lecture du JSON
+
+private fun JSONObject.text(key: String): String = if (isNull(key)) "" else optString(key)
+private fun JSONObject.textOrNull(key: String): String? = text(key).ifEmpty { null }
+private fun JSONObject.number(key: String): Double? = if (isNull(key)) null else optDouble(key).takeUnless { it.isNaN() }
+private fun JSONObject.whole(key: String): Int? = number(key)?.toInt()
+private fun <T> JSONArray?.items(read: (JSONObject) -> T): List<T> = this?.let { a -> (0 until a.length()).map { read(a.getJSONObject(it)) } } ?: emptyList()
+private fun JSONArray?.texts(): List<String> = this?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+private fun JSONObject.heater(key: String): Heater = optJSONObject(key).let { Heater(it?.number("current"), it?.number("target")) }
+
+fun readTray(j: JSONObject) = Tray(
+    id = j.getInt("tray_id"),
+    label = j.text("label"),
+    loaded = j.optBoolean("loaded"),
+    active = j.optBoolean("active"),
+    material = j.text("material"),
+    name = j.text("name"),
+    brand = j.text("brand"),
+    colour = j.text("colour"),
+    preset = j.textOrNull("preset"),
+    presetChosen = j.optBoolean("preset_chosen"),
+)
+
+fun readStatus(j: JSONObject): Status {
+    val job = j.optJSONObject("job")
+    val fans = j.optJSONObject("fans")
+    val position = j.optJSONObject("position")
+    return Status(
+        online = j.optBoolean("online"),
+        error = j.text("error"),
+        name = j.text("name").ifEmpty { "Centauri Carbon 2" },
+        state = j.text("state"),
+        step = j.text("step"),
+        idle = j.optBoolean("idle"),
+        printing = j.optBoolean("printing"),
+        paused = j.optBoolean("paused"),
+        job = job?.let {
+            PrintJob(it.text("filename"), it.whole("progress") ?: 0, it.whole("layer"), it.whole("layers"), it.whole("remaining_s"), it.whole("elapsed_s"))
+        },
+        nozzle = j.heater("nozzle"),
+        bed = j.heater("bed"),
+        chamber = j.number("chamber"),
+        fans = listOf("piece", "auxiliaire", "caisson").associateWith { fans?.whole(it) ?: 0 },
+        light = j.optBoolean("light"),
+        speed = j.textOrNull("speed_mode"),
+        position = listOf("x", "y", "z").associateWith { position?.number(it) },
+        homed = j.text("homed"),
+        autoRefill = j.optBoolean("auto_refill"),
+        trays = j.optJSONArray("trays").items(::readTray),
+    )
+}
+
+private fun readFilament(j: JSONObject) = ModelFilament(j.getInt("slot"), j.text("colour"), j.text("material"))
+
+fun readModel(j: JSONObject): Model {
+    val used = j.optJSONArray("used_filaments")
+    return Model(
+        id = j.getString("id"),
+        filename = j.text("filename"),
+        title = j.text("title").ifEmpty { j.text("filename") },
+        project = j.text("kind") == "3mf",
+        bambu = j.optBoolean("bambu"),
+        sourcePrinter = j.text("source_printer"),
+        plates = j.optInt("plates", 1),
+        used = if (used == null) emptyList() else (0 until used.length()).map { i -> used.getJSONArray(i).let { a -> (0 until a.length()).map(a::getInt) } },
+        layerHeight = j.text("layer_height"),
+        walls = j.text("wall_loops"),
+        infill = j.text("infill"),
+        supports = j.optBoolean("supports"),
+        primeTower = j.optBoolean("prime_tower"),
+        filaments = j.optJSONArray("filaments").items(::readFilament),
+    )
+}
+
+fun readModelTrays(j: JSONObject): ModelTrays {
+    val suggested = j.getJSONArray("suggested")
+    return ModelTrays(
+        live = j.optBoolean("live"),
+        trays = j.optJSONArray("trays").items(::readTray),
+        suggested = (0 until suggested.length()).map { if (suggested.isNull(it)) null else suggested.getInt(it) },
+    )
+}
+
+fun readPresets(j: JSONObject) = Presets(
+    process = j.optJSONArray("process").items { Process(it.text("name"), it.text("layer_height"), it.optBoolean("user")) },
+    filaments = j.optJSONArray("filament").items { Filament(it.text("name"), it.text("type"), it.optBoolean("user")) },
+)
+
+fun readJob(j: JSONObject) = Job(
+    id = j.getString("id"),
+    state = j.text("state"),
+    error = j.text("error"),
+    gcodeName = j.text("gcode_name"),
+    stats = j.optJSONObject("stats")?.let { Stats(it.whole("print_time_s") ?: 0, it.number("filament_g") ?: 0.0, it.whole("layers") ?: 0, it.whole("filament_changes") ?: 0) },
+    warnings = j.optJSONArray("warnings").texts(),
+)
+
+fun readLeveling(j: JSONObject) = Leveling(j.optBoolean("checked"), j.textOrNull("reason"), j.whole("since"))
+
+fun readLaunch(j: JSONObject) = Launch(readLeveling(j.getJSONObject("leveling")), j.optJSONArray("warnings").texts())
+
+fun readFiles(a: JSONArray) = a.items { f ->
+    PrinterFile(
+        name = f.text("filename"),
+        seconds = f.whole("print_time_s"),
+        grams = f.number("filament_g"),
+        layers = f.whole("layers"),
+        colours = f.optJSONArray("colours").items { ModelFilament(it.whole("tool") ?: 0, it.text("colour"), it.text("material")) }
+            .ifEmpty { listOf(ModelFilament(0, "", "")) },
+    )
+}
+
+fun readHistory(a: JSONArray) = a.items {
+    HistoryEntry(
+        id = it.text("id"),
+        filename = it.text("filename"),
+        begin = it.number("begin")?.toLong(),
+        result = it.text("result"),
+        timelapse = it.text("timelapse_state"),
+        video = it.textOrNull("timelapse"),
+        toRender = it.textOrNull("timelapse_to_render"),
+    )
+}
+
+fun readSettings(j: JSONObject) = ServerSettings(
+    host = j.text("printer_host"),
+    serial = j.text("printer_serial"),
+    accessCodeSet = j.optBoolean("access_code_set"),
+    nozzle = j.text("nozzle"),
+    nozzles = j.optJSONArray("nozzles").texts(),
+)
+
+fun readTest(j: JSONObject) = PrinterTest(j.optBoolean("online"), j.text("error"), j.text("name"), j.text("serial"), j.text("firmware"))

@@ -1,0 +1,132 @@
+package com.kyzer.slicer
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** Le parcours complet sur un vrai Android : le serveur et le slicer sont réels, l'imprimante est simulée. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class JourneyTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    private val tools = InstrumentationRegistry.getInstrumentation()
+
+    private fun wait(text: String, seconds: Long = 20) =
+        rule.waitUntilAtLeastOneExists(hasText(text, substring = true), seconds * 1000)
+
+    /** Un bouton de la page, à ne pas confondre avec l'onglet du même nom. */
+    private fun press(text: String) {
+        val button = hasText(text) and hasClickAction() and isEnabled() and hasAnyAncestor(hasScrollAction())
+        rule.waitUntilAtLeastOneExists(button, 30_000)
+        rule.onNode(button).performScrollTo().performClick()
+    }
+
+    private fun tab(name: String) = rule.onNode(hasText(name) and isSelectable() and !hasAnyAncestor(hasScrollAction())).performClick()
+
+    private fun confirm(action: String) = rule.onNode(hasText(action) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+
+    private fun type(label: String, text: String) {
+        val field = rule.onNode(hasSetTextAction() and hasText(label, substring = true))
+        field.performScrollTo()
+        field.performTextInput(text)
+    }
+
+    private fun picture(name: String) {
+        rule.waitForIdle()
+        Thread.sleep(700)
+        val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+        UiDevice.getInstance(tools).takeScreenshot(File(folder, "$name.png"))
+    }
+
+    private fun open(asset: String) {
+        val file = File(tools.targetContext.cacheDir, asset)
+        tools.context.assets.open(asset).use { input -> file.outputStream().use(input::copyTo) }
+        tools.targetContext.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.fromFile(file), tools.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    @Test
+    fun fromSettingsToPrint() {
+        // Premier lancement : l'appli demande le serveur, puis l'imprimante.
+        wait("Saisis l'adresse de ton serveur")
+        picture("01-premier-lancement")
+        type("Adresse", "10.0.2.2:8480")
+        type("Jeton", "jeton-de-demonstration")
+        press("Se connecter")
+        wait("Adresse IP")
+        type("Adresse IP", "127.0.0.1")
+        type("Code d'accès", "secret42")
+        press("Saisir le numéro de série à la main")
+        type("Numéro de série", "CC2TEST0001")
+        press("Enregistrer et tester")
+        wait("Connectée :")
+        picture("02-reglages")
+
+        // Un projet Bambu à plusieurs couleurs, jusqu'au lancement.
+        open("bambu.3mf")
+        wait("converti pour ta Carbon 2", 60)
+        wait("Couleur 1 du modèle")
+        picture("03-projet-bambu")
+        press("Trancher")
+        wait("Nivellement complet", 180)
+        picture("04-bambu-tranche")
+        press("Imprimer")
+        wait("Lancer l'impression ?")
+        picture("05-confirmation")
+        confirm("Imprimer")
+
+        // Suivi et caméra.
+        wait("Arrêter", 60)
+        press("Afficher la caméra")
+        rule.waitUntilAtLeastOneExists(hasContentDescription("Vue de la caméra", substring = true), 20_000)
+        picture("07-suivi")
+        rule.onNodeWithContentDescription("Vue de la caméra", substring = true).performScrollTo()
+        picture("08-camera")
+        tab("Contrôle")
+        wait("Ventilateurs")
+        picture("09-controle")
+
+        // Un STL, pendant que l'imprimante travaille : on peut trancher, pas lancer.
+        open("cube.stl")
+        wait("Profil d'impression", 60)
+        picture("10-stl")
+        press("Trancher")
+        wait("L'imprimante est occupée", 180)
+
+        tab("Suivi")
+        press("Arrêter")
+        wait("Arrêter l'impression ?")
+        confirm("Arrêter")
+        wait("Aucune impression en cours")
+        tab("Fichiers")
+        wait("Supprimer")
+        picture("11-fichiers")
+        tab("Historique")
+        wait("Voir le timelapse")
+        picture("12-historique")
+    }
+}
