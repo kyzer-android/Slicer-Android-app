@@ -52,19 +52,22 @@ class Updater(private val context: Context, private val server: () -> String?) {
             if (latest != null && latest.code > BuildConfig.VERSION_CODE) UpdateState.Required(latest) else UpdateState.Ok
     }
 
-    private fun fetchLatest(): NewVersion? = try {
-        val http = open("${server() ?: return null}/api/app/version", timeout = 4_000)
-        try {
-            val j = JSONObject(http.inputStream.bufferedReader().readText())
-            if (!j.optBoolean("available")) null
-            else NewVersion(j.getInt("versionCode"), j.getString("versionName"), j.getString("sha256"))
-        } finally {
-            http.disconnect()
+    private fun fetchLatest(): NewVersion? {
+        val address = server() ?: return null
+        return try {
+            val http = open("$address/api/app/version", timeout = 4_000)
+            try {
+                val j = JSONObject(http.inputStream.bufferedReader().readText())
+                if (!j.optBoolean("available")) null
+                else NewVersion(j.getInt("versionCode"), j.getString("versionName"), j.getString("sha256"))
+            } finally {
+                http.disconnect()
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: JSONException) {
+            null
         }
-    } catch (_: IOException) {
-        null
-    } catch (_: JSONException) {
-        null
     }
 
     suspend fun download(v: NewVersion) {
