@@ -170,11 +170,11 @@ private fun CreatorSection(creator: Creator, draft: Draft) = Section("Réglages 
     } else {
         fans.forEach { (slot, text) -> ValueRow("Ventilation, couleur ${slot + 1}", text) }
     }
-    if (creator.speeds.any { it.limited }) Muted("Les vitesses plus rapides que le profil Elegoo de ton imprimante sont ramenées à ce profil.")
+    if (creator.speeds.any { it.limited }) Muted("La flèche marque une vitesse du créateur ramenée au profil Elegoo de ton imprimante.")
 }
 
 fun speedText(s: CreatorSpeed): String =
-    "${Math.round(s.used)} ${s.unit}" + if (s.limited) " (créateur : ${Math.round(s.author)})" else ""
+    (if (s.limited) "${Math.round(s.author)} → " else "") + "${Math.round(s.used)} ${s.unit}"
 
 /** Même règle que le serveur : la ventilation du créateur ne vaut que pour la même matière. */
 private fun coolingText(creator: Creator, draft: Draft, slot: Int): String {

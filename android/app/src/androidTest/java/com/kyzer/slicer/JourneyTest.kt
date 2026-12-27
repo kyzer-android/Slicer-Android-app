@@ -1,6 +1,7 @@
 package com.kyzer.slicer
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -109,7 +110,7 @@ class JourneyTest {
         wait("Couleur 1 du modèle")
         picture("03-projet-bambu")
         rule.onNode(hasText("auxiliaire 75 %", substring = true)).performScrollTo()
-        wait("200 mm/s (créateur : 300)")
+        wait("300 → 200 mm/s")
         picture("03b-reglages-createur")
         press("Trancher")
         wait("Nivellement complet", 180)
@@ -151,6 +152,11 @@ class JourneyTest {
 
         // Le thème sombre recrée l'écran : rien ne doit être perdu.
         UiDevice.getInstance(tools).executeShellCommand("cmd uimode night yes")
+        // Un appui pendant que l'écran est recréé se perdrait.
+        rule.waitUntil(20_000) {
+            rule.activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        }
+        rule.waitForIdle()
         tab("Imprimer")
         wait("cube.stl")
         picture("11-sombre")

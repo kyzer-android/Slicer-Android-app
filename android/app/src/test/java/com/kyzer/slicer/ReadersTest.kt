@@ -70,7 +70,7 @@ class ReadersTest {
             {"label":"Paroi extérieure","unit":"mm/s","used":60,"author":60,"standard":160},
             {"label":"Paroi intérieure","unit":"mm/s","used":200,"author":300,"standard":200}],
             "cooling":[{"slot":0,"min":60,"max":100,"auxiliary":null}]}}""")).creator!!
-        assertEquals(listOf("60 mm/s", "200 mm/s (créateur : 300)"), creator.speeds.map(::speedText))
+        assertEquals(listOf("60 mm/s", "300 → 200 mm/s"), creator.speeds.map(::speedText))
         assertNull(creator.cooling[0].auxiliary)
         assertNull(readModel(JSONObject("""{"id":"a","kind":"3mf","filename":"x.3mf","creator":null}""")).creator)
     }
