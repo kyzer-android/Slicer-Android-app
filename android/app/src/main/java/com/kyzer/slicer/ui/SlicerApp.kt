@@ -162,7 +162,7 @@ fun stateText(ui: Ui): String {
         ui.serverError != null -> "Hors ligne"
         status == null -> "Connexion…"
         !status.online -> "Hors ligne"
-        status.job != null && !status.idle -> "${step(status)} · ${status.job.progress} %"
+        status.job != null && !status.idle -> "${shortStep(status)} · ${status.job.progress} %"
         else -> status.state
     }
 }

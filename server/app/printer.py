@@ -60,14 +60,19 @@ STATES = {
 }
 STEPS = {
     1045: "Chauffe de la buse", 1096: "Chauffe de la buse", 1405: "Chauffe du plateau",
+    1150: "Chargement du filament", 1151: "Chauffe de la buse", 1152: "Vérification du filament",
+    1153: "Coupe du filament", 1154: "Retrait du filament", 1155: "Arrivée du nouveau filament",
+    1156: "Purge", 1157: "Filament chargé", 1158: "Échec du chargement du filament",
     1160: "Déchargement du filament", 1161: "Chauffe de la buse", 1162: "Vérification du filament",
     1163: "Coupe du filament", 1164: "Retrait du filament", 1165: "Filament déchargé",
     1166: "Échec du déchargement", 1906: "Chauffe du plateau", 2075: "Impression", 2077: "Terminée", 2401: "Reprise",
-    2402: "Reprise", 2501: "Mise en pause", 2502: "En pause", 2505: "En pause",
+    2402: "Reprise", 2501: "Mise en pause", 2502: "En pause", 2505: "En pause : bobine vide",
     2503: "Arrêt en cours", 2504: "Arrêtée", 2801: "Retour à l'origine",
     2802: "Retour à l'origine", 2901: "Nivellement", 2902: "Nivellement",
 }
 PAUSED_STEPS = (2502, 2505)
+# Pendant une impression, ces étapes du CANVAS sont celles d'un changement de couleur.
+CHANGE_STEPS = {*range(1150, 1158), *range(1160, 1166)}
 # Images prises mais vidéo pas encore créée, vidéo prête, création échouée.
 TIMELAPSE_STATES = {0: "none", 1: "to_render", 2: "ready", 3: "failed"}
 SPEED_MODES = {"silencieux": 0, "normal": 1, "sport": 2, "extreme": 3}
@@ -100,6 +105,14 @@ def _merge(base: dict[str, Any], update: dict[str, Any]) -> None:
             base[key] = value
 
 
+def _step(state: Any, step: Any, layer: Any) -> str:
+    """L'étape en cours. Avant la première couche, le filament est chargé, pas encore changé."""
+    text = STEPS.get(step, "")
+    if state == PRINTING and layer and step in CHANGE_STEPS:
+        return f"Changement de couleur : {text[0].lower()}{text[1:]}"
+    return text
+
+
 class Printer:
     def __init__(self, store: Store):
         self.store = store
@@ -119,6 +132,7 @@ class Printer:
         self._gaps = 0
         self._canvas_read = 0.0
         self._journal_until = 0.0
+        self._journal_step: tuple[Any, Any] = (None, None)
         self._refresh = threading.Event()
         self._client: mqtt.Client | None = None
         self._client_id = ""
@@ -248,6 +262,7 @@ class Printer:
             self._status = status
             self._canvas = canvas
             self._gaps = 0
+            self._note_step()
         self.store.remember_trays(_trays(canvas))
         # Impression lancée ailleurs, ou serveur redémarré entre-temps.
         filename = (status.get("print_status") or {}).get("filename")
@@ -335,6 +350,7 @@ class Printer:
             self._note("état", told)
         with self._lock:
             _merge(self._status, update)
+            self._note_step()
             event = payload.get("id")
             if isinstance(event, int):
                 if self._last_event is not None and event != self._last_event + 1:
@@ -410,7 +426,7 @@ class Printer:
             "name": self._attributes.get("hostname") or self._attributes.get("machine_model"),
             "firmware": (self._attributes.get("software_version") or {}).get("ota_version"),
             "state": STATES.get(code, f"État inconnu ({code})"),
-            "step": STEPS.get(step, ""),
+            "step": _step(code, step, job.get("current_layer")),
             "step_code": step,
             "idle": code == IDLE,
             "printing": code == PRINTING,
@@ -679,6 +695,15 @@ class Printer:
             self._canvas = canvas
         self.store.remember_trays(trays)
         return trays
+
+    def _note_step(self) -> None:
+        """Note chaque changement d'étape d'une impression, même inconnue : on voit ainsi ce que la machine annonce."""
+        machine, job = self._status.get("machine_status") or {}, self._status.get("print_status") or {}
+        before, now = self._journal_step, (machine.get("status"), machine.get("sub_status"))
+        self._journal_step = now
+        if now != before and PRINTING in (now[0], before[0]):
+            LOG.info("étape %s/%s, couche %s : %s", *now, job.get("current_layer"),
+                     _step(*now, job.get("current_layer")) or STATES.get(now[0]) or "inconnue")
 
     def _note(self, what: str, content: Any) -> None:
         if time.monotonic() < self._journal_until:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import socket
 import threading
 from dataclasses import replace
@@ -181,6 +182,32 @@ def test_printer_messages_are_noted_during_a_change(
     wait_until(lambda: "abc" in caplog.text)
     assert '"rfid": "PLA"' in caplog.text
     assert "avant" not in caplog.text and "extruder" not in caplog.text
+
+
+def test_colour_change_is_followed(
+    linked: TestClient, fake: FakePrinter, caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", "printer")
+    numbers = itertools.count(1)  # un numéro répété ferait tout relire, comme un message perdu
+
+    def shown(state: int, step: int, layer: int) -> tuple[str, bool]:
+        fake.push(next(numbers), {"machine_status": {"status": state, "sub_status": step}, "print_status": {"current_layer": layer}})
+        wait_until(lambda: linked.app.state.printer._journal_step == (state, step))
+        status = linked.get("/api/printer/status").json()
+        return status["step"], status["paused"]
+
+    assert shown(4, 1163, 0) == ("Coupe du filament", False)  # hors impression
+    assert "étape" not in caplog.text
+    assert shown(2, 1156, 0) == ("Purge", False)  # premier chargement
+    assert shown(2, 1163, 12) == ("Changement de couleur : coupe du filament", False)
+    assert shown(2, 1155, 12) == ("Changement de couleur : arrivée du nouveau filament", False)
+    assert shown(2, 1156, 12) == ("Changement de couleur : purge", False)
+    assert shown(2, 1158, 12) == ("Échec du chargement du filament", False)
+    assert shown(2, 2505, 12) == ("En pause : bobine vide", True)
+    assert shown(2, 7777, 12) == ("", False)
+    assert "étape 2/1156, couche 12 : Changement de couleur : purge" in caplog.text
+    assert "étape 2/7777, couche 12 : Impression" in caplog.text
+    assert caplog.text.count("étape 2/1163") == 1
 
 
 def test_files_and_history(linked: TestClient, fake: FakePrinter) -> None:

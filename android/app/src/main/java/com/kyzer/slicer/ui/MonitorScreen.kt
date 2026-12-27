@@ -44,6 +44,9 @@ import java.util.Locale
 /** L'étape en cours est plus parlante que l'état général : « Chauffe de la buse » plutôt que « Impression ». */
 fun step(status: Status): String = if (status.idle) status.state else status.step.ifEmpty { status.state }
 
+/** Pour l'en-tête, étroit : « Purge » plutôt que « Changement de couleur : purge ». */
+fun shortStep(status: Status): String = step(status).substringAfter(" : ").replaceFirstChar { it.uppercase() }
+
 @Composable
 fun MonitorScreen(ui: Ui, model: SlicerViewModel) = Page {
     val status = ui.status

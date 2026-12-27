@@ -11,6 +11,7 @@ import com.kyzer.slicer.ui.clock
 import com.kyzer.slicer.ui.duration
 import com.kyzer.slicer.ui.fanDown
 import com.kyzer.slicer.ui.fanUp
+import com.kyzer.slicer.ui.shortStep
 import com.kyzer.slicer.ui.speedText
 import com.kyzer.slicer.ui.videoText
 import org.json.JSONArray
@@ -71,6 +72,14 @@ class ReadersTest {
         assertEquals(1211, status.faults.single().code)
         assertEquals("Bobine vide.", status.faults.single().message)
         assertTrue(readStatus(JSONObject("""{"online":true}""")).faults.isEmpty())
+    }
+
+    @Test
+    fun `l'en-tete raccourcit les etapes longues`() {
+        fun short(step: String) = shortStep(readStatus(JSONObject("""{"online":true,"state":"Impression","step":"$step"}""")))
+        assertEquals("Purge", short("Changement de couleur : purge"))
+        assertEquals("Nivellement", short("Nivellement"))
+        assertEquals("Impression", short(""))
     }
 
     @Test

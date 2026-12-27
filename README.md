@@ -49,6 +49,8 @@ Pendant un changement de filament, le serveur note dans son journal les messages
 
 ### Pannes
 
+Pendant une impression, le serveur note dans son journal chaque étape annoncée par l'imprimante (lignes « étape »).
+
 Les codes d'erreur de l'imprimante sont traduits en messages clairs (`server/app/codes.py`), d'après la liste fournie avec ElegooSlicer. Une panne en cours s'affiche en haut de l'onglet Suivi.
 
 ### Nivellement
