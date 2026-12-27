@@ -22,7 +22,13 @@ Aucune commande réseau n'est connue pour charger ou décharger le filament, ré
 
 ### Projets Bambu
 
-Ce qui est repris du projet : couches, parois, remplissage, supports, bordure, plateaux, couleurs peintes, pauses et changements de couleur. Ce qui reste celui d'Elegoo : G-code de la machine, vitesses, accélérations et températures. Les pièces sont recentrées sur le plateau et les volumes de purge recalculés pour tes bobines. Le G-code personnalisé du projet est retiré, avec un avertissement.
+Tous les choix du créateur sont repris : couches, parois, remplissage, supports, bordure, coutures, largeurs de ligne, plateaux, couleurs peintes, pauses et changements de couleur, y compris les réglages propres à une pièce.
+
+- **Vitesses et accélérations** : celles du créateur, sans jamais dépasser le profil Elegoo de l'imprimante.
+- **Ventilation** : celle du créateur, si la bobine choisie est de la même matière que celle du projet.
+- **Toujours Elegoo** : G-code et limites de la machine, températures, débit, rétraction et avance de pression.
+
+L'appli montre les vitesses et la ventilation retenues avant de trancher. Les pièces sont recentrées sur le plateau et les volumes de purge recalculés pour tes bobines. Le G-code personnalisé du projet est retiré, avec un avertissement.
 
 ### Nivellement
 

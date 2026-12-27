@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyzer.slicer.net.Tray
@@ -99,6 +100,15 @@ fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, detail: 
             if (detail != null) Muted(detail)
         }
         Switch(checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+/** Un nom à gauche, sa valeur à droite. */
+@Composable
+fun ValueRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, Modifier.weight(1.3f), textAlign = TextAlign.End)
     }
 }
 

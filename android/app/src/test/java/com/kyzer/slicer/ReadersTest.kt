@@ -7,6 +7,7 @@ import com.kyzer.slicer.net.readModel
 import com.kyzer.slicer.net.readModelTrays
 import com.kyzer.slicer.net.readStatus
 import com.kyzer.slicer.ui.duration
+import com.kyzer.slicer.ui.speedText
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -61,6 +62,17 @@ class ReadersTest {
         assertEquals("x.3mf", project.title)
         val stl = readModel(JSONObject("""{"id":"b","kind":"stl","filename":"x.stl"}"""))
         assertEquals(listOf(0), stl.slots(1))
+    }
+
+    @Test
+    fun `une vitesse trop rapide est annoncee comme ramenee`() {
+        val creator = readModel(JSONObject("""{"id":"a","kind":"3mf","filename":"x.3mf","creator":{"speeds":[
+            {"label":"Paroi extérieure","unit":"mm/s","used":60,"author":60,"standard":160},
+            {"label":"Paroi intérieure","unit":"mm/s","used":200,"author":300,"standard":200}],
+            "cooling":[{"slot":0,"min":60,"max":100,"auxiliary":null}]}}""")).creator!!
+        assertEquals(listOf("60 mm/s", "200 mm/s (créateur : 300)"), creator.speeds.map(::speedText))
+        assertNull(creator.cooling[0].auxiliary)
+        assertNull(readModel(JSONObject("""{"id":"a","kind":"3mf","filename":"x.3mf","creator":null}""")).creator)
     }
 
     @Test

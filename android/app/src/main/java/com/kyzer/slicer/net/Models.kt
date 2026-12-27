@@ -46,6 +46,16 @@ data class Status(
     val trays: List<Tray>,
 )
 
+/** Une vitesse du projet : celle du créateur, ramenée au besoin au profil Elegoo. */
+data class CreatorSpeed(val label: String, val unit: String, val used: Double, val author: Double, val standard: Double) {
+    val limited get() = author > standard
+}
+
+/** Ventilation voulue par le créateur pour une couleur, en pour cent. */
+data class CreatorCooling(val slot: Int, val min: Double?, val max: Double?, val auxiliary: Double?)
+
+data class Creator(val speeds: List<CreatorSpeed>, val cooling: List<CreatorCooling>)
+
 data class ModelFilament(val slot: Int, val colour: String, val material: String)
 
 data class Model(
@@ -63,6 +73,7 @@ data class Model(
     val supports: Boolean,
     val primeTower: Boolean,
     val filaments: List<ModelFilament>,
+    val creator: Creator? = null,
 ) {
     /** Couleurs pour lesquelles il faut une bobine sur ce plateau. */
     fun slots(plate: Int): List<Int> = if (project) used.getOrNull(plate - 1) ?: filaments.map { it.slot } else listOf(0)
@@ -190,8 +201,18 @@ fun readModel(j: JSONObject): Model {
         supports = j.optBoolean("supports"),
         primeTower = j.optBoolean("prime_tower"),
         filaments = j.optJSONArray("filaments").items(::readFilament),
+        creator = j.optJSONObject("creator")?.let(::readCreator),
     )
 }
+
+private fun readCreator(j: JSONObject) = Creator(
+    speeds = j.optJSONArray("speeds").items {
+        CreatorSpeed(it.text("label"), it.text("unit"), it.getDouble("used"), it.getDouble("author"), it.getDouble("standard"))
+    },
+    cooling = j.optJSONArray("cooling").items {
+        CreatorCooling(it.getInt("slot"), it.number("min"), it.number("max"), it.number("auxiliary"))
+    },
+)
 
 fun readModelTrays(j: JSONObject): ModelTrays {
     val suggested = j.getJSONArray("suggested")

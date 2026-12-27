@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import com.kyzer.slicer.Draft
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
+import com.kyzer.slicer.net.Creator
+import com.kyzer.slicer.net.CreatorSpeed
 import com.kyzer.slicer.net.Leveling
 import com.kyzer.slicer.net.Model
 import com.kyzer.slicer.net.Tray
@@ -67,6 +69,7 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
         } else {
             ModelSection(draft, ui, model)
             TraysSection(draft, ui, model)
+            draft.model.creator?.let { CreatorSection(it, draft) }
             if (!draft.model.project) StlSection(draft, ui, model)
             PlateSection(draft, model)
             SliceSection(draft, ui, model)
@@ -155,6 +158,34 @@ private fun TraysSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Section
         }
     }
     preset?.let { PresetDialog(it, ui, { preset = null }) { name -> model.choosePreset(it, name) } }
+}
+
+/** Ce qui est repris du projet Bambu, montré avant de trancher. */
+@Composable
+private fun CreatorSection(creator: Creator, draft: Draft) = Section("Réglages du créateur") {
+    creator.speeds.forEach { ValueRow(it.label, speedText(it)) }
+    val fans = draft.slots.map { slot -> slot to coolingText(creator, draft, slot) }
+    if (fans.map { it.second }.distinct().size == 1) {
+        ValueRow("Ventilation", fans[0].second)
+    } else {
+        fans.forEach { (slot, text) -> ValueRow("Ventilation, couleur ${slot + 1}", text) }
+    }
+    if (creator.speeds.any { it.limited }) Muted("Les vitesses plus rapides que le profil Elegoo de ton imprimante sont ramenées à ce profil.")
+}
+
+fun speedText(s: CreatorSpeed): String =
+    "${Math.round(s.used)} ${s.unit}" + if (s.limited) " (créateur : ${Math.round(s.author)})" else ""
+
+/** Même règle que le serveur : la ventilation du créateur ne vaut que pour la même matière. */
+private fun coolingText(creator: Creator, draft: Draft, slot: Int): String {
+    val wanted = creator.cooling.firstOrNull { it.slot == slot }
+    val tray = draft.trays?.trays?.firstOrNull { it.id == draft.chosen[slot] }
+    val material = draft.model.filaments.getOrNull(slot)?.material.orEmpty()
+    return when {
+        wanted?.max == null -> "profil Elegoo"
+        tray != null && !tray.material.equals(material, ignoreCase = true) -> "profil Elegoo, car projet en $material"
+        else -> "pièce ${Math.round(wanted.min ?: 0.0)} à ${Math.round(wanted.max)} %, auxiliaire ${Math.round(wanted.auxiliary ?: 0.0)} %"
+    }
 }
 
 /** Le profil de tranchage d'une bobine, retenu ensuite pour toutes les bobines identiques. */

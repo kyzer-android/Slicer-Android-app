@@ -1,10 +1,12 @@
 """Conversion d'un projet Bambu Studio pour la Carbon 2.
 
 On ne corrige pas la configuration Bambu : on repart d'une configuration
-Elegoo complète et on y reporte seulement les choix de l'auteur sur la pièce
-(couches, parois, remplissage, supports, bordure...). La machine, son G-code,
-les vitesses, les accélérations et les températures restent ceux d'Elegoo :
-rien d'une Bambu ne peut donc partir vers l'imprimante.
+Elegoo complète et on y reporte tous les choix de l'auteur sur la pièce :
+couches, parois, remplissage, supports, coutures, largeurs de ligne...
+- Vitesses et accélérations : celles de l'auteur, sans jamais dépasser le profil
+  Elegoo de l'imprimante.
+- Ventilation : celle de l'auteur, si la bobine est de la même matière.
+- Machine, G-code, températures, débit et rétraction : toujours ceux d'Elegoo.
 
 Les différences entre les deux slicers viennent de la comparaison de leurs
 PrintConfig.cpp (Bambu Studio 2.9 et ElegooSlicer 1.5.3.5).
@@ -44,7 +46,56 @@ detect_narrow_internal_solid_infill precise_outer_wall reduce_crossing_wall
 bridge_no_support max_bridge_length thick_bridges fuzzy_skin fuzzy_skin_thickness
 fuzzy_skin_point_distance interlocking_beam interlocking_beam_width interlocking_depth
 interlocking_beam_layer_count interlocking_orientation slicing_mode
+line_width initial_layer_line_width outer_wall_line_width inner_wall_line_width
+top_surface_line_width sparse_infill_line_width internal_solid_infill_line_width
+support_line_width skin_infill_line_width skeleton_infill_line_width
+ensure_vertical_shell_thickness top_surface_density bottom_surface_density bridge_angle
+bridge_flow infill_wall_overlap infill_lock_depth infill_shift_step skin_infill_depth
+fill_multiline symmetric_infill_y_axis is_infill_first filter_out_gap_fill interface_shells
+seam_gap seam_slope_type seam_slope_conditional seam_slope_entire_loop seam_slope_inner_walls
+seam_slope_min_length seam_slope_start_height seam_slope_steps scarf_angle_threshold
+small_perimeter_threshold max_travel_detour_distance min_bead_width min_feature_size
+wall_distribution_count wall_transition_angle wall_transition_filter_deviation
+wall_transition_length slice_closing_radius precise_z_height elefant_foot_compensation
+enforce_support_layers support_angle support_interface_loop_pattern support_ironing_flow
+support_ironing_pattern support_ironing_spacing ironing_inset draft_shield prime_tower_brim_width
+fuzzy_skin_mode fuzzy_skin_noise_type fuzzy_skin_first_layer fuzzy_skin_octaves
+fuzzy_skin_persistence fuzzy_skin_scale mmu_segmented_region_max_width
+mmu_segmented_region_interlocking_depth interlocking_boundary_avoidance
 """.split())
+
+# Repris de l'auteur, plafonnés par le profil Elegoo.
+SPEEDS = frozenset("""
+outer_wall_speed inner_wall_speed sparse_infill_speed internal_solid_infill_speed top_surface_speed
+gap_infill_speed bridge_speed small_perimeter_speed initial_layer_speed initial_layer_infill_speed
+support_speed support_interface_speed ironing_speed wipe_speed
+overhang_1_4_speed overhang_2_4_speed overhang_3_4_speed overhang_4_4_speed
+default_acceleration outer_wall_acceleration inner_wall_acceleration top_surface_acceleration
+initial_layer_acceleration sparse_infill_acceleration
+""".split())
+# Valeur du slicer quand le profil Elegoo ne dit rien.
+SPEED_DEFAULTS = {"small_perimeter_speed": "50%", "sparse_infill_acceleration": "100%"}
+
+# Repris de l'auteur, bobine par bobine. La valeur est celle du slicer par défaut.
+COOLING = {
+    "fan_min_speed": "50", "fan_max_speed": "100", "fan_cooling_layer_time": "80",
+    "overhang_fan_speed": "100", "overhang_fan_threshold": "50%", "enable_overhang_bridge_fan": "1",
+    "full_fan_speed_layer": "0", "close_fan_the_first_x_layers": "1", "first_x_layer_fan_speed": "0",
+    "additional_cooling_fan_speed": "0", "additional_fan_full_speed_layer": "0",
+    "close_additional_fan_first_x_layers": "1", "reduce_fan_stop_start_freq": "1",
+    "slow_down_for_layer_cooling": "1", "slow_down_layer_time": "4", "slow_down_min_speed": "20",
+}
+# Pour refroidir une petite couche : le réglage le plus prudent des deux.
+CAREFUL = {"slow_down_for_layer_cooling": max, "slow_down_layer_time": max, "slow_down_min_speed": min}
+
+# Bobine réservée à une partie de la pièce. Chez Bambu « 1 » et « 0 » veulent
+# dire « celle de la pièce » ; chez Elegoo c'est « 0 ».
+FEATURE_FILAMENTS = {
+    "wall_filament": ("outer_wall_filament_id", "inner_wall_filament_id"),
+    "sparse_infill_filament": ("sparse_infill_filament_id",),
+    "solid_infill_filament": (
+        "internal_solid_filament_id", "top_surface_filament_id", "bottom_surface_filament_id"),
+}
 
 # Même réglage, nom différent dans ElegooSlicer.
 RENAMED = {
@@ -59,6 +110,10 @@ RENAMED = {
     ("ironing_pattern", "zig-zag"): "rectilinear",
     ("ironing_pattern", "ironingarchimedeanspiral"): "concentric",
     ("support_style", "tree_organic"): "organic",
+    ("support_ironing_pattern", "zig-zag"): "rectilinear",
+    ("ensure_vertical_shell_thickness", "enabled"): "ensure_all",
+    ("ensure_vertical_shell_thickness", "partial"): "ensure_moderate",
+    ("ensure_vertical_shell_thickness", "disabled"): "none",
 }
 
 _SURFACES = frozenset((
@@ -88,6 +143,12 @@ CHOICES = {
     "wall_sequence": frozenset((
         "inner wall/outer wall", "outer wall/inner wall", "inner-outer-inner wall")),
     "fuzzy_skin": frozenset("none external hole all allwalls disabled_fuzzy".split()),
+    "ensure_vertical_shell_thickness": frozenset("none ensure_critical_only ensure_moderate ensure_all".split()),
+    "seam_slope_type": frozenset("none external all".split()),
+    "support_ironing_pattern": frozenset(("rectilinear", "concentric")),
+    "draft_shield": frozenset(("disabled", "enabled")),
+    "fuzzy_skin_mode": frozenset("displacement extrusion combined".split()),
+    "fuzzy_skin_noise_type": frozenset("classic perlin billow ridgedmulti voronoi".split()),
     "slicing_mode": frozenset("regular even_odd close_holes".split()),
 }
 # Seuls réglages numériques qui acceptent une valeur négative chez Elegoo.
@@ -127,7 +188,114 @@ def author_settings(config: dict[str, Any]) -> dict[str, str]:
     out = {key: value for key, value in kept.items() if value is not None}
     if one_wall := config.get("top_one_wall_type"):
         out["only_one_wall_top"] = "0" if one_wall == "not apply" else "1"
+    for key, targets in FEATURE_FILAMENTS.items():
+        if (filament := feature_filament(config.get(key))):
+            out.update(dict.fromkeys(targets, filament))
     return out
+
+
+def feature_filament(value: Any) -> str | None:
+    return str(int(value)) if str(value or "").isdigit() and int(value) > 1 else None
+
+
+# ── Vitesses et ventilation ─────────────────────────────────────────────────
+
+
+def _raw(config: dict[str, Any], key: str) -> str:
+    value = config.get(key)
+    if isinstance(value, list):
+        value = value[0] if value else ""
+    # Dans les réglages d'une pièce, les valeurs par buse sont séparées par des virgules.
+    return str(value if value is not None else SPEED_DEFAULTS.get(key, "")).split(",")[0].strip()
+
+
+def speed(config: dict[str, Any], key: str) -> float | None:
+    """La vitesse réelle, en mm/s ou mm/s², une fois résolus les % et les 0."""
+    match = NUMBER.fullmatch(_raw(config, key))
+    if not match or float(match.group(1)) < 0:
+        return None
+    number, percent = float(match.group(1)), match.group(0).endswith("%")
+    if key == "wipe_speed":
+        return number if percent else None
+    base = "default_acceleration" if key.endswith("_acceleration") else "outer_wall_speed"
+    if number == 0:
+        # 0 : pas de valeur propre. Ailleurs, il coupe la fonction ou la rend automatique.
+        inherits = key.startswith("overhang_") or key.endswith("_wall_acceleration")
+        return speed(config, base) if inherits else None
+    if percent:
+        reference = speed(config, base) if key != base else None
+        return reference * number / 100 if reference else None
+    return number
+
+
+def capped_speed(key: str, source: dict[str, Any], process: dict[str, Any]) -> str | None:
+    """La vitesse de l'auteur si elle est plus lente que celle d'Elegoo, sinon celle d'Elegoo."""
+    author, standard = speed(source, key), speed(process, key)
+    if standard is None or author is None:
+        return None
+    if author >= standard:
+        return _raw(process, key)
+    return f"{author:g}%" if key == "wipe_speed" else f"{author:g}"
+
+
+def author_speeds(source: dict[str, Any], process: dict[str, Any]) -> dict[str, str]:
+    values = {key: capped_speed(key, source, process) for key in SPEEDS if key in source}
+    return {key: value for key, value in values.items() if value is not None}
+
+
+def _filament_value(source: dict[str, Any], key: str, slot: int) -> str | None:
+    """Une H2C donne deux valeurs par filament pour certains réglages, une pour d'autres."""
+    values = source.get(key)
+    if not isinstance(values, list):
+        return None
+    count = len(source.get("filament_colour") or [])
+    owners = source.get("filament_self_index") or []
+    if len(values) != count and len(values) == len(owners) and str(slot + 1) in owners:
+        slot = owners.index(str(slot + 1))
+    value = values[slot] if slot < len(values) else None
+    match = NUMBER.fullmatch(value) if isinstance(value, str) else None
+    return value if match and float(match.group(1)) >= 0 else None
+
+
+def same_material(source: dict[str, Any], slot: int, preset: Preset) -> bool:
+    materials = source.get("filament_type") or []
+    chosen = preset.get("filament_type")
+    chosen = chosen[0] if isinstance(chosen, list) and chosen else chosen
+    return slot < len(materials) and bool(chosen) and materials[slot].upper() == str(chosen).upper()
+
+
+def author_cooling(source: dict[str, Any], config: dict[str, Any], filaments: list[Preset]) -> None:
+    """La ventilation de l'auteur, pour les bobines de la même matière que les siennes."""
+    count = len(filaments)
+    for key, default in COOLING.items():
+        current = config.get(key)
+        values = list(current) if isinstance(current, list) and len(current) == count else [default] * count
+        for slot, preset in enumerate(filaments):
+            value = _filament_value(source, key, slot)
+            if value is not None and same_material(source, slot, preset):
+                values[slot] = CAREFUL[key](value, values[slot], key=float) if key in CAREFUL else value
+        config[key] = values
+
+
+def describe(source: dict[str, Any], process: dict[str, Any]) -> dict[str, Any]:
+    """Ce que l'appli montre avant de trancher."""
+    shown = (
+        ("Paroi extérieure", "outer_wall_speed", "mm/s"), ("Paroi intérieure", "inner_wall_speed", "mm/s"),
+        ("Remplissage", "sparse_infill_speed", "mm/s"), ("Surface du dessus", "top_surface_speed", "mm/s"),
+        ("Première couche", "initial_layer_speed", "mm/s"), ("Accélération", "default_acceleration", "mm/s²"),
+    )
+    speeds = []
+    for label, key, unit in shown:
+        author, standard = speed(source, key), speed(process, key)
+        if author is not None and standard is not None:
+            speeds.append({"label": label, "unit": unit, "used": min(author, standard),
+                           "author": author, "standard": standard})
+    cooling = []
+    for slot in range(len(source.get("filament_colour") or [])):
+        values = {name: _filament_value(source, key, slot) for name, key in (
+            ("min", "fan_min_speed"), ("max", "fan_max_speed"), ("auxiliary", "additional_cooling_fan_speed"))}
+        cooling.append({"slot": slot, **{k: float(v) if v else None for k, v in values.items()}})
+    return {"speeds": speeds, "cooling": cooling}
 
 
 def convert_config(
@@ -137,10 +305,12 @@ def convert_config(
     """Une configuration de projet Elegoo complète, avec les choix de l'auteur."""
     config: dict[str, Any] = {**process, **machine}
     config.update(author_settings(source))
+    config.update(author_speeds(source, process))
     count = len(filaments)
     for key in {k for preset in filaments for k, v in preset.items() if isinstance(v, list) and len(v) == 1}:
         fallback = defaults.get(key) or next(p[key] for p in filaments if isinstance(p.get(key), list))
         config[key] = [(p.get(key) or fallback)[0] for p in filaments]
+    author_cooling(source, config, filaments)
     config.update(
         filament_settings_id=[p["name"] for p in filaments],
         filament_ids=[str(p.get("filament_id") or "") for p in filaments],
@@ -211,22 +381,43 @@ def place_towers(
 # ── Pièces ──────────────────────────────────────────────────────────────────
 
 
-def clean_model_settings(raw: bytes, known: set[str]) -> tuple[bytes, list[list[tuple[str, str]]]]:
-    """Filtre les réglages propres à chaque pièce, comme ceux du projet.
+def clean_option(key: str, scope: dict[str, Any], process: dict[str, Any]) -> dict[str, str]:
+    """Un réglage propre à une pièce ou à une hauteur, traduit. Vide s'il ne se reprend pas."""
+    if key in FEATURE_FILAMENTS:
+        filament = feature_filament(scope.get(key))
+        return dict.fromkeys(FEATURE_FILAMENTS[key], filament) if filament else {}
+    value = None
+    if key in SPEEDS:
+        value = capped_speed(key, scope, process)
+    elif key in INTENT:
+        value = translate(key, scope.get(key))
+    return {} if value is None else {key: value}
+
+
+def clean_model_settings(
+    raw: bytes, known: set[str], source: dict[str, Any], process: dict[str, Any],
+) -> tuple[bytes, list[list[tuple[str, str]]]]:
+    """Traduit les réglages propres à chaque pièce, comme ceux du projet.
 
     Renvoie aussi, pour chaque plateau, les pièces (objet, instance) posées dessus.
     """
     root = ElementTree.fromstring(raw)
-    for element in (*root.iter("object"), *root.iter("part")):
-        for item in list(element.findall("metadata")):
-            key = item.get("key") or ""
+
+    def clean(element: ElementTree.Element, inherited: dict[str, Any]) -> dict[str, Any]:
+        items = {item.get("key") or "": item for item in element.findall("metadata")}
+        scope = {**inherited, **{key: item.get("value") for key, item in items.items() if key in known}}
+        for key, item in items.items():
             if key not in known:
                 continue  # nom, matrice, filament... : ce n'est pas un réglage
-            value = translate(key, item.get("value")) if key in INTENT else None
-            if value is None:
-                element.remove(item)
-            else:
-                item.set("value", value)
+            element.remove(item)
+            for name, value in clean_option(key, scope, process).items():
+                element.insert(0, ElementTree.Element("metadata", {"key": name, "value": value}))
+        return scope
+
+    for element in root.iter("object"):
+        scope = clean(element, source)
+        for part in element.iter("part"):
+            clean(part, scope)
     plates = []
     for plate in root.iter("plate"):
         for item in list(plate.findall("metadata")):

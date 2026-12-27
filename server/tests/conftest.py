@@ -31,7 +31,9 @@ def profiles(tmp_path: Path) -> Path:
     root = tmp_path / "profiles"
     entries = [
         ("machine", {"name": MACHINE, "printable_area": ["0x0", "256x0", "256x256", "0x256"]}),
-        ("process", {"name": "commun", "instantiation": "false", "wall_loops": "2", "layer_height": "0.2"}),
+        ("process", {"name": "commun", "instantiation": "false", "wall_loops": "2", "layer_height": "0.2",
+                     "outer_wall_speed": ["160"], "inner_wall_speed": ["200"], "sparse_infill_speed": ["200"],
+                     "default_acceleration": ["10000"]}),
         ("process", {"name": "0.20mm Standard", "inherits": "commun", "compatible_printers": [MACHINE]}),
         ("process", {"name": "Autre machine", "inherits": "commun", "compatible_printers": ["Neptune 4"]}),
         ("filament", {"name": "Elegoo PLA @ECC2", "filament_type": ["PLA"], "nozzle_temperature": ["210"],

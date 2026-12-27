@@ -36,9 +36,9 @@ def test_author_choices_are_kept_and_the_rest_is_elegoo(client: TestClient, tmp_
     assert (config["sparse_infill_pattern"], config["top_surface_pattern"]) == ("gyroid", "monotonicline")
     assert config["only_one_wall_top"] == "1"
     assert config["printer_model" if "printer_model" in config else "printer_settings_id"].startswith("Elegoo")
-    # Ni vitesse, ni G-code, ni valeur « automatique » de Bambu.
-    for key in ("outer_wall_speed", "machine_start_gcode", "machine_max_speed_x", "tree_support_wall_count",
-                "raft_first_layer_expansion", "ensure_vertical_shell_thickness"):
+    # Ni G-code, ni valeur « automatique » de Bambu.
+    for key in ("machine_start_gcode", "machine_max_speed_x", "tree_support_wall_count",
+                "raft_first_layer_expansion"):
         assert key not in config
     assert config["nozzle_temperature"] == ["210"] * 4
     everything = b"".join(archive.read(n) for n in archive.namelist())
@@ -47,12 +47,70 @@ def test_author_choices_are_kept_and_the_rest_is_elegoo(client: TestClient, tmp_
     assert b"filament_maps" not in archive.read("Metadata/model_settings.config")
 
 
+PROCESS = {
+    "outer_wall_speed": ["160"], "inner_wall_speed": ["200"], "default_acceleration": ["10000"], "wipe_speed": "100%",
+    "outer_wall_acceleration": ["5000"], "inner_wall_acceleration": ["0"], "gap_infill_speed": ["250"],
+    "overhang_1_4_speed": ["0"], "overhang_2_4_speed": ["50"], "overhang_3_4_speed": ["30"]}
+
+
+def test_slower_speeds_of_the_author_win() -> None:
+    slow = {
+        "outer_wall_speed": ["60", "60"], "inner_wall_speed": ["120"], "default_acceleration": ["4000"],
+        "outer_wall_acceleration": ["50%"], "inner_wall_acceleration": ["0"], "overhang_1_4_speed": ["0"],
+        "overhang_2_4_speed": ["50%"], "small_perimeter_speed": ["50%"], "wipe_speed": "80%"}
+    assert bambu.author_speeds(slow, PROCESS) == {
+        "outer_wall_speed": "60", "inner_wall_speed": "120", "default_acceleration": "4000",
+        "outer_wall_acceleration": "2000", "inner_wall_acceleration": "4000", "overhang_1_4_speed": "60",
+        "overhang_2_4_speed": "30", "small_perimeter_speed": "30", "wipe_speed": "80%"}
+
+
+def test_elegoo_speeds_are_never_exceeded() -> None:
+    fast = {
+        "outer_wall_speed": ["200"], "default_acceleration": ["20000"], "gap_infill_speed": ["0"],
+        "overhang_1_4_speed": ["0"], "overhang_2_4_speed": ["0"], "overhang_3_4_speed": ["80%"]}
+    assert bambu.author_speeds(fast, PROCESS) == {
+        "outer_wall_speed": "160", "default_acceleration": "10000",
+        "overhang_1_4_speed": "0", "overhang_2_4_speed": "50", "overhang_3_4_speed": "30"}
+
+
+def test_author_cooling_needs_the_same_material(client: TestClient, tmp_path: Path) -> None:
+    config, _, _ = convert(client, tmp_path, bambu_project(
+        filament_type=["PLA", "PETG", "PLA", "PLA"], filament_self_index=["1", "1", "2", "2", "3", "3", "4", "4"],
+        additional_cooling_fan_speed=["70", "71", "72", "73"], fan_min_speed=["100"] * 4,
+        slow_down_layer_time=["8", "8", "2", "2"], slow_down_min_speed=["10", "10", "11", "11", "30", "30", "12", "12"]))
+    assert config["additional_cooling_fan_speed"] == ["70", "0", "72", "73"]
+    assert config["fan_min_speed"] == ["100", "50", "100", "100"]
+    # Le plus prudent des deux : jamais moins de temps par couche que chez Elegoo.
+    assert config["slow_down_layer_time"] == ["8", "4", "4", "4"]
+    assert config["slow_down_min_speed"] == ["10", "20", "20", "12"]
+
+
+def test_creator_settings_are_described(client: TestClient) -> None:
+    data = bambu_project(outer_wall_speed=["60"], inner_wall_speed=["300"], additional_cooling_fan_speed=["70"] * 4)
+    creator = client.post("/api/models", files={"file": ("a.3mf", data)}).json()["creator"]
+    assert creator["speeds"] == [
+        {"label": "Paroi extérieure", "unit": "mm/s", "used": 60, "author": 60, "standard": 160},
+        {"label": "Paroi intérieure", "unit": "mm/s", "used": 200, "author": 300, "standard": 200}]
+    assert creator["cooling"][1] == {"slot": 1, "min": None, "max": None, "auxiliary": 70}
+
+
+def test_spool_reserved_for_a_part_of_the_model(client: TestClient, tmp_path: Path) -> None:
+    config, _, _ = convert(client, tmp_path, bambu_project(wall_filament="3", sparse_infill_filament="1"))
+    assert config["outer_wall_filament_id"] == config["inner_wall_filament_id"] == "3"
+    assert "sparse_infill_filament_id" not in config and "wall_filament" not in config
+    model = client.post("/api/models", files={"file": ("a.3mf", bambu_project(wall_filament="3"))}).json()
+    assert model["used_filaments"] == [[0, 2]]
+
+
 def test_object_settings_are_filtered_too(client: TestClient, tmp_path: Path) -> None:
     _, _, archive = convert(client, tmp_path, bambu_project(
-        object_settings={"wall_loops": "6", "outer_wall_speed": "500", "raft_first_layer_expansion": "-1"}))
+        inner_wall_speed=["90"], object_settings={
+            "wall_loops": "6", "outer_wall_speed": "500", "inner_wall_speed": "70,70", "sparse_infill_speed": "nil",
+            "wall_filament": "2", "raft_first_layer_expansion": "-1"}))
     xml = archive.read("Metadata/model_settings.config").decode()
     assert 'key="wall_loops" value="6"' in xml and 'key="extruder" value="1"' in xml
-    assert "outer_wall_speed" not in xml and "raft_first" not in xml
+    assert 'key="inner_wall_speed" value="70"' in xml and 'key="inner_wall_filament_id" value="2"' in xml
+    assert "500" not in xml and "nil" not in xml and "raft_first" not in xml
 
 
 def test_only_pauses_and_colour_changes_survive(client: TestClient, tmp_path: Path) -> None:

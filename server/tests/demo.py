@@ -47,7 +47,10 @@ def main() -> None:
     if len(sys.argv) > 1:
         folder = Path(sys.argv[1])
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "bambu.3mf").write_bytes(bambu_project(paint=[1, 3, 3, 3, 3, 3]))
+        (folder / "bambu.3mf").write_bytes(bambu_project(
+            paint=[1, 3, 3, 3, 3, 3], outer_wall_speed=["60"], inner_wall_speed=["300"], sparse_infill_speed=["100"],
+            default_acceleration=["4000"], fan_min_speed=["60"] * 4, fan_max_speed=["100"] * 4,
+            additional_cooling_fan_speed=["75"] * 4))
         (folder / "cube.stl").write_bytes(stl())
         return
     fake_printer.JPEG = picture()

@@ -25,7 +25,8 @@ import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.Heater
 import org.json.JSONObject
 
-private val Speeds = listOf("silencieux" to "50 %", "normal" to "100 %", "sport" to "150 %", "extreme" to "200 %")
+// Les quatre modes d'ElegooSlicer : Silent, Balanced, Sport et Ludicrous.
+private val Speeds = listOf("silencieux" to "Silencieux", "normal" to "Équilibré", "sport" to "Sport", "extreme" to "Extrême")
 private val Fans = listOf("piece" to "Pièce", "auxiliaire" to "Auxiliaire", "caisson" to "Caisson")
 
 @Composable
@@ -40,7 +41,10 @@ fun ControlScreen(ui: Ui, model: SlicerViewModel) = Page {
         TemperatureField("Plateau", status.bed, 110) { model.command("temperature", JSONObject().put("target", "bed").put("value", it)) }
     }
     Section("Vitesse d'impression") {
-        Choices(Speeds, status.speed) { model.command("speed", JSONObject().put("mode", it)) }
+        // Deux par ligne : les noms entiers ne tiennent pas à quatre sur un téléphone.
+        Speeds.chunked(2).forEach { pair ->
+            Choices(pair, status.speed) { model.command("speed", JSONObject().put("mode", it)) }
+        }
     }
     Section("Ventilateurs") {
         Fans.forEach { (key, label) ->

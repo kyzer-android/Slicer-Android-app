@@ -155,6 +155,9 @@ def _used_filaments(archive: zipfile.ZipFile, config: dict[str, Any], count: int
         value = config.get(key)
         if str(config.get("enable_support")) == "1" and str(value).isdigit():
             everywhere.add(int(value))
+    if bambu.is_bambu(config):
+        # « 1 » y veut dire « la bobine de la pièce ».
+        everywhere |= {int(f) for key in bambu.FEATURE_FILAMENTS if (f := bambu.feature_filament(config.get(key)))}
     if LAYER_GCODE in names:
         everywhere |= {int(v) for v in re.findall(rb'extruder="(\d+)"', _read(archive, LAYER_GCODE, MAX_SETTINGS))}
 
@@ -202,8 +205,8 @@ def inspect(path: Path, presets: PresetStore, model: str, nozzle: str) -> dict[s
 
     from_bambu = bambu.is_bambu(config)
     # Un projet Bambu repart des valeurs Elegoo pour tout ce qui n'est pas repris.
-    shown = {**presets.closest_process(str(config.get("layer_height") or "0.2")), **bambu.author_settings(config)} \
-        if from_bambu else config
+    process = presets.closest_process(str(config.get("layer_height") or "0.2")) if from_bambu else {}
+    shown = {**process, **bambu.author_settings(config)} if from_bambu else config
     compatible = {p["name"] for p in presets.compatible("filament")}
     colours = config.get("filament_colour") or []
     materials = config.get("filament_type") or []
@@ -225,6 +228,7 @@ def inspect(path: Path, presets: PresetStore, model: str, nozzle: str) -> dict[s
         "kind": "3mf",
         "title": title.group(1).decode("utf-8", "replace") if title else "",
         "bambu": from_bambu,
+        "creator": bambu.describe(config, process) if from_bambu else None,
         "source_printer": config.get("printer_model"),
         "plates": plates,
         "used_filaments": used,
@@ -308,11 +312,13 @@ def _convert(
     config["curr_bed_type"] = PLATES[plate]
 
     names = set(archive.namelist())
-    known = (set(source) | set(process)) - {"extruder", "name"}
+    known = (set(source) | set(process) | bambu.INTENT | bambu.SPEEDS | set(bambu.FEATURE_FILAMENTS)) \
+        - {"extruder", "name"}
     plates: list[list[tuple[str, str]]] = [[]]
     settings = None
     if MODEL_SETTINGS in names:
-        settings, plates = bambu.clean_model_settings(_read(archive, MODEL_SETTINGS, 50 * 1024**2), known)
+        settings, plates = bambu.clean_model_settings(
+            _read(archive, MODEL_SETTINGS, 50 * 1024**2), known, source, process)
     old, new = bambu.bed_size(source), bambu.bed_size(machine)
     offsets = bambu.shifts(max(len(plates), 1), old, new)
     bambu.place_towers(source, config, old, new, len(plates))
@@ -322,7 +328,8 @@ def _convert(
         if settings:
             out.writestr(MODEL_SETTINGS, settings)
         if LAYER_RANGES in names:
-            out.writestr(LAYER_RANGES, _clean_ranges(_read(archive, LAYER_RANGES, MAX_SETTINGS), known))
+            out.writestr(LAYER_RANGES, _clean_ranges(
+                _read(archive, LAYER_RANGES, MAX_SETTINGS), known, source, process))
         if LAYER_GCODE in names:
             data, removed = _clean_layer_gcode(
                 _read(archive, LAYER_GCODE, MAX_SETTINGS), str(machine.get("machine_pause_gcode") or "M600"))
@@ -360,18 +367,17 @@ def _rewrite_model(
         dst.write(bambu.move_items(rest.decode("utf-8"), plates, offsets).encode("utf-8"))
 
 
-def _clean_ranges(raw: bytes, known: set[str]) -> bytes:
+def _clean_ranges(raw: bytes, known: set[str], source: dict[str, Any], process: dict[str, Any]) -> bytes:
     root = ElementTree.fromstring(raw)
     for area in root.iter("range"):
-        for option in list(area.findall("option")):
-            key = option.get("opt_key") or ""
+        options = {option.get("opt_key") or "": option for option in area.findall("option")}
+        scope = {**source, **{key: option.text for key, option in options.items() if key in known}}
+        for key, option in options.items():
             if key not in known:
                 continue
-            value = bambu.translate(key, option.text) if key in bambu.INTENT else None
-            if value is None:
-                area.remove(option)
-            else:
-                option.text = value
+            area.remove(option)
+            for name, value in bambu.clean_option(key, scope, process).items():
+                ElementTree.SubElement(area, "option", {"opt_key": name}).text = value
     return ElementTree.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
