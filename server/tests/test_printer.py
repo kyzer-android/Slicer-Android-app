@@ -118,6 +118,36 @@ def test_controls(linked: TestClient, fake: FakePrinter) -> None:
         (1029, {"power": 0, "brightness": 0}), (2004, {"auto_refill": True}), (1027, {"axes": "z", "distance": 10})]
 
 
+def test_home_one_axis_or_all(linked: TestClient, fake: FakePrinter) -> None:
+    assert linked.post("/api/printer/home").status_code == 204  # sans corps, comme les anciennes applis
+    assert linked.post("/api/printer/home", json={}).status_code == 204
+    assert linked.post("/api/printer/home", json={"axes": "z"}).status_code == 204
+    assert linked.post("/api/printer/home", json={"axes": "w"}).status_code == 422
+    wait_until(lambda: len(sent(fake, 1026)) == 3)
+    assert sent(fake, 1026) == [{"homed_axes": "xyz"}, {"homed_axes": "xyz"}, {"homed_axes": "z"}]
+
+
+def test_filament_moves_only_when_it_makes_sense(
+    linked: TestClient, fake: FakePrinter, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.printer.REFUSAL_TIMEOUT", 0.3)
+
+    def post(tray: int, load: bool) -> int:
+        return linked.post("/api/printer/filament", json={"tray_id": tray, "load": load}).status_code
+
+    # L'emplacement 1 est dans la buse, le 2 est vide.
+    assert [post(1, True), post(0, False), post(2, True), post(9, True)] == [409] * 4
+    fake.refuse_filament = True
+    assert post(0, True) == 409
+    fake.refuse_filament = False
+    assert post(0, True) == 204
+    assert post(1, False) == 409  # la machine travaille
+    fake.status["machine_status"] = {"status": 1, "sub_status": 0}
+    assert post(1, False) == 204
+    assert sent(fake, 2001) == [{"canvas_id": 0, "tray_id": 0}] * 2
+    assert sent(fake, 2002) == [{"canvas_id": 0, "tray_id": 1}]
+
+
 def test_files_and_history(linked: TestClient, fake: FakePrinter) -> None:
     upload(linked, b"T0\n", "ma piece.gcode")
     assert [f["filename"] for f in linked.get("/api/printer/files").json()] == ["ma piece.gcode"]
@@ -128,7 +158,7 @@ def test_files_and_history(linked: TestClient, fake: FakePrinter) -> None:
     assert linked.delete("/api/printer/files/ma%20piece.gcode").status_code == 204
     [task] = linked.get("/api/printer/history").json()
     assert (task["result"], task["timelapse"]) == ("Terminée", "video/ma piece.mp4")
-    assert task["timelapse_state"] == "ready"
+    assert (task["timelapse_state"], task["timelapse_s"], task["timelapse_bytes"]) == ("ready", 7, 5000)
     assert len(linked.get("/api/printer/timelapse", params={"url": "video/ma piece.mp4"}).content) == 5000
     assert linked.get("/api/printer/timelapse", params={"url": "../secret"}).status_code == 404
 

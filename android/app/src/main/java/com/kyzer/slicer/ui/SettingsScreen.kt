@@ -1,10 +1,7 @@
 package com.kyzer.slicer.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,7 +16,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.kyzer.slicer.BuildConfig
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.ServerSettings
@@ -31,34 +27,32 @@ fun SettingsScreen(ui: Ui, model: SlicerViewModel) = Page {
     val settings = ui.settings
     if (ui.configured && settings != null) {
         PrinterSection(settings, ui, model)
-        Section("Buse montée") {
-            Choices(settings.nozzles.map { it to it }, settings.nozzle, ui.busy == null, model::setNozzle)
-            Muted("En millimètres. À changer dès que tu montes une autre buse.")
+        Section("Buse montée (mm)") {
+            Choices(settings.nozzles.map { it to it.replace('.', ',') }, settings.nozzle, ui.busy == null, model::setNozzle)
+            Muted("À changer dès que tu montes une autre buse.")
         }
         SpoolsSection(ui, model)
     }
-    Muted("Slicer Centauri ${BuildConfig.VERSION_NAME}")
 }
 
 @Composable
-private fun ServerSection(ui: Ui, model: SlicerViewModel) = Section("Serveur") {
+private fun ServerSection(ui: Ui, model: SlicerViewModel) = Section("Serveur", if (ui.configured && ui.serverError == null) "Connecté" else null) {
     var address by rememberSaveable { mutableStateOf(model.server) }
     var token by rememberSaveable { mutableStateOf("") }
     when {
         !ui.configured -> Text("Saisis l'adresse de ton serveur et le jeton API_TOKEN du compose.")
         ui.serverError != null -> Warning(ui.serverError)
-        else -> Text("Connecté", color = MaterialTheme.colorScheme.primary)
     }
     OutlinedTextField(
         address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Adresse") }, placeholder = { Text("192.168.1.10:8480") },
         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
     )
     Secret(token, if (ui.configured) "Jeton (déjà enregistré)" else "Jeton (API_TOKEN)") { token = it }
-    Button({ model.connect(address, token) }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = ui.busy == null && token.isNotBlank()) { Text("Se connecter") }
+    MainButton("Se connecter", ui.busy == null && token.isNotBlank()) { model.connect(address, token) }
 }
 
 @Composable
-private fun PrinterSection(settings: ServerSettings, ui: Ui, model: SlicerViewModel) = Section("Imprimante") {
+private fun PrinterSection(settings: ServerSettings, ui: Ui, model: SlicerViewModel) = Section("Imprimante", if (ui.status?.online == true) "Connectée" else null) {
     var host by rememberSaveable(settings.host) { mutableStateOf(settings.host) }
     var serial by rememberSaveable(settings.serial) { mutableStateOf(settings.serial) }
     var code by rememberSaveable { mutableStateOf("") }
@@ -74,11 +68,9 @@ private fun PrinterSection(settings: ServerSettings, ui: Ui, model: SlicerViewMo
     } else {
         TextButton({ manual = true }) { Text("Saisir le numéro de série à la main") }
     }
-    Button({ model.savePrinter(host, code, serial); code = "" }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = ui.busy == null && host.isNotBlank()) {
-        Text("Enregistrer et tester")
-    }
+    MainButton("Enregistrer et tester", ui.busy == null && host.isNotBlank()) { model.savePrinter(host, code, serial); code = "" }
     ui.test?.let { test ->
-        if (test.online) Text("Connectée : ${test.name}, série ${test.serial}, firmware ${test.firmware}", color = MaterialTheme.colorScheme.primary)
+        if (test.online) Text("Connectée : ${test.name}, série ${test.serial}, firmware ${test.firmware}", color = Palette.GreenText)
         else Warning(test.error)
     }
 }
@@ -90,8 +82,8 @@ private fun SpoolsSection(ui: Ui, model: SlicerViewModel) = Section("Profil des 
     val loaded = ui.trays.orEmpty().filter { it.loaded }
     loaded.forEach { tray ->
         PickRow(
-            "${tray.label} : ${tray.title}", tray.preset?.substringBefore(" @") ?: "À choisir",
-            leading = { Swatch(tray.colour, 32) },
+            null, "${tray.label} · ${tray.title}", detail = profileName(tray.preset),
+            leading = { Spool(tray.colour, 44.dp) },
         ) { model.needPresets(); editing = tray }
         if (tray.presetChosen) TextButton({ model.choosePreset(tray, null) }) { Text("Revenir au profil automatique de ${tray.label}") }
     }

@@ -1,17 +1,23 @@
 package com.kyzer.slicer.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -25,10 +31,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kyzer.slicer.BuildConfig
 import com.kyzer.slicer.R
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Tab
@@ -54,62 +66,90 @@ fun SlicerApp(model: SlicerViewModel) = SlicerTheme {
             model.dismissMessage()
         }
     }
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = { TopStatus(ui) },
-        bottomBar = {
-            NavigationBar {
-                Tabs.forEach { (tab, label, icon) ->
-                    NavigationBarItem(
-                        selected = ui.tab == tab,
-                        onClick = { model.show(tab) },
-                        icon = { Icon(painterResource(icon), contentDescription = null) },
-                        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    )
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            snackbarHost = { if (ui.video == null) SnackbarHost(snackbar) },
+            topBar = { TopStatus(ui) },
+            bottomBar = {
+                NavigationBar(containerColor = Palette.Bar) {
+                    Tabs.forEach { (tab, label, icon) ->
+                        NavigationBarItem(
+                            selected = ui.tab == tab,
+                            onClick = { model.show(tab) },
+                            icon = { Icon(painterResource(icon), contentDescription = null) },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Palette.BlueText, selectedTextColor = Palette.BlueText, indicatorColor = Color.Transparent,
+                                unselectedIconColor = Palette.Muted, unselectedTextColor = Palette.Muted,
+                            ),
+                        )
+                    }
+                }
+            },
+        ) { margins ->
+            Column(Modifier.fillMaxSize().padding(margins)) {
+                UpdateBanner(update, model::update)
+                when (ui.tab) {
+                    Tab.Print -> PrintScreen(ui, model)
+                    Tab.Monitor -> MonitorScreen(ui, model)
+                    Tab.Control -> ControlScreen(ui, model)
+                    Tab.Files -> FilesScreen(ui, model)
+                    Tab.Settings -> SettingsScreen(ui, model)
                 }
             }
-        },
-    ) { margins ->
-        Column(Modifier.fillMaxSize().padding(margins)) {
-            UpdateBanner(update, model::update)
-            when (ui.tab) {
-                Tab.Print -> PrintScreen(ui, model)
-                Tab.Monitor -> MonitorScreen(ui, model)
-                Tab.Control -> ControlScreen(ui, model)
-                Tab.Files -> FilesScreen(ui, model)
-                Tab.Settings -> SettingsScreen(ui, model)
-            }
         }
+        // Par-dessus le reste : en le fermant, on retrouve l'historique là où on l'avait laissé.
+        ui.video?.let { PlayerScreen(it, ui.busy, snackbar, model::saveVideo, model::closeVideo) }
     }
 }
 
 /** Toujours visible : l'état de l'imprimante, ou ce que l'appli est en train de faire. */
 @Composable
 private fun TopStatus(ui: Ui) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(color = Palette.Bar) {
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
-            Text(
-                headline(ui),
-                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (ui.busy != null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title(ui), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                Row(Modifier.weight(1f), Arrangement.spacedBy(8.dp, Alignment.End), Alignment.CenterVertically) {
+                    if (ui.busy == null && ui.tab == Tab.Settings) {
+                        Muted("Version ${BuildConfig.VERSION_NAME}")
+                    } else if (ui.busy != null || ui.configured) {
+                        if (ui.busy == null) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (ui.status?.online == true && ui.serverError == null) Palette.Green else Palette.Red))
+                        }
+                        Text(
+                            stateText(ui), style = MaterialTheme.typography.bodyMedium, color = Palette.Muted,
+                            textAlign = TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (ui.busy != null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.BrightBlue, trackColor = Palette.Control)
         }
     }
 }
 
-fun headline(ui: Ui): String {
+private fun title(ui: Ui) = when (ui.tab) {
+    Tab.Print -> "Imprimer"
+    Tab.Monitor, Tab.Control -> ui.status?.name?.ifEmpty { null } ?: "Slicer Centauri"
+    Tab.Files -> "Fichiers"
+    Tab.Settings -> "Réglages"
+}
+
+/** Le coin droit de l'en-tête. Le détail d'une erreur est donné dans l'écran lui-même. */
+fun stateText(ui: Ui): String {
     val status = ui.status
     return when {
         ui.busy != null -> ui.busy
-        !ui.configured -> "Slicer Centauri"
-        ui.serverError != null -> ui.serverError
-        status == null -> "Connexion au serveur…"
-        !status.online -> "Imprimante hors ligne"
-        status.job != null && !status.idle -> "${step(status)} · ${status.job.progress} % · reste ${duration(status.job.remaining)}"
-        else -> "${status.name} : ${status.state.lowercase()}"
+        ui.serverError != null -> "Hors ligne"
+        status == null -> "Connexion…"
+        !status.online -> "Hors ligne"
+        status.job != null && !status.idle -> "${step(status)} · ${status.job.progress} %"
+        else -> status.state
     }
 }
 
@@ -121,7 +161,7 @@ private fun UpdateBanner(state: UpdateState, onUpdate: () -> Unit) {
         is UpdateState.Ready -> (state.error ?: "Mise à jour prête") to if (state.installing) null else "Installer"
         else -> return
     }
-    Surface(color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+    Surface(color = Palette.BlueTint, contentColor = Palette.Text) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text(text, Modifier.weight(1f).padding(vertical = 12.dp))
             if (action != null) TextButton(onUpdate) { Text(action) }

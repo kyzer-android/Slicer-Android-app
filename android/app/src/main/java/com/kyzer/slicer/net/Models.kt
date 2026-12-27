@@ -103,7 +103,7 @@ data class Job(
 
 data class Launch(val warnings: List<String>)
 
-data class PrinterFile(val name: String, val seconds: Int?, val grams: Double?, val layers: Int?, val colours: List<ModelFilament>)
+data class PrinterFile(val name: String, val seconds: Int?, val grams: Double?, val layers: Int?, val created: Long?, val colours: List<ModelFilament>)
 
 data class HistoryEntry(
     val id: String,
@@ -113,6 +113,8 @@ data class HistoryEntry(
     val timelapse: String,
     val video: String?,
     val toRender: String?,
+    val videoSeconds: Int?,
+    val videoBytes: Long?,
 )
 
 data class ServerSettings(
@@ -243,6 +245,7 @@ fun readFiles(a: JSONArray) = a.items { f ->
         seconds = f.whole("print_time_s"),
         grams = f.number("filament_g"),
         layers = f.whole("layers"),
+        created = f.number("created")?.toLong(),
         colours = f.optJSONArray("colours").items { ModelFilament(it.whole("tool") ?: 0, it.text("colour"), it.text("material")) }
             .ifEmpty { listOf(ModelFilament(0, "", "")) },
     )
@@ -257,6 +260,8 @@ fun readHistory(a: JSONArray) = a.items {
         timelapse = it.text("timelapse_state"),
         video = it.textOrNull("timelapse"),
         toRender = it.textOrNull("timelapse_to_render"),
+        videoSeconds = it.whole("timelapse_s"),
+        videoBytes = it.number("timelapse_bytes")?.toLong(),
     )
 }
 

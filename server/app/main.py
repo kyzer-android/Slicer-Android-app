@@ -103,6 +103,15 @@ class Speed(BaseModel):
     mode: Literal["silencieux", "normal", "sport", "extreme"]
 
 
+class Home(BaseModel):
+    axes: Literal["x", "y", "z", "xyz"] = "xyz"
+
+
+class Filament(BaseModel):
+    tray_id: int = Field(ge=0, le=15)
+    load: bool
+
+
 class Move(BaseModel):
     axis: Literal["x", "y", "z"]
     distance: float = Field(ge=-50, le=50)
@@ -383,8 +392,12 @@ def create_app(settings: Settings) -> FastAPI:
         printer.set_auto_refill(body.on)
 
     @api.post("/printer/home", status_code=204)
-    def home() -> None:
-        printer.home()
+    def home(body: Home | None = None) -> None:
+        printer.home(body.axes if body else "xyz")
+
+    @api.post("/printer/filament", status_code=204)
+    def filament(body: Filament) -> None:
+        printer.filament(body.tray_id, body.load)
 
     @api.post("/printer/move", status_code=204)
     def move(body: Move) -> None:

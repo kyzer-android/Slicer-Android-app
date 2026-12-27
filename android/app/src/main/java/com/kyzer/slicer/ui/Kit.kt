@@ -1,5 +1,9 @@
 package com.kyzer.slicer.ui
 
+import android.graphics.Bitmap
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -19,57 +24,82 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kyzer.slicer.R
+import com.kyzer.slicer.SlicerViewModel
+import com.kyzer.slicer.net.ApiError
 import com.kyzer.slicer.net.Tray
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 /** Un écran défilant, avec les marges de l'appli. */
 @Composable
 fun Page(scroll: ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().verticalScroll(scroll).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
     )
 }
 
+/** Une tuile, avec son bandeau de titre s'il y en a un et, à droite de celui-ci, un petit complément. */
 @Composable
-fun Section(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (title != null) Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            content()
+fun Section(title: String? = null, extra: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = Palette.Card, contentColor = Palette.Text) {
+        Column {
+            if (title != null) {
+                Row(Modifier.fillMaxWidth().background(Palette.Band).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                    if (extra != null) Muted(extra)
+                }
+            }
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
         }
     }
 }
 
 @Composable
 fun Muted(text: String, modifier: Modifier = Modifier) =
-    Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = Palette.Muted)
 
 @Composable
-fun Warning(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+fun Warning(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = Palette.RedText)
 
 /** « #RRGGBB » ou « #RRGGBBAA » ; null si l'imprimante ne donne pas de couleur lisible. */
 fun parseColour(text: String): Color? {
@@ -78,20 +108,59 @@ fun parseColour(text: String): Color? {
     return hex.take(6).toLongOrNull(16)?.let { Color(0xFF000000 or it) }
 }
 
+/** Une pastille de couleur. */
 @Composable
-fun Swatch(colour: String, size: Int = 24) {
-    val shape = CircleShape
-    Box(
-        Modifier.size(size.dp).clip(shape)
-            .background(parseColour(colour) ?: MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape),
-    )
+fun Swatch(colour: String, size: Dp = 14.dp) = Box(
+    Modifier.size(size).clip(CircleShape).background(parseColour(colour) ?: Palette.Band).border(1.dp, Color(0xFF8A8A90), CircleShape),
+)
+
+/** Une bobine vue de face, dans sa vraie couleur ; [active] l'entoure de bleu. */
+@Composable
+fun Spool(colour: String, size: Dp, active: Boolean = false) = Canvas(Modifier.size(size)) {
+    val unit = this.size.minDimension / 64f
+    val centre = Offset(this.size.width / 2, this.size.height / 2)
+    if (active) drawCircle(Palette.BrightBlue, 30 * unit, centre, style = Stroke(3 * unit))
+    drawCircle(parseColour(colour) ?: Palette.Band, 26 * unit, centre)
+    drawCircle(Color(0xFF77777D), 26 * unit, centre, style = Stroke(1 * unit))
+    drawCircle(Color(0xFF6B6B70), 10 * unit, centre)
+    drawCircle(Palette.Card, 10 * unit, centre, style = Stroke(2 * unit))
+}
+
+/** L'image d'une pièce, ou un cube si l'imprimante n'en a pas. */
+@Composable
+fun Piece(picture: Bitmap?, modifier: Modifier, description: String? = null) {
+    Box(modifier.background(if (picture == null) Palette.Control else Palette.Piece), Alignment.Center) {
+        if (picture == null) {
+            Icon(painterResource(R.drawable.ic_print), contentDescription = null, Modifier.size(38.dp), tint = Color(0xFFA9A9B0))
+        } else {
+            Image(picture.asImageBitmap(), description, Modifier.fillMaxSize().padding(6.dp), contentScale = ContentScale.Fit)
+        }
+    }
+}
+
+/** L'image d'un fichier de l'imprimante : gardée sur le téléphone, demandée une seule fois. */
+@Composable
+fun filePicture(model: SlicerViewModel, name: String, created: Long?): Bitmap? {
+    val picture by produceState(model.pieces.ready(name), name, created) {
+        value = model.pieces.ready(name)
+        val api = model.api ?: return@produceState
+        // L'imprimante est parfois occupée au lancement d'une impression : on lui laisse le temps de répondre.
+        for (attempt in 1..4) {
+            try {
+                value = model.pieces.get(api, name, created)
+                break
+            } catch (_: ApiError) {
+                delay(8_000)
+            }
+        }
+    }
+    return picture
 }
 
 @Composable
 fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, detail: String? = null, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled, Role.Switch, onChange),
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).toggleable(checked, enabled, Role.Switch, onChange),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -99,52 +168,113 @@ fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, detail: 
             Text(label)
             if (detail != null) Muted(detail)
         }
-        Switch(checked, onCheckedChange = null, enabled = enabled)
+        BlueSwitch(checked, enabled)
     }
 }
+
+/** L'interrupteur seul : c'est sa ligne, ou son bouton, qui réagit au doigt. */
+@Composable
+fun BlueSwitch(checked: Boolean, enabled: Boolean = true) = Switch(
+    checked, onCheckedChange = null, enabled = enabled,
+    colors = SwitchDefaults.colors(
+        checkedThumbColor = Color.White, checkedTrackColor = Palette.BrightBlue,
+        uncheckedThumbColor = Color.White, uncheckedTrackColor = Color(0xFF55555B), uncheckedBorderColor = Color(0xFF55555B),
+    ),
+)
 
 /** Un nom à gauche, sa valeur à droite. */
 @Composable
 fun ValueRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, Modifier.weight(1.3f), textAlign = TextAlign.End)
+        Text(label, Modifier.weight(1.3f))
+        Text(value, Modifier.weight(1f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
     }
 }
 
 /** Quelques choix courts, tous visibles. */
 @Composable
 fun <T> Choices(options: List<Pair<T, String>>, selected: T?, enabled: Boolean = true, onSelect: (T) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { (value, label) ->
-            FilterChip(
-                selected = value == selected,
-                onClick = { onSelect(value) },
-                enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            )
-        }
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(Palette.Inset).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        options.forEach { (value, label) -> Choice(label, value == selected, enabled, Color.Transparent, Modifier.weight(1f)) { onSelect(value) } }
+    }
+}
+
+@Composable
+fun Choice(label: String, selected: Boolean, enabled: Boolean, background: Color, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
+    modifier.heightIn(min = 44.dp).clip(MaterialTheme.shapes.small)
+        .background(if (selected) Palette.Blue else background)
+        .selectable(selected, enabled, Role.RadioButton, onClick)
+        .padding(horizontal = 4.dp),
+    Alignment.Center,
+) {
+    Text(
+        label, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        color = if (!enabled && !selected) Palette.Disabled else if (selected) Color.White else Palette.Text,
+    )
+}
+
+/** Le bouton principal d'un écran. */
+@Composable
+fun MainButton(text: String, enabled: Boolean = true, onClick: () -> Unit) = Button(
+    onClick, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled, MaterialTheme.shapes.medium,
+    ButtonDefaults.buttonColors(
+        containerColor = Palette.Blue, contentColor = Color.White,
+        disabledContainerColor = Palette.Control, disabledContentColor = Palette.Disabled,
+    ),
+) { Text(text, fontSize = 17.sp, fontWeight = FontWeight.Medium) }
+
+/** Un bouton gris, pour le reste. */
+@Composable
+fun PlainButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, @DrawableRes icon: Int? = null, onClick: () -> Unit) = Button(
+    onClick, modifier.heightIn(min = 44.dp), enabled, MaterialTheme.shapes.small,
+    ButtonDefaults.buttonColors(
+        containerColor = Palette.Control, contentColor = Palette.Text,
+        disabledContainerColor = Palette.Band, disabledContentColor = Palette.Disabled,
+    ),
+) {
+    if (icon != null) Icon(painterResource(icon), contentDescription = null, Modifier.padding(end = 10.dp).size(20.dp))
+    Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** Une icône seule sur un carré gris. */
+@Composable
+fun IconTile(@DrawableRes icon: Int, description: String, enabled: Boolean = true, tint: Color = Color.White, onClick: () -> Unit) = Box(
+    Modifier.size(44.dp).clip(MaterialTheme.shapes.medium).background(Palette.Control).clickable(enabled, role = Role.Button, onClick = onClick),
+    Alignment.Center,
+) { Icon(painterResource(icon), description, Modifier.size(22.dp), tint = if (enabled) tint else Palette.Disabled) }
+
+/** La croix posée sur une image, en haut à droite. */
+@Composable
+fun CloseButton(description: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
+    modifier.padding(4.dp).size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick),
+    Alignment.Center,
+) {
+    Box(Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.62f)), Alignment.Center) {
+        Icon(painterResource(R.drawable.ic_close), description, Modifier.size(20.dp), tint = Color.White)
     }
 }
 
 /** Une ligne qui ouvre une liste de choix. */
 @Composable
-fun PickRow(label: String, value: String, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+fun PickRow(
+    label: String?, value: String, enabled: Boolean = true, detail: String? = null,
+    leading: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(enabled, role = Role.Button, onClick = onClick).heightIn(min = 52.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         leading?.invoke()
         Column(Modifier.weight(1f)) {
-            Muted(label)
+            if (label != null) Muted(label)
             Text(value)
+            if (detail != null) Muted(detail)
         }
-        Text("Changer", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        Text("Changer", color = if (enabled) Palette.BlueText else Palette.Disabled, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -181,35 +311,46 @@ fun ConfirmDialog(title: String, text: String, action: String, onDismiss: () -> 
     )
 }
 
-/** Choix d'une bobine : sa vraie couleur, son emplacement et ce qu'elle contient. */
+/** Le profil d'une bobine, sans le nom de la machine qui le suit. */
+fun profileName(preset: String?): String = preset?.let { "Profil ${it.substringBefore(" @")}" } ?: "Profil à choisir"
+
+/** Choix d'une bobine, dans un panneau qui monte du bas : sa vraie couleur, son emplacement et ce qu'elle contient. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TrayDialog(title: String, trays: List<Tray>, selected: Int?, onDismiss: () -> Unit, onPick: (Tray) -> Unit) {
-    AlertDialog(
+fun TraySheet(trays: List<Tray>, selected: Int?, onDismiss: () -> Unit, onPick: (Tray) -> Unit) {
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                trays.forEach { tray ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-                            .selectable(tray.id == selected, enabled = tray.loaded, role = Role.RadioButton) { onPick(tray) }
-                            .heightIn(min = 56.dp).padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        RadioButton(tray.id == selected, onClick = null, enabled = tray.loaded)
-                        if (tray.loaded) Swatch(tray.colour, 32)
-                        Column {
-                            Text("${tray.label} : ${tray.title}", color = if (tray.loaded) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (tray.loaded) Muted(tray.preset ?: "Profil à choisir")
-                        }
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+        containerColor = Palette.Card,
+        contentColor = Palette.Text,
+        dragHandle = null,
+    ) {
+        Row(Modifier.fillMaxWidth().background(Palette.Band).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Choisir la bobine", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            CloseButton("Fermer", onClick = onDismiss)
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            trays.forEach { tray ->
+                val chosen = tray.id == selected
+                Row(
+                    Modifier.fillMaxWidth().background(if (chosen) Palette.BlueTint else Color.Transparent)
+                        .selectable(chosen, tray.loaded, Role.RadioButton) { onPick(tray) }
+                        .heightIn(min = 68.dp).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Spool(if (tray.loaded) tray.colour else "", 48.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text("${tray.label} · ${tray.title}", fontWeight = FontWeight.Medium, color = if (tray.loaded) Palette.Text else Palette.Disabled)
+                        if (tray.loaded) Muted(profileName(tray.preset))
                     }
+                    if (tray.loaded) RadioButton(chosen, onClick = null)
                 }
-                if (trays.isEmpty()) Text("Aucune bobine connue. Allume l'imprimante et vérifie les réglages.")
             }
-        },
-        confirmButton = { TextButton(onDismiss) { Text("Fermer") } },
-    )
+            if (trays.isEmpty()) Text("Aucune bobine connue. Allume l'imprimante et vérifie les réglages.", Modifier.padding(16.dp))
+        }
+    }
 }
 
 fun duration(seconds: Int?): String {
@@ -217,6 +358,11 @@ fun duration(seconds: Int?): String {
     val minutes = (seconds + 30) / 60
     return if (minutes >= 60) "${minutes / 60} h ${"%02d".format(minutes % 60)}" else "$minutes min"
 }
+
+/** « 0:07 », pour une vidéo. */
+fun clock(seconds: Int): String = "${seconds / 60}:${"%02d".format(seconds % 60)}"
+
+fun megabytes(bytes: Long): String = String.format(Locale.FRANCE, "%.1f Mo", bytes / 1_000_000.0)
 
 fun degrees(value: Double?): String = if (value == null) "–" else "${Math.round(value)}"
 

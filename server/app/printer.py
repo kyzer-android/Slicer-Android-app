@@ -43,6 +43,7 @@ START, PAUSE, STOP, RESUME = 1020, 1021, 1022, 1023
 HOME, MOVE, TEMPERATURE, LIGHT, FAN, SPEED = 1026, 1027, 1028, 1029, 1030, 1031
 HISTORY, VIDEO = 1036, 1042
 FILES, FILE_THUMBNAIL, FILE_DETAIL, FILE_DELETE = 1044, 1045, 1046, 1047
+LOAD, UNLOAD = 2001, 2002
 AUTO_REFILL, CANVAS = 2004, 2005
 RENDER_TIMELAPSE = 1051
 EVENT_STATUS = 6000
@@ -78,6 +79,7 @@ LOADED = (1, 2)  # 1 : filament présent, 2 : bobine active
 
 CHUNK = 1024 * 1024
 REPLY_TIMEOUT = 10
+REFUSAL_TIMEOUT = 3
 HEARTBEAT = 10
 FULL_REFRESH = 300
 CANVAS_REFRESH = 30
@@ -341,8 +343,13 @@ class Printer:
 
     def request(
         self, method: int, params: dict[str, Any] | None = None, *, wait: bool = True, check: bool = True,
+        slow: bool = False,
     ) -> dict[str, Any]:
-        """Envoie une commande et renvoie son résultat."""
+        """Envoie une commande et renvoie son résultat.
+
+        Une commande lente ne répond qu'une fois finie, parfois après plusieurs
+        minutes, mais un refus arrive tout de suite : sans réponse, elle a démarré.
+        """
         if not self.online:
             raise AppError(self.error or "Imprimante hors ligne", 503)
         event, reply = threading.Event(), {}
@@ -355,7 +362,9 @@ class Printer:
             self._publish("api_request", {"id": rid, "method": method, "params": params or {}})
             if not wait:
                 return {}
-            if not event.wait(REPLY_TIMEOUT):
+            if not event.wait(REFUSAL_TIMEOUT if slow else REPLY_TIMEOUT):
+                if slow:
+                    return {}
                 raise AppError("L'imprimante n'a pas répondu", 504)
         finally:
             with self._lock:
@@ -608,10 +617,27 @@ class Printer:
         self.request(AUTO_REFILL, {"auto_refill": on})
         self._refresh.set()
 
-    def home(self) -> None:
+    def filament(self, tray_id: int, load: bool) -> None:
+        """Amène le filament d'une bobine dans la buse, ou l'en retire.
+
+        Mêmes conditions que la page d'Elegoo : on ne charge pas la bobine déjà
+        en place, et on ne décharge qu'elle.
+        """
+        with self._exclusive():
+            tray = next((t for t in self._require_idle()["trays"] if t["tray_id"] == tray_id), None)
+            if tray is None or not tray["loaded"]:
+                raise AppError("Cet emplacement est vide", 409)
+            if load and tray["active"]:
+                raise AppError(f"La bobine {tray['label']} est déjà chargée", 409)
+            if not load and not tray["active"]:
+                raise AppError(f"La bobine {tray['label']} n'est pas dans la buse", 409)
+            self.request(LOAD if load else UNLOAD, {"canvas_id": tray["canvas_id"], "tray_id": tray_id}, slow=True)
+            self._refresh.set()
+
+    def home(self, axes: str = "xyz") -> None:
         with self._exclusive():
             self._require_idle()
-            self.request(HOME, {"homed_axes": "xyz"}, wait=False)
+            self.request(HOME, {"homed_axes": axes}, wait=False)
 
     def move(self, axis: str, distance: float) -> None:
         with self._exclusive():
@@ -686,6 +712,8 @@ class Printer:
                 "result": results.get(task.get("task_status"), "Inconnu"),
                 "timelapse": url if video == 2 else None,
                 "timelapse_to_render": url if video == 1 else None,
+                "timelapse_s": task.get("time_lapse_video_duration") or None,
+                "timelapse_bytes": task.get("time_lapse_video_size") or None,
             })
         return sorted(out, key=lambda t: t["begin"] or 0, reverse=True)
 

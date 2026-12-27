@@ -1,4 +1,4 @@
-# Compile l'appli, la met dans l'image du serveur, essaie le tout, puis publie sur ghcr.io.
+# Compile l'appli, la met dans l'image du serveur, teste le tout, puis publie sur ghcr.io.
 # Dans Portainer, « Update the stack » met donc à jour le serveur ET l'appli proposée aux téléphones.
 #
 # Ne pas renommer ce fichier : le numéro de version de l'appli vient de son compteur, qui repartirait à 1.
@@ -6,12 +6,17 @@ name: Serveur et appli
 
 on:
   push:
-    branches: [main, appli-v1]
+    branches: [main]
     paths:
       - "server/**"
       - "android/**"
       - ".github/workflows/image.yml"
   workflow_dispatch:
+    inputs:
+      emulateur:
+        description: "Essayer aussi l'appli sur un émulateur"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -88,7 +93,7 @@ jobs:
               /srv/venv/bin/pip install -q -r /srv/requirements-dev.txt &&
               /srv/venv/bin/python -m pytest -q -p no:cacheprovider'
 
-      # Sous le numéro du commit seulement : « latest » attend l'essai de l'appli.
+      # Sous le numéro du commit seulement : « latest » attend la fin des tests.
       - name: Envoyer
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -97,8 +102,10 @@ jobs:
           docker push "$IMAGE:$GITHUB_SHA"
 
   # L'appli sur un vrai Android, face à cette image. Seule l'imprimante est simulée.
+  # Seulement sur demande : Run workflow, case « émulateur ».
   essai:
     needs: image
+    if: ${{ inputs.emulateur }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -150,8 +157,10 @@ jobs:
             android/app/build/outputs/androidTest-results
           retention-days: 7
 
+  # Depuis main seulement, et jamais après un essai raté.
   publier:
-    needs: essai
+    needs: [image, essai]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.image.result == 'success' && needs.essai.result != 'failure' }}
     runs-on: ubuntu-24.04
     permissions:
       packages: write

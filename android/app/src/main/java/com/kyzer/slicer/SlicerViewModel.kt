@@ -1,7 +1,6 @@
 package com.kyzer.slicer
 
 import android.app.Application
-import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -29,6 +28,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 enum class Tab { Print, Monitor, Control, Files, Settings }
 
@@ -50,7 +50,7 @@ data class Draft(
     val launch: Launch? = null,
     val launchError: String? = null,
     val leveling: Boolean = false,
-    val timelapse: Boolean = false,
+    val timelapse: Boolean = true,
 ) {
     val slots get() = model.slots(plateIndex)
     val slicing get() = job != null && !job.done && !job.failed
@@ -63,12 +63,17 @@ data class Reprint(
     val trays: List<Tray>,
     val chosen: Map<Int, Int>,
     val leveling: Boolean = false,
-    val timelapse: Boolean = false,
+    val timelapse: Boolean = true,
     val textured: Boolean = true,
 )
 
+/** Un timelapse ouvert dans le lecteur. */
+data class Video(val name: String, val file: File)
+
 data class Ui(
     val tab: Tab = Tab.Print,
+    /** Affichée tant qu'on ne la masque pas ; elle revient au prochain lancement. */
+    val camera: Boolean = true,
     val configured: Boolean = false,
     val status: Status? = null,
     val serverError: String? = null,
@@ -84,6 +89,7 @@ data class Ui(
     val settings: ServerSettings? = null,
     val trays: List<Tray>? = null,
     val test: PrinterTest? = null,
+    val video: Video? = null,
 )
 
 class SlicerViewModel(app: Application) : AndroidViewModel(app) {
@@ -91,6 +97,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(Ui())
     val ui: StateFlow<Ui> = _ui
     val updater = Updater(app) { prefs.server.ifEmpty { null } }
+    val pieces = Pieces(File(app.cacheDir, "pieces"))
     var api: Api? = null
         private set
 
@@ -125,6 +132,8 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             else -> Unit
         }
     }
+
+    fun showCamera(on: Boolean) = _ui.update { it.copy(camera = on) }
 
     fun dismissMessage() = _ui.update { it.copy(message = null) }
 
@@ -264,6 +273,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         val job = draft.job ?: return
         act("Envoi à l'imprimante…") { api ->
             try {
+                pieces.forget(job.gcodeName)
                 api.launch(job.id, draft.leveling, draft.timelapse)
                 _ui.update { it.copy(tab = Tab.Monitor, draft = null) }
             } catch (e: ApiError) {
@@ -356,23 +366,25 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         val url = entry.toRender ?: return
         act("Demande envoyée…") { api ->
             api.command("timelapse/render", JSONObject().put("url", url))
-            _ui.update { it.copy(message = "L'imprimante crée la vidéo. Actualise la liste dans une minute.") }
+            _ui.update { it.copy(message = "L'imprimante crée la vidéo. Touche « Historique » dans une minute pour la voir.") }
         }
     }
 
     fun openVideo(entry: HistoryEntry) {
         val url = entry.video ?: return
         act("Récupération de la vidéo…") { api ->
-            val app = getApplication<Application>()
-            val name = entry.filename.removeSuffix(".gcode") + ".mp4"
-            val uri = save(app, name, "video/mp4", video = true) { api.saveVideo(url, it) }
-            val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            try {
-                app.startActivity(view)
-            } catch (_: android.content.ActivityNotFoundException) {
-                _ui.update { it.copy(message = "Vidéo enregistrée dans Films, dossier Slicer Centauri") }
-            }
+            val file = video(getApplication(), url) { api.saveVideo(url, it) }
+            _ui.update { it.copy(video = Video(entry.filename.removeSuffix(".gcode"), file)) }
+        }
+    }
+
+    fun closeVideo() = _ui.update { it.copy(video = null) }
+
+    fun saveVideo() {
+        val video = _ui.value.video ?: return
+        act("Enregistrement…") {
+            save(getApplication(), video.name + ".mp4", "video/mp4", video = true) { out -> video.file.inputStream().use { it.copyTo(out) } }
+            _ui.update { it.copy(message = "Vidéo enregistrée dans Films, dossier Slicer Centauri") }
         }
     }
 

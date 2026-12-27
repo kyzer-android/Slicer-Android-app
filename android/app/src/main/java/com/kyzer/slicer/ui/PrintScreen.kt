@@ -1,24 +1,24 @@
 package com.kyzer.slicer.ui
 
+import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,12 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kyzer.slicer.Draft
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
@@ -45,10 +43,9 @@ import com.kyzer.slicer.net.Tray
 fun PrintScreen(ui: Ui, model: SlicerViewModel) {
     // Les gestionnaires de fichiers ne connaissent pas les types STL et 3MF : on accepte tout.
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(model::open) }
-    val pick = { picker.launch(arrayOf("*/*")) }
     val draft = ui.draft
     val scroll = rememberScrollState()
-    // Une fois tranché, on amène à l'écran le temps, le poids et le bouton Imprimer.
+    // Une fois tranché, on amène à l'écran le bouton Imprimer et les avertissements éventuels.
     LaunchedEffect(draft?.launch, draft?.launchError) {
         if (draft?.launch != null || draft?.launchError != null) scroll.animateScrollTo(scroll.maxValue)
     }
@@ -57,12 +54,12 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
             Section("Choisir un modèle") {
                 Text("Partage un fichier vers Slicer Centauri depuis ton navigateur, ou choisis-le ici.")
                 Muted("STL, 3MF Elegoo et 3MF Bambu (MakerWorld). Pour garder les couleurs, prends le 3MF.")
-                Button(pick, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = ui.busy == null) { Text("Choisir un fichier") }
+                MainButton("Choisir un fichier", ui.busy == null) { picker.launch(arrayOf("*/*")) }
             }
             ui.nozzleWanted?.let { wanted ->
                 Section("Buse différente") {
                     Text("Ce projet est prévu pour une buse de $wanted mm. Si c'est bien celle qui est montée, change le réglage.")
-                    Button({ model.useNozzle(wanted) }, Modifier.fillMaxWidth(), enabled = ui.busy == null) { Text("J'ai une buse de $wanted mm") }
+                    MainButton("J'ai une buse de $wanted mm", ui.busy == null) { model.useNozzle(wanted) }
                 }
             }
         } else {
@@ -70,42 +67,70 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
             TraysSection(draft, ui, model)
             draft.model.creator?.let { CreatorSection(it, draft) }
             if (!draft.model.project) StlSection(draft, ui, model)
-            PlateSection(draft, model)
-            SliceSection(draft, ui, model)
-            if (draft.job?.done == true) LaunchSection(draft, ui, model)
+            Section("Options") {
+                PlateChoice(draft.textured, !draft.slicing) { value -> model.adjust { it.copy(textured = value) } }
+                PrintOptions(
+                    draft.timelapse, { value -> model.setLaunch { it.copy(timelapse = value) } },
+                    draft.leveling, { value -> model.setLaunch { it.copy(leveling = value) } },
+                )
+            }
+            Action(draft, ui, model)
+        }
+    }
+}
+
+/** La pièce en grand, avec sa croix, son nom et, dès qu'on les connaît, la durée, le poids et les couches. */
+@Composable
+fun PieceSection(
+    picture: Bitmap?, title: String, subtitle: String?, seconds: Int?, grams: Double?, layers: Int?,
+    onClose: () -> Unit, content: (@Composable ColumnScope.() -> Unit)? = null,
+) = Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = Palette.Card, contentColor = Palette.Text) {
+    Column {
+        Box {
+            Piece(picture, Modifier.fillMaxWidth().height(196.dp), "Aperçu de la pièce")
+            CloseButton("Choisir un autre fichier", Modifier.align(Alignment.TopEnd), onClose)
+        }
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            if (subtitle != null) Muted(subtitle)
+            content?.invoke(this)
+        }
+        if (seconds != null || grams != null || layers != null) {
+            HorizontalDivider(color = Palette.Control)
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                Figure(duration(seconds), "durée", Modifier.weight(1f))
+                Figure(grams(grams), "filament", Modifier.weight(1f))
+                Figure(layers?.toString() ?: "–", "couches", Modifier.weight(1f))
+            }
         }
     }
 }
 
 @Composable
-private fun ModelSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Section {
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        draft.picture?.let {
-            Image(
-                it.asImageBitmap(), contentDescription = "Aperçu du modèle",
-                Modifier.size(104.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceVariant),
-                contentScale = ContentScale.Fit,
-            )
-        }
-        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-            Text(draft.model.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Muted(origin(draft.model))
-        }
-    }
-    if (draft.model.project) Muted(summary(draft.model))
-    if (draft.model.plates > 1) {
-        Text("Plateau à imprimer")
-        var picking by remember { mutableStateOf(false) }
-        if (draft.model.plates <= 4) {
-            Choices((1..draft.model.plates).map { it to "$it" }, draft.plateIndex, ui.busy == null, model::choosePlate)
-        } else {
-            PickRow("Plateau", "${draft.plateIndex} sur ${draft.model.plates}") { picking = true }
-        }
-        if (picking) {
-            PickDialog("Plateau", (1..draft.model.plates).toList(), draft.plateIndex, { "Plateau $it" }, { picking = false }) { picking = false; model.choosePlate(it) }
+private fun Figure(value: String, label: String, modifier: Modifier) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Text(value, color = Palette.BlueText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    Muted(label)
+}
+
+@Composable
+private fun ModelSection(draft: Draft, ui: Ui, model: SlicerViewModel) {
+    val stats = draft.job?.stats
+    PieceSection(draft.picture, draft.model.title, origin(draft.model), stats?.seconds, stats?.grams, stats?.layers, model::closeDraft) {
+        if (draft.model.project) Muted(summary(draft.model))
+        if (stats != null && stats.changes > 0) Muted("${stats.changes} changements de filament")
+        if (draft.model.plates > 1) {
+            var picking by remember { mutableStateOf(false) }
+            if (draft.model.plates <= 4) {
+                Text("Plateau à imprimer")
+                Choices((1..draft.model.plates).map { it to "$it" }, draft.plateIndex, ui.busy == null, model::choosePlate)
+            } else {
+                PickRow("Plateau à imprimer", "${draft.plateIndex} sur ${draft.model.plates}", ui.busy == null) { picking = true }
+            }
+            if (picking) {
+                PickDialog("Plateau", (1..draft.model.plates).toList(), draft.plateIndex, { "Plateau $it" }, { picking = false }) { picking = false; model.choosePlate(it) }
+            }
         }
     }
-    TextButton(model::closeDraft) { Text("Choisir un autre fichier") }
 }
 
 private fun origin(m: Model) = when {
@@ -118,6 +143,20 @@ private fun summary(m: Model) =
     "Couche ${m.layerHeight} mm · ${m.walls} parois · remplissage ${m.infill} · supports ${if (m.supports) "oui" else "non"}" +
         if (m.filaments.size > 1 && m.slots(1).size > 1) " · tour de purge ${if (m.primeTower) "oui" else "non"}" else ""
 
+/** Une ligne par couleur : celle du modèle s'il y en a plusieurs, puis la bobine qui l'imprimera. */
+@Composable
+fun TrayRow(label: String?, wanted: String?, tray: Tray?, enabled: Boolean = true, onClick: () -> Unit) = PickRow(
+    label, tray?.let { "${it.label} · ${it.title}" } ?: "Choisir une bobine", enabled,
+    leading = {
+        if (wanted != null) {
+            Swatch(wanted, 20.dp)
+            Muted("→")
+        }
+        Spool(tray?.colour.orEmpty(), 44.dp, active = tray != null)
+    },
+    onClick = onClick,
+)
+
 @Composable
 private fun TraysSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Section(if (draft.slots.size > 1) "Bobines" else "Bobine") {
     var picking by remember { mutableStateOf<Int?>(null) }
@@ -128,32 +167,24 @@ private fun TraysSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Section
         return@Section
     }
     if (!trays.live) Warning("Imprimante hors ligne : ce sont les dernières bobines connues.")
+    val several = draft.model.project && draft.slots.size > 1
     draft.slots.forEach { slot ->
         val tray = trays.trays.firstOrNull { it.id == draft.chosen[slot] }
-        val wanted = draft.model.filaments.getOrNull(slot)
-        PickRow(
-            label = if (draft.model.project && draft.slots.size > 1) "Couleur ${slot + 1} du modèle" else "Imprimer avec",
-            value = tray?.let { "${it.label} : ${it.title}" } ?: "Choisir une bobine",
-            enabled = !draft.slicing,
-            leading = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (draft.slots.size > 1 && wanted != null) {
-                        Swatch(wanted.colour, 20)
-                        Muted("→")
-                    }
-                    Swatch(tray?.colour.orEmpty(), 32)
-                }
-            },
+        TrayRow(
+            if (several) "Couleur ${slot + 1} du modèle" else null,
+            if (several) draft.model.filaments.getOrNull(slot)?.colour else null,
+            tray, !draft.slicing,
         ) { picking = slot }
         if (tray != null && tray.preset == null) {
             Warning("Aucun profil connu pour cette bobine.")
-            OutlinedButton({ model.needPresets(); preset = tray }) { Text("Choisir un profil") }
+            PlainButton("Choisir un profil") { model.needPresets(); preset = tray }
         }
     }
     picking?.let { slot ->
-        TrayDialog("Bobine", trays.trays, draft.chosen[slot], { picking = null }) { tray ->
+        TraySheet(trays.trays, draft.chosen[slot], { picking = null }) { tray ->
             picking = null
-            model.adjust { it.copy(chosen = it.chosen + (slot to tray.id)) }
+            // Garder la même bobine ne doit pas faire perdre le tranchage.
+            if (tray.id != draft.chosen[slot]) model.adjust { it.copy(chosen = it.chosen + (slot to tray.id)) }
         }
     }
     preset?.let { PresetDialog(it, ui, { preset = null }) { name -> model.choosePreset(it, name) } }
@@ -163,11 +194,11 @@ private fun TraysSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Section
 @Composable
 private fun CreatorSection(creator: Creator, draft: Draft) = Section("Réglages du créateur") {
     creator.speeds.forEach { ValueRow(it.label, speedText(it)) }
-    val fans = draft.slots.map { slot -> slot to coolingText(creator, draft, slot) }
+    val fans = draft.slots.map { slot -> slot to cooling(creator, draft, slot) }
     if (fans.map { it.second }.distinct().size == 1) {
-        ValueRow("Ventilation", fans[0].second)
+        fans[0].second.forEach { (label, value) -> ValueRow(label, value) }
     } else {
-        fans.forEach { (slot, text) -> ValueRow("Ventilation, couleur ${slot + 1}", text) }
+        fans.forEach { (slot, rows) -> rows.forEach { (label, value) -> ValueRow("$label, couleur ${slot + 1}", value) } }
     }
     if (creator.speeds.any { it.limited }) Muted("La flèche marque une vitesse du créateur ramenée au profil Elegoo de ton imprimante.")
 }
@@ -176,14 +207,17 @@ fun speedText(s: CreatorSpeed): String =
     (if (s.limited) "${Math.round(s.author)} → " else "") + "${Math.round(s.used)} ${s.unit}"
 
 /** Même règle que le serveur : la ventilation du créateur ne vaut que pour la même matière. */
-private fun coolingText(creator: Creator, draft: Draft, slot: Int): String {
+private fun cooling(creator: Creator, draft: Draft, slot: Int): List<Pair<String, String>> {
     val wanted = creator.cooling.firstOrNull { it.slot == slot }
     val tray = draft.trays?.trays?.firstOrNull { it.id == draft.chosen[slot] }
     val material = draft.model.filaments.getOrNull(slot)?.material.orEmpty()
     return when {
-        wanted?.max == null -> "profil Elegoo"
-        tray != null && !tray.material.equals(material, ignoreCase = true) -> "profil Elegoo, car projet en $material"
-        else -> "pièce ${Math.round(wanted.min ?: 0.0)} à ${Math.round(wanted.max)} %, auxiliaire ${Math.round(wanted.auxiliary ?: 0.0)} %"
+        wanted?.max == null -> listOf("Ventilation" to "profil Elegoo")
+        tray != null && !tray.material.equals(material, ignoreCase = true) -> listOf("Ventilation" to "profil Elegoo, car projet en $material")
+        else -> listOf(
+            "Ventilateur pièce" to "${Math.round(wanted.min ?: 0.0)} à ${Math.round(wanted.max)} %",
+            "Ventilateur auxiliaire" to "${Math.round(wanted.auxiliary ?: 0.0)} %",
+        )
     }
 }
 
@@ -225,65 +259,55 @@ fun NumberField(label: String, value: String, max: Int, modifier: Modifier = Mod
 )
 
 @Composable
-private fun PlateSection(draft: Draft, model: SlicerViewModel) = Section("Face du plateau") {
-    Choices(listOf(true to "Texturée", false to "Lisse"), draft.textured, !draft.slicing) { value -> model.adjust { it.copy(textured = value) } }
-}
-
-@Composable
-private fun SliceSection(draft: Draft, ui: Ui, model: SlicerViewModel) {
-    val job = draft.job
-    when {
-        job == null || job.failed -> Section {
-            if (job != null) Warning(job.error)
-            Button(model::slice, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = draft.ready && ui.busy == null) { Text("Trancher") }
-            if (!draft.ready) Muted("Choisis d'abord une bobine pour chaque couleur.")
-        }
-        draft.slicing -> Section {
-            Text(if (job.state == "queued") "En attente du slicer…" else "Tranchage en cours…")
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-        else -> Section("Tranché") {
-            job.stats?.let { s ->
-                Text("${duration(s.seconds)} · ${grams(s.grams)}", style = MaterialTheme.typography.headlineSmall)
-                Muted("${s.layers} couches" + if (s.changes > 0) " · ${s.changes} changements de filament" else "")
-            }
-            job.warnings.forEach { Warning(it) }
-            OutlinedButton(model::saveGcode, enabled = ui.busy == null) { Text("Enregistrer le G-code") }
-        }
-    }
-}
-
-@Composable
-private fun LaunchSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Section("Lancer l'impression") {
-    var confirm by remember { mutableStateOf(false) }
-    val launch = draft.launch
-    draft.launchError?.let {
-        Warning(it)
-        Button(model::slice, Modifier.fillMaxWidth(), enabled = draft.ready && ui.busy == null) { Text("Retrancher") }
-        return@Section
-    }
-    launch?.warnings?.forEach { Warning(it) }
-    SwitchRow("Timelapse", draft.timelapse) { value -> model.setLaunch { it.copy(timelapse = value) } }
-    AdvancedOptions(draft.leveling) { value -> model.setLaunch { it.copy(leveling = value) } }
-    val status = ui.status
-    val ready = status?.online == true && status.idle
-    if (!ready) Muted(if (status?.online == true) "L'imprimante est occupée : ${step(status).lowercase()}." else "L'imprimante est hors ligne.")
-    Button({ confirm = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = ready && launch != null && ui.busy == null) { Text("Imprimer") }
-    if (confirm) {
-        ConfirmDialog(
-            "Lancer l'impression ?", "Vérifie que le plateau est vide, et que la face posée est ${if (draft.textured) "la texturée" else "la lisse"}.",
-            "Imprimer", { confirm = false }, model::launchPrint,
-        )
-    }
-}
+fun PlateChoice(textured: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) =
+    Choices(listOf(true to "Face texturée", false to "Face lisse"), textured, enabled, onChange)
 
 /** Le G-code fait déjà mesurer la zone de la pièce à chaque impression : le nivellement complet reste un choix. */
 @Composable
-fun AdvancedOptions(checked: Boolean, onChange: (Boolean) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    if (open) {
-        SwitchRow("Nivellement complet", checked, detail = "Tout le plateau, en plus de la zone de la pièce mesurée à chaque impression", onChange = onChange)
-    } else {
-        TextButton({ open = true }) { Text("Options avancées") }
+fun PrintOptions(timelapse: Boolean, onTimelapse: (Boolean) -> Unit, leveling: Boolean, onLeveling: (Boolean) -> Unit) {
+    SwitchRow("Timelapse", timelapse, onChange = onTimelapse)
+    SwitchRow("Nivellement complet", leveling, detail = "Tout le plateau. La zone de la pièce est mesurée à chaque impression.", onChange = onLeveling)
+}
+
+/** Le bas de l'écran : trancher, attendre, puis imprimer. */
+@Composable
+private fun Action(draft: Draft, ui: Ui, model: SlicerViewModel) {
+    val job = draft.job
+    when {
+        job == null || job.failed -> {
+            if (job != null) Section { Warning(job.error) }
+            if (!draft.ready) Muted("Choisis d'abord une bobine pour chaque couleur.")
+            MainButton("Trancher", draft.ready && ui.busy == null, model::slice)
+        }
+        draft.slicing -> Section {
+            Text(if (job.state == "queued") "En attente du slicer…" else "Tranchage en cours…")
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.BrightBlue, trackColor = Palette.Control)
+        }
+        else -> Launching(draft, ui, model)
     }
 }
+
+@Composable
+private fun Launching(draft: Draft, ui: Ui, model: SlicerViewModel) {
+    var confirm by remember { mutableStateOf(false) }
+    val launch = draft.launch
+    val warnings = draft.job?.warnings.orEmpty() + launch?.warnings.orEmpty() + listOfNotNull(draft.launchError)
+    if (warnings.isNotEmpty()) Section { warnings.forEach { Warning(it) } }
+    if (draft.launchError != null) {
+        MainButton("Retrancher", draft.ready && ui.busy == null, model::slice)
+        return
+    }
+    val status = ui.status
+    val ready = status?.online == true && status.idle
+    if (!ready) Muted(if (status?.online == true) "L'imprimante est occupée : ${step(status).lowercase()}." else "L'imprimante est hors ligne.")
+    MainButton("Imprimer", ready && launch != null && ui.busy == null) { confirm = true }
+    PlainButton("Enregistrer le G-code", Modifier.fillMaxWidth(), ui.busy == null, onClick = model::saveGcode)
+    if (confirm) LaunchDialog(draft.job?.stats?.seconds, draft.job?.stats?.grams, draft.textured, { confirm = false }, model::launchPrint)
+}
+
+@Composable
+fun LaunchDialog(seconds: Int?, grams: Double?, textured: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) = ConfirmDialog(
+    "Lancer l'impression ?",
+    "Durée ${duration(seconds)}, ${grams(grams)} de filament. Vérifie que le plateau est vide, et que la face posée est ${if (textured) "la texturée" else "la lisse"}.",
+    "Imprimer", onDismiss, onConfirm,
+)

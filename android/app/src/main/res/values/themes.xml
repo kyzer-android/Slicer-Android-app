@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="icon_background">#0B6B57</color>
-    <style name="Theme.Slicer" parent="android:Theme.Material.Light.NoActionBar" />
+    <color name="background">#151517</color>
+    <!-- Toujours sombre, quel que soit le réglage du téléphone. -->
+    <style name="Theme.Slicer" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+    </style>
 </resources>

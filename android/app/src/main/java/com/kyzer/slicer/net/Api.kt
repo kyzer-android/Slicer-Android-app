@@ -65,7 +65,7 @@ class Api(val base: String, private val token: String) {
 
     suspend fun files() = call(request("printer/files").build()) { readFiles(JSONArray(it)) }
     suspend fun history() = call(request("printer/history").build()) { readHistory(JSONArray(it)) }
-    suspend fun deleteFile(name: String) = call(request("printer/files", name).delete().build()) { }
+    suspend fun deleteFile(name: String) = call(request("printer/files", listOf(name)).delete().build()) { }
 
     suspend fun printFile(name: String, slots: Map<Int, Int>, plate: String, leveling: Boolean, timelapse: Boolean) {
         val map = JSONObject().apply { slots.forEach { (tool, tray) -> put(tool.toString(), tray) } }
@@ -82,6 +82,16 @@ class Api(val base: String, private val token: String) {
 
     suspend fun modelPicture(model: String, plate: Int): Bitmap? = picture(request("models/$model/preview", query = mapOf("plate" to "$plate")).build())
     suspend fun jobPicture(job: String): Bitmap? = picture(request("jobs/$job/thumbnail").build())
+
+    /** L'image d'une pièce déjà sur l'imprimante. */
+    suspend fun filePicture(name: String): ByteArray = withContext(Dispatchers.IO) {
+        guarded {
+            http.newCall(request("printer/files", listOf(name, "thumbnail")).build()).execute().use { r ->
+                if (!r.isSuccessful) throw error(r)
+                r.body!!.bytes()
+            }
+        }
+    }
 
     /** Une image absente n'est pas une erreur : on n'affiche simplement rien. */
     private suspend fun picture(request: Request): Bitmap? = withContext(Dispatchers.IO) {
@@ -139,9 +149,9 @@ class Api(val base: String, private val token: String) {
 
     // ------------------------------------------------------------ Technique
 
-    private fun request(path: String, last: String? = null, query: Map<String, String> = emptyMap()): Request.Builder {
+    private fun request(path: String, after: List<String> = emptyList(), query: Map<String, String> = emptyMap()): Request.Builder {
         val url = root.newBuilder().addPathSegments("api/$path").apply {
-            last?.let(::addPathSegment)
+            after.forEach { addPathSegment(it) }
             query.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
         return Request.Builder().url(url).header("Authorization", "Bearer $token")

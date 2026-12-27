@@ -32,6 +32,7 @@ class FakePrinter:
         self.registration = "ok"
         self.start_works = True
         self.keep_deleted = False
+        self.refuse_filament = False
         self.camera_viewers = 0
         self.camera_peak = 0
         self.http_connections = 0
@@ -160,12 +161,20 @@ class FakePrinter:
             self.status["machine_status"] = {"status": 1, "sub_status": 0, "progress": 0}
             self.status["print_status"] = {}
             self.push(2, {"machine_status": self.status["machine_status"]})
+        if method in (2001, 2002) and not self.refuse_filament:
+            # La vraie machine ne répond qu'une fois le filament en place.
+            self.status["machine_status"] = {"status": 13, "sub_status": 0}
+            self.push(2, {"machine_status": self.status["machine_status"]})
+            return None
+        if method in (2001, 2002):
+            return {"error_code": 1009}
         if method == 1023:
             return None  # la vraie machine ne répond qu'après deux minutes
         if method == 1036:
             return {**ok, "history_task_list": [
                 {"task_id": "a", "task_name": "x.gcode", "begin_time": 5, "task_status": 1,
-                 "time_lapse_video_status": 2, "time_lapse_video_url": "video/ma piece.mp4"}]}
+                 "time_lapse_video_status": 2, "time_lapse_video_url": "video/ma piece.mp4",
+                 "time_lapse_video_duration": 7, "time_lapse_video_size": 5000}]}
         if method == 1044:
             return {**ok, "file_list": list(self.files.values())}
         if method == 1045:

@@ -1,7 +1,6 @@
 package com.kyzer.slicer
 
 import android.content.Intent
-import android.content.res.Configuration
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -109,13 +108,11 @@ class JourneyTest {
         wait("converti pour ta Carbon 2", 60)
         wait("Couleur 1 du modèle")
         picture("03-projet-bambu")
-        rule.onNode(hasText("auxiliaire 75 %", substring = true)).performScrollTo()
+        rule.onNode(hasText("Ventilateur auxiliaire", substring = true)).performScrollTo()
         wait("300 → 200 mm/s")
         picture("03b-reglages-createur")
         press("Trancher")
-        wait("Options avancées", 180)
-        press("Options avancées")
-        wait("Nivellement complet")
+        wait("Enregistrer le G-code", 180)
         picture("04-bambu-tranche")
         press("Imprimer")
         wait("Lancer l'impression ?")
@@ -123,10 +120,12 @@ class JourneyTest {
         confirm("Imprimer")
 
         // Suivi et caméra.
-        wait("Arrêter", 60)
-        press("Afficher la caméra")
+        rule.waitUntilAtLeastOneExists(hasContentDescription("Arrêter l'impression"), 60_000)
         rule.waitUntilAtLeastOneExists(hasContentDescription("Vue de la caméra", substring = true), 20_000)
         picture("06-suivi")
+        rule.onNode(hasContentDescription("Masquer la caméra")).performClick()
+        press("Caméra")
+        rule.waitUntilAtLeastOneExists(hasContentDescription("Vue de la caméra", substring = true), 20_000)
         tab("Contrôle")
         wait("Ventilateurs")
         picture("07-controle")
@@ -141,32 +140,22 @@ class JourneyTest {
         wait("G-code enregistré")
 
         tab("Suivi")
-        press("Arrêter")
+        rule.onNode(hasContentDescription("Arrêter l'impression")).performClick()
         wait("Arrêter l'impression ?")
         confirm("Arrêter")
         wait("Aucune impression en cours")
         tab("Fichiers")
-        wait("Supprimer")
+        rule.waitUntilAtLeastOneExists(hasContentDescription("Supprimer", substring = true), 20_000)
         picture("09-fichiers")
         tab("Historique")
-        wait("Voir le timelapse")
+        rule.waitUntilAtLeastOneExists(hasContentDescription("Lire la vidéo de x"), 20_000)
         picture("10-historique")
 
-        // Le thème sombre recrée l'écran : rien ne doit être perdu.
-        UiDevice.getInstance(tools).executeShellCommand("cmd uimode night yes")
-        // Un appui pendant que l'écran est recréé se perdrait.
-        rule.waitUntil(20_000) {
-            rule.activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        }
-        rule.waitForIdle()
-        tab("Imprimer")
-        wait("cube.stl")
-        picture("11-sombre")
-
-        // La vidéo est copiée sur le téléphone, puis ouverte par une autre appli.
-        tab("Fichiers")
-        tab("Historique")
-        press("Voir le timelapse")
+        // La vidéo s'ouvre dans l'appli, et n'est copiée sur le téléphone que si on le demande.
+        rule.onNode(hasContentDescription("Lire la vidéo de x")).performClick()
+        wait("Enregistrer sur le téléphone")
+        picture("11-video")
+        rule.onNode(hasText("Enregistrer sur le téléphone") and isEnabled()).performClick()
         rule.waitUntil(30_000) { saved("x.mp4") == 5_000L }
     }
 }

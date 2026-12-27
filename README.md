@@ -16,9 +16,9 @@ Trancher et imprimer depuis un téléphone sur une **Elegoo Centauri Carbon 2**,
 
 On choisit les **bobines**, jamais un type de filament : le serveur tranche avec le profil de ce qui est réellement chargé. Pour un modèle en couleurs, la bobine la plus proche de chaque couleur est proposée.
 
-Côté imprimante : lancement avec choix des bobines, pause, reprise, arrêt, températures, ventilateurs, vitesse, lumière, déplacements, fichiers, historique, timelapses et caméra.
+Côté imprimante : lancement avec choix des bobines, pause, reprise, arrêt, températures, ventilateurs, vitesse, lumière, déplacements, chargement et déchargement du filament, fichiers, historique, timelapses et caméra.
 
-Aucune commande réseau n'est connue pour charger ou décharger le filament, régler le Z offset, lancer les calibrations ou mettre à jour le firmware : cela reste sur l'écran de la machine.
+Régler le Z offset, lancer les calibrations ou mettre à jour le firmware se fait sur l'écran de la machine.
 
 ### Projets Bambu
 
@@ -52,7 +52,7 @@ Il faut une machine **x86-64** avec Docker (ElegooSlicer n'existe pas pour ARM) 
 
 Mettre la stack à jour met aussi l'appli à jour : elle propose la nouvelle version au lancement.
 
-L'appli et l'image sont construites et testées par GitHub Actions, puis publiées sur `ghcr.io/kyzer-android/slicer-android-app`. Pour la construire toi-même : `docker build -t slicer-centauri server`.
+L'appli et l'image sont construites et testées par GitHub Actions, puis publiées depuis `main` sur `ghcr.io/kyzer-android/slicer-android-app`. Pour la construire toi-même : `docker build -t slicer-centauri server`.
 
 > **Réseau local uniquement.** L'API est en HTTP simple et commande une machine qui chauffe. Ne l'expose pas sur Internet.
 
@@ -82,7 +82,7 @@ Toutes les routes `/api` demandent l'en-tête `Authorization: Bearer API_TOKEN`.
 | `POST /api/printer/print` | Lance un fichier (`filename`, `slot_map`, `plate`, `confirm`) |
 | `POST /api/printer/pause`, `resume`, `stop` | Impression en cours |
 | `POST /api/printer/temperature`, `fan`, `light`, `speed`, `auto-refill` | Réglages |
-| `POST /api/printer/home`, `move` | Déplacements, machine au repos seulement |
+| `POST /api/printer/home` (`axes`), `move`, `filament` (`tray_id`, `load`) | Origine, déplacements et filament, machine au repos seulement |
 | `GET /api/printer/files`, `DELETE /api/printer/files/{nom}` | Fichiers |
 | `GET /api/printer/history`, `timelapse` | Historique et vidéos |
 | `GET /api/camera/stream`, `snapshot` | Caméra (MJPEG, JPEG) |
@@ -95,7 +95,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest
 ```
 
-Les tests utilisent une imprimante simulée. Avec `SLICER_DIR` (ElegooSlicer extrait) et `PROJECT_3MF` (un projet multicolore), ils tranchent aussi pour de vrai. `python -m tests.demo` lance le vrai serveur devant une imprimante simulée ; l'essai complet de l'appli sur émulateur s'en sert.
+Les tests utilisent une imprimante simulée. Avec `SLICER_DIR` (ElegooSlicer extrait) et `PROJECT_3MF` (un projet multicolore), ils tranchent aussi pour de vrai. `python -m tests.demo` lance le vrai serveur devant une imprimante simulée ; l'essai complet de l'appli sur émulateur, lancé à la main, s'en sert.
 
 ## Code tiers
 

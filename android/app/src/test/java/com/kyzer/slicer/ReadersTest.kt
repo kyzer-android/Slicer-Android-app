@@ -3,20 +3,32 @@ package com.kyzer.slicer
 import com.kyzer.slicer.net.Api
 import com.kyzer.slicer.net.ApiError
 import com.kyzer.slicer.net.readFiles
+import com.kyzer.slicer.net.readHistory
 import com.kyzer.slicer.net.readModel
 import com.kyzer.slicer.net.readModelTrays
 import com.kyzer.slicer.net.readStatus
+import com.kyzer.slicer.ui.clock
 import com.kyzer.slicer.ui.duration
+import com.kyzer.slicer.ui.fanDown
+import com.kyzer.slicer.ui.fanUp
 import com.kyzer.slicer.ui.speedText
+import com.kyzer.slicer.ui.videoText
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class ReadersTest {
+    @get:Rule
+    val temporary = TemporaryFolder()
+
     @Test
     fun `l'adresse du serveur est completee`() {
         assertEquals("http://192.168.1.10:8480", Api.normalise(" 192.168.1.10 "))
@@ -86,6 +98,35 @@ class ReadersTest {
     @Test
     fun `un fichier sans couleurs demande une seule bobine`() {
         assertEquals(1, readFiles(JSONArray("""[{"filename":"a.gcode","colours":[]}]"""))[0].colours.size)
+    }
+
+    @Test
+    fun `l'image d'une piece est gardee jusqu'au remplacement du fichier`() {
+        val folder = temporary.root
+        assertNull(Pieces.storedFor(folder, "cube.gcode"))
+        File(folder, Pieces.fileName("cube.gcode", 100)).writeText("image")
+        assertNull(Pieces.storedFor(folder, "autre.gcode"))
+        val stored = Pieces.storedFor(folder, "cube.gcode")!!
+        assertTrue(Pieces.isCurrent(stored, "cube.gcode", 100))
+        assertTrue(Pieces.isCurrent(stored, "cube.gcode", null))
+        assertFalse(Pieces.isCurrent(stored, "cube.gcode", 200))
+    }
+
+    @Test
+    fun `l'historique annonce la duree et la taille des videos`() {
+        val (ready, none) = readHistory(JSONArray("""[
+            {"id":"a","filename":"a.gcode","timelapse_state":"ready","timelapse":"a.mp4","timelapse_s":67,"timelapse_bytes":7100000},
+            {"id":"b","filename":"b.gcode","timelapse_state":"none","timelapse":null,"timelapse_s":null}]"""))
+        assertEquals("1:07", clock(ready.videoSeconds!!))
+        assertEquals("Vidéo · 7,1 Mo", videoText(ready))
+        assertEquals("Pas de vidéo", videoText(none))
+        assertNull(none.videoBytes)
+    }
+
+    @Test
+    fun `les ventilateurs avancent par dizaines sans depasser`() {
+        assertEquals(listOf(80, 90, 10, 100), listOf(79, 80, 0, 100).map(::fanUp))
+        assertEquals(listOf(70, 60, 0, 0), listOf(79, 70, 5, 0).map(::fanDown))
     }
 
     @Test

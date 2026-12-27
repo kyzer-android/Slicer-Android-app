@@ -53,6 +53,26 @@ fun modelName(name: String, head: ByteArray): String {
     }
 }
 
+/** Une vidéo déjà regardée est gardée : on la relit même quand l'imprimante travaille et ne les donne plus. */
+suspend fun video(context: Context, url: String, download: suspend (OutputStream) -> Unit): File = withContext(Dispatchers.IO) {
+    val folder = File(context.cacheDir, "videos")
+    val file = File(folder, fingerprint(url) + ".mp4")
+    if (file.exists()) return@withContext file.also { it.setLastModified(System.currentTimeMillis()) }
+    val temporary = File(folder, "en-cours")
+    try {
+        folder.mkdirs()
+        temporary.outputStream().use { download(it) }
+        if (!temporary.renameTo(file)) throw IOException("Renommage impossible")
+    } catch (_: IOException) {
+        temporary.delete()
+        throw ApiError("Impossible de garder la vidéo sur le téléphone. Vérifie la place libre.")
+    }
+    folder.listFiles().orEmpty().sortedByDescending { it.lastModified() }.drop(KEPT_VIDEOS).forEach { it.delete() }
+    file
+}
+
+private const val KEPT_VIDEOS = 10
+
 /** Écrit un fichier dans Téléchargements ou Films. En cas d'échec, rien ne reste derrière. */
 suspend fun save(context: Context, name: String, mime: String, video: Boolean, write: suspend (OutputStream) -> Unit): Uri = withContext(Dispatchers.IO) {
     val collection = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Downloads.EXTERNAL_CONTENT_URI
