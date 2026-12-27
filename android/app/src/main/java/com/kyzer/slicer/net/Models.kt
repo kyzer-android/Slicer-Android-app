@@ -38,6 +38,22 @@ data class PrintJob(val filename: String, val progress: Int, val layer: Int?, va
 /** Un problème signalé par l'imprimante, expliqué par le serveur. */
 data class Fault(val code: Int, val message: String)
 
+/** La prise connectée de l'imprimante. [on] est null tant que son état est inconnu. */
+data class PowerPlug(
+    val on: Boolean?,
+    val error: String,
+    /** Allumée depuis peu : l'imprimante ne répond pas encore. */
+    val starting: Boolean,
+    /** L'extinction attend que la buse passe sous [limit] degrés. */
+    val stopping: Boolean,
+    val limit: Int,
+    val notice: String,
+)
+
+data class PlugChoice(val id: String, val name: String)
+
+data class PlugChoices(val error: String, val plugs: List<PlugChoice>)
+
 data class Status(
     val online: Boolean,
     val error: String,
@@ -60,6 +76,8 @@ data class Status(
     val homed: String,
     val autoRefill: Boolean,
     val trays: List<Tray>,
+    /** Null si aucune prise n'est réglée. */
+    val plug: PowerPlug?,
 )
 
 /** Une vitesse du projet : celle du créateur, ramenée au besoin au profil Elegoo. */
@@ -140,6 +158,11 @@ data class ServerSettings(
     val accessCodeSet: Boolean,
     val nozzle: String,
     val nozzles: List<String>,
+    /** Le MQTT de Home Assistant, et la prise choisie. */
+    val plugHost: String,
+    val plugUser: String,
+    val plugPasswordSet: Boolean,
+    val plugId: String,
 )
 
 data class PrinterTest(val online: Boolean, val error: String, val name: String, val serial: String, val firmware: String)
@@ -202,6 +225,16 @@ fun readStatus(j: JSONObject): Status {
         homed = j.text("homed"),
         autoRefill = j.optBoolean("auto_refill"),
         trays = j.optJSONArray("trays").items(::readTray),
+        plug = j.optJSONObject("plug")?.let {
+            PowerPlug(
+                on = if (it.isNull("on")) null else it.optBoolean("on"),
+                error = it.text("error"),
+                starting = it.optBoolean("starting"),
+                stopping = it.optBoolean("stopping"),
+                limit = it.whole("limit") ?: 50,
+                notice = it.text("notice"),
+            )
+        },
     )
 }
 
@@ -306,6 +339,12 @@ fun readSettings(j: JSONObject) = ServerSettings(
     accessCodeSet = j.optBoolean("access_code_set"),
     nozzle = j.text("nozzle"),
     nozzles = j.optJSONArray("nozzles").texts(),
+    plugHost = j.text("plug_host"),
+    plugUser = j.text("plug_user"),
+    plugPasswordSet = j.optBoolean("plug_password_set"),
+    plugId = j.text("plug_id"),
 )
+
+fun readPlugs(j: JSONObject) = PlugChoices(j.text("error"), j.optJSONArray("plugs").items { PlugChoice(it.text("id"), it.text("name")) })
 
 fun readTest(j: JSONObject) = PrinterTest(j.optBoolean("online"), j.text("error"), j.text("name"), j.text("serial"), j.text("firmware"))

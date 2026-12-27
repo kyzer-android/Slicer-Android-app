@@ -59,8 +59,8 @@ private val Steps = listOf(0.1 to "0,1 mm", 1.0 to "1 mm", 10.0 to "10 mm", 30.0
 @Composable
 fun ControlScreen(ui: Ui, model: SlicerViewModel) = Page {
     val status = ui.status
-    if (status == null || !status.online) {
-        OfflineSection(ui, model)
+    if (status == null || !present(status)) {
+        AbsentPrinter(ui, model)
         return@Page
     }
     CameraTile(model.api, ui.camera, model::showCamera)

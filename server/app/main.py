@@ -21,6 +21,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from .camera import BOUNDARY, Camera
 from .config import Settings
 from .errors import AppError
+from .plug import Plug
 from .presets import MAX_PRESET_BYTES, PresetStore
 from .printer import Printer
 from .slicer import JobStore
@@ -50,6 +51,7 @@ class JobRequest(BaseModel):
     overrides: Overrides | None = None
 
 
+NEW_PRINT = "une impression a été lancée"  # ce qui annule une extinction en attente
 # Lu par les applis jusqu'à la 1.113, qui cochaient le nivellement complet sur conseil du serveur.
 NO_FULL_LEVELING = {"checked": False, "reason": None, "since": None}
 
@@ -75,6 +77,10 @@ class SettingsUpdate(BaseModel):
     printer_serial: str | None = Field(None, max_length=64)
     printer_access_code: str | None = Field(None, max_length=64)
     nozzle: str | None = None
+    plug_host: str | None = Field(None, max_length=260)
+    plug_user: str | None = Field(None, max_length=128)
+    plug_password: str | None = Field(None, max_length=256)
+    plug_id: str | None = Field(None, max_length=200)
 
 
 class PresetChoice(BaseModel):
@@ -87,6 +93,11 @@ class Confirm(BaseModel):
 
 class Switch(BaseModel):
     on: bool
+
+
+class Power(BaseModel):
+    on: bool
+    force: bool = False  # imprimante muette : couper sans connaître la température
 
 
 class Temperature(BaseModel):
@@ -174,13 +185,16 @@ def create_app(settings: Settings) -> FastAPI:
         raise SystemExit(f"Aucun profil trouvé pour {store.current.machine} dans {settings.system_profiles}")
     jobs = JobStore(store, presets)
     printer = Printer(store)
+    plug = Plug(store, printer)
     camera = Camera(printer)
     trays = Trays(store, presets, printer)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         printer.start()
+        plug.start()
         yield
+        plug.stop()
         printer.stop()
 
     def authorise(request: Request) -> None:
@@ -234,7 +248,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     @api.put("/settings")
     def put_settings(body: SettingsUpdate) -> dict[str, Any]:
-        store.update({k: v.strip() for k, v in body.model_dump(exclude_none=True).items()})
+        store.update({k: v if k == "plug_password" else v.strip() for k, v in body.model_dump(exclude_none=True).items()})
         presets.machine = store.current.machine
         return store.public()
 
@@ -248,6 +262,11 @@ def create_app(settings: Settings) -> FastAPI:
                 break
             time.sleep(0.3)
         return {k: status.get(k) for k in ("online", "error", "name", "serial", "firmware")}
+
+    @api.get("/plugs")
+    def plugs() -> dict[str, Any]:
+        """Les prises vues par Zigbee2MQTT, pour choisir celle de l'imprimante."""
+        return plug.choices()
 
     # ── Bobines ─────────────────────────────────────────────────────────────
 
@@ -333,6 +352,7 @@ def create_app(settings: Settings) -> FastAPI:
     @api.post("/jobs/{job_id}/upload")
     def upload_job(job_id: str) -> dict[str, Any]:
         path, job = jobs.gcode(job_id)
+        plug.cancel(NEW_PRINT)
         return printer.upload(path, job["gcode_name"], job["stats"]["print_time_s"])
 
     @api.get("/jobs/{job_id}/launch")
@@ -349,6 +369,7 @@ def create_app(settings: Settings) -> FastAPI:
         if not job["request"].get("trays"):
             raise AppError("Ce tranchage vient de la page de test", 409)
         trays.check(job)
+        plug.cancel(NEW_PRINT)
         printer.upload(path, job["gcode_name"], job["stats"]["print_time_s"])
         return printer.start_print(
             job["gcode_name"], {tool: job["request"]["trays"][tool]["tray_id"] for tool in job["tools"]},
@@ -358,10 +379,22 @@ def create_app(settings: Settings) -> FastAPI:
 
     @api.get("/printer/status")
     def printer_status() -> dict[str, Any]:
-        return printer.status()
+        return {**printer.status(), "plug": plug.status()}
+
+    @api.post("/printer/power", status_code=204)
+    def power(body: Power) -> None:
+        if body.on:
+            plug.turn_on()
+        else:
+            plug.turn_off(body.force)
+
+    @api.post("/printer/power/cancel", status_code=204)
+    def cancel_power() -> None:
+        plug.cancel()
 
     @api.post("/printer/print")
     def start(body: StartRequest) -> dict[str, Any]:
+        plug.cancel(NEW_PRINT)
         return printer.start_print(
             body.filename, body.slot_map, plate=body.plate, timelapse=body.timelapse, level=body.level,
             allow_material_mismatch=body.allow_material_mismatch)
@@ -454,6 +487,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     app.include_router(api)
     app.state.printer = printer
+    app.state.plug = plug
     app.state.store = store
     app.state.jobs = jobs
     return app

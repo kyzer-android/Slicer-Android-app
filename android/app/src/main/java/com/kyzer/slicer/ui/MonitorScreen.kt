@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyzer.slicer.R
 import com.kyzer.slicer.SlicerViewModel
-import com.kyzer.slicer.Tab
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.Fault
 import com.kyzer.slicer.net.Heater
@@ -50,8 +49,8 @@ fun shortStep(status: Status): String = step(status).substringAfter(" : ").repla
 @Composable
 fun MonitorScreen(ui: Ui, model: SlicerViewModel) = Page {
     val status = ui.status
-    if (status == null || !status.online) {
-        OfflineSection(ui, model)
+    if (status == null || !present(status)) {
+        AbsentPrinter(ui, model)
         return@Page
     }
     if (status.faults.isNotEmpty()) FaultSection(status.faults)
@@ -71,6 +70,7 @@ fun MonitorScreen(ui: Ui, model: SlicerViewModel) = Page {
         Temperature("Caisson", Heater(status.chamber, null))
     }
     FilamentSection(status, ui, model)
+    status.plug?.let { PowerSection(it, status, ui, model) }
 }
 
 /** En premier : c'est ce qui empêche l'impression d'avancer. */
@@ -82,12 +82,6 @@ private fun FaultSection(faults: List<Fault>) = Section(if (faults.size > 1) "Pr
             Text("Code ${fault.code}", color = Palette.Muted, fontSize = 12.sp)
         }
     }
-}
-
-@Composable
-fun OfflineSection(ui: Ui, model: SlicerViewModel) = Section("Imprimante hors ligne") {
-    Text(ui.serverError ?: ui.status?.error ?: "Connexion au serveur…")
-    PlainButton("Ouvrir les réglages") { model.show(Tab.Settings) }
 }
 
 @Composable

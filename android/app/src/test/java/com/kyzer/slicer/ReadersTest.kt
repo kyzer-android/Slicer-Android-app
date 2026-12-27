@@ -7,13 +7,16 @@ import com.kyzer.slicer.net.readHistory
 import com.kyzer.slicer.net.readModel
 import com.kyzer.slicer.net.readModelTrays
 import com.kyzer.slicer.net.readStatus
+import com.kyzer.slicer.ui.absence
 import com.kyzer.slicer.ui.clock
 import com.kyzer.slicer.ui.duration
 import com.kyzer.slicer.ui.fanDown
 import com.kyzer.slicer.ui.fanUp
+import com.kyzer.slicer.ui.present
 import com.kyzer.slicer.ui.shortStep
 import com.kyzer.slicer.ui.speedText
 import com.kyzer.slicer.ui.videoText
+import com.kyzer.slicer.ui.warning
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -80,6 +83,27 @@ class ReadersTest {
         assertEquals("Purge", short("Changement de couleur : purge"))
         assertEquals("Nivellement", short("Nivellement"))
         assertEquals("Impression", short(""))
+    }
+
+    @Test
+    fun `la prise dit si l'imprimante est eteinte ou injoignable`() {
+        fun read(plug: String, online: Boolean = false) = readStatus(JSONObject("""{"online":$online,"plug":$plug}"""))
+        assertNull(read("null").plug)
+        assertEquals("Hors ligne", absence(read("null")))
+        assertEquals("Hors ligne", absence(read("""{"on":null}""")))
+        assertEquals("Éteinte", absence(read("""{"on":false}""")))
+        assertEquals("Démarrage…", absence(read("""{"on":true,"starting":true}""")))
+        // Juste après la coupure, le serveur peut croire l'imprimante encore là.
+        assertFalse(present(read("""{"on":false}""", online = true)))
+        assertTrue(present(read("""{"on":true}""", online = true)))
+        assertTrue(present(read("null", online = true)))
+    }
+
+    @Test
+    fun `l'extinction annonce ce qui va se passer`() {
+        assertTrue("180 °C" in warning(180.4, 50, answers = true))
+        assertTrue("tout de suite" in warning(49.0, 50, answers = true))
+        assertTrue("inconnue" in warning(null, 50, answers = false))
     }
 
     @Test

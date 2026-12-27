@@ -72,7 +72,7 @@ def test_remaining_time_while_heating(linked: TestClient, fake: FakePrinter) -> 
     fake.status["print_status"] = {"filename": "b.gcode", "current_layer": 0, "remaining_time_sec": 0}
 
     def job() -> dict:
-        return linked.app.state.printer._fresh()["job"]
+        return linked.app.state.printer.fresh()["job"]
 
     assert (job()["remaining_s"], job()["layers"]) == (900, 75)
     fake.status["print_status"].update(current_layer=3, remaining_time_sec=700)
@@ -270,7 +270,7 @@ def test_connection_errors_are_explained(settings, fake: FakePrinter, code, regi
 
 
 def test_offline_printer(client: TestClient) -> None:
-    assert client.get("/api/printer/status").json() == {"online": False, "error": "L'adresse de l'imprimante n'est pas réglée"}
+    assert client.get("/api/printer/status").json() == {"online": False, "error": "L'adresse de l'imprimante n'est pas réglée", "plug": None}
     assert client.post("/api/printer/home").status_code == 503
 
 

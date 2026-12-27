@@ -133,7 +133,7 @@ private fun TopStatus(ui: Ui) {
                         Muted("Version ${BuildConfig.VERSION_NAME}")
                     } else if (ui.busy != null || ui.configured) {
                         if (ui.busy == null) {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (ui.status?.online == true && ui.serverError == null) Palette.Green else Palette.Red))
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (present(ui.status) && ui.serverError == null) Palette.Green else Palette.Red))
                         }
                         Text(
                             stateText(ui), style = MaterialTheme.typography.bodyMedium, color = Palette.Muted,
@@ -161,7 +161,7 @@ fun stateText(ui: Ui): String {
         ui.busy != null -> ui.busy
         ui.serverError != null -> "Hors ligne"
         status == null -> "Connexion…"
-        !status.online -> "Hors ligne"
+        !present(status) -> absence(status)
         status.job != null && !status.idle -> "${shortStep(status)} · ${status.job.progress} %"
         else -> status.state
     }

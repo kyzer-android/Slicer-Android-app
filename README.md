@@ -47,6 +47,12 @@ Une bobine se décrit comme sur l'écran de l'imprimante (marque, matière, coul
 
 Pendant un changement de filament, le serveur note dans son journal les messages de l'imprimante (lignes « filament »), pour savoir si la lecture d'une puce s'annonce sur le réseau.
 
+### Prise connectée
+
+Facultatif : une prise Zigbee2MQTT permet d'allumer et d'éteindre l'imprimante depuis Suivi. Dans les réglages de l'appli, saisis l'adresse de Home Assistant, un utilisateur Home Assistant réservé à l'appli et son mot de passe, puis choisis la prise. Le serveur se connecte au MQTT de Home Assistant (add-on Mosquitto, port 1883) et garde le mot de passe dans son volume.
+
+L'extinction est refusée pendant une impression. Si la buse est chaude, le serveur coupe la chauffe et attend 50 °C, car l'arrêt de son ventilateur peut la boucher. Un redémarrage du serveur oublie l'extinction en attente.
+
 ### Pannes
 
 Pendant une impression, le serveur note dans son journal chaque étape annoncée par l'imprimante (lignes « étape »).

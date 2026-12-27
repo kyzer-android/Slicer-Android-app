@@ -36,6 +36,7 @@ class Api(val base: String, private val token: String) {
     suspend fun presets() = get("presets", ::readPresets)
     suspend fun settings() = get("settings", ::readSettings)
     suspend fun saveSettings(changes: JSONObject) = send("PUT", "settings", changes, read = ::readSettings)
+    suspend fun plugs() = get("plugs", ::readPlugs)
     suspend fun testPrinter() = send("POST", "settings/test", read = ::readTest)
 
     suspend fun trays(): Pair<Boolean, List<Tray>> = get("trays", ::readTrays)

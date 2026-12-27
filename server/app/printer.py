@@ -131,6 +131,7 @@ class Printer:
         self._last_event: int | None = None
         self._gaps = 0
         self._canvas_read = 0.0
+        self._retry_max = 60
         self._journal_until = 0.0
         self._journal_step: tuple[Any, Any] = (None, None)
         self._refresh = threading.Event()
@@ -176,6 +177,12 @@ class Printer:
         self._lost.set()
         self._refresh.set()
 
+    def expect(self, on: bool) -> None:
+        """La prise vient de changer. Pendant un démarrage, on réessaie souvent au lieu d'espacer."""
+        self._retry_max = 10 if on else 60
+        if on != self.online:
+            self.reconnect()
+
     def _run(self) -> None:
         delay = 5
         while not self._stop.is_set():
@@ -197,7 +204,7 @@ class Printer:
             finally:
                 self._close()
             self._wake.wait(delay)
-            delay = min(max(delay, 5) * 2, 60) if delay else 5
+            delay = min(max(delay, 5) * 2, self._retry_max) if delay else 5
 
     def _session(self) -> None:
         """Une connexion, de l'enregistrement jusqu'à sa perte."""
@@ -464,13 +471,13 @@ class Printer:
             return remaining
         return self._estimates.get(job.get("filename") or "") or None
 
-    def _fresh(self) -> dict[str, Any]:
+    def fresh(self) -> dict[str, Any]:
         """État relu sur l'imprimante, avant une action qui compte."""
         self._full_refresh()
         return self.status()
 
     def _require_idle(self) -> dict[str, Any]:
-        status = self._fresh()
+        status = self.fresh()
         if not status.get("idle"):
             raise AppError(f"L'imprimante n'est pas prête : {status.get('step') or status.get('state')}", 409)
         return status
@@ -483,7 +490,7 @@ class Printer:
         L'imprimante refuse une nouvelle connexion par morceau, et réessayer un
         morceau abîme le fichier : au moindre refus on abandonne.
         """
-        with self._exclusive():
+        with self.exclusive():
             self._require_idle()
             total = path.stat().st_size
             digest = hashlib.md5(usedforsecurity=False)
@@ -556,7 +563,7 @@ class Printer:
         `level` fait d'abord niveler toute la face posée. L'imprimante l'exige une
         fois par face : sans carte enregistrée, elle refuse de démarrer.
         """
-        with self._exclusive():
+        with self.exclusive():
             status = self._require_idle()
             detail = self._detail(name)
             tools = {int(c.get("t", 0)): str(c.get("name") or "") for c in detail.get("color_map") or []}
@@ -585,7 +592,7 @@ class Printer:
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 time.sleep(1)
-                if not self._fresh().get("idle"):
+                if not self.fresh().get("idle"):
                     return {"started": True, "filename": name}
             found = self.status().get("faults") or []
             if any(fault["code"] == codes.NO_BED_MESH for fault in found):
@@ -610,17 +617,17 @@ class Printer:
                     f"La couleur {tool + 1} est tranchée pour du {material}, mais {tray['label']} "
                     f"contient du {tray['material']}", 409)
 
-    def _exclusive(self) -> _Exclusive:
+    def exclusive(self) -> _Exclusive:
         return _Exclusive(self._operation)
 
     def pause(self) -> None:
-        status = self._fresh()
+        status = self.fresh()
         if not status.get("printing") or status.get("paused"):
             raise AppError("Aucune impression à mettre en pause", 409)
         self.request(PAUSE)
 
     def resume(self) -> None:
-        if not self._fresh().get("paused"):
+        if not self.fresh().get("paused"):
             raise AppError("Aucune impression en pause", 409)
         # La réponse n'arrive qu'une fois l'impression repartie (environ 2 min).
         self.request(RESUME, wait=False)
@@ -653,14 +660,14 @@ class Printer:
 
     def unload(self) -> None:
         """Sort le filament de la buse. Sans effet s'il n'y en a pas."""
-        with self._exclusive():
+        with self.exclusive():
             tray = next((t for t in self._require_idle()["trays"] if t["active"]), None)
             if tray:
                 self.request(UNLOAD, {"canvas_id": tray["canvas_id"], "tray_id": tray["tray_id"]}, slow=True)
 
     def set_filament(self, tray_id: int, brand: str, material: Material, colour: str) -> dict[str, Any]:
         """Décrit une bobine à l'imprimante, comme son propre écran. Renvoie ce qu'elle en a retenu."""
-        with self._exclusive():
+        with self.exclusive():
             if all(t["tray_id"] != tray_id for t in self._require_idle()["trays"]):
                 raise AppError(f"La bobine {tray_id + 1} n'existe pas", 404)
             self.request(SET_FILAMENT, {
@@ -710,12 +717,12 @@ class Printer:
             LOG.info("filament, %s : %s", what, json.dumps(content, ensure_ascii=False)[:JOURNAL_LINE])
 
     def home(self, axes: str = "xyz") -> None:
-        with self._exclusive():
+        with self.exclusive():
             self._require_idle()
             self.request(HOME, {"homed_axes": axes}, wait=False)
 
     def move(self, axis: str, distance: float) -> None:
-        with self._exclusive():
+        with self.exclusive():
             if axis not in self._require_idle()["homed"]:
                 raise AppError("Lance d'abord le retour à l'origine", 409)
             self.request(MOVE, {"axes": axis, "distance": distance})
@@ -763,8 +770,8 @@ class Printer:
         return encoded
 
     def delete_file(self, name: str) -> None:
-        with self._exclusive():
-            job = self._fresh().get("job")
+        with self.exclusive():
+            job = self.fresh().get("job")
             if job and job["filename"] == name:
                 raise AppError("Ce fichier est en cours d'impression", 409)
             self.request(FILE_DELETE, {"storage_media": "local", "file_path": [name]})

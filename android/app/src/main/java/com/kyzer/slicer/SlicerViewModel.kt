@@ -17,6 +17,7 @@ import com.kyzer.slicer.net.Model
 import com.kyzer.slicer.net.ModelTrays
 import com.kyzer.slicer.net.Presets
 import com.kyzer.slicer.net.PrinterFile
+import com.kyzer.slicer.net.PlugChoices
 import com.kyzer.slicer.net.PrinterTest
 import com.kyzer.slicer.net.ServerSettings
 import com.kyzer.slicer.net.Status
@@ -96,6 +97,8 @@ data class Ui(
     val change: SpoolChange? = null,
     val catalogue: Catalogue? = null,
     val test: PrinterTest? = null,
+    /** Les prises proposées par Home Assistant, une fois les réglages ouverts. */
+    val plugs: PlugChoices? = null,
     val video: Video? = null,
     /** Le site de modèles ouvert dans l'appli. */
     val site: Site? = null,
@@ -581,7 +584,9 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshSettings() {
         if (api == null) return
         act { api ->
-            api.settings().let { new -> _ui.update { it.copy(settings = new) } }
+            val settings = api.settings()
+            _ui.update { it.copy(settings = settings) }
+            if (settings.plugHost.isNotEmpty()) api.plugs().let { new -> _ui.update { it.copy(plugs = new) } }
         }
     }
 
@@ -620,6 +625,39 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             val settings = api.saveSettings(changes)
             _ui.update { it.copy(settings = settings, test = null) }
             api.testPrinter().let { new -> _ui.update { it.copy(test = new) } }
+        }
+    }
+
+    fun savePlugServer(host: String, user: String, password: String) {
+        act("Connexion à Home Assistant…") { api ->
+            val changes = JSONObject().put("plug_host", host.trim()).put("plug_user", user.trim())
+            if (password.isNotEmpty()) changes.put("plug_password", password)
+            val settings = api.saveSettings(changes)
+            _ui.update { it.copy(settings = settings, plugs = null) }
+            api.plugs().let { new -> _ui.update { it.copy(plugs = new) } }
+        }
+    }
+
+    fun choosePlug(id: String) {
+        act("Enregistrement…") { api ->
+            val settings = api.saveSettings(JSONObject().put("plug_id", id))
+            _ui.update { it.copy(settings = settings) }
+        }
+    }
+
+    fun forgetPlug() {
+        act("Enregistrement…") { api ->
+            val changes = JSONObject().put("plug_host", "").put("plug_user", "").put("plug_password", "").put("plug_id", "")
+            val settings = api.saveSettings(changes)
+            _ui.update { it.copy(settings = settings, plugs = null) }
+        }
+    }
+
+    /** [force] : couper sans connaître la température, quand l'imprimante ne répond pas. */
+    fun power(on: Boolean, force: Boolean = false) {
+        act(if (on) "Allumage…" else "Extinction…") { api ->
+            api.command("power", JSONObject().put("on", on).put("force", force))
+            api.status().let { new -> _ui.update { it.copy(status = new) } }
         }
     }
 

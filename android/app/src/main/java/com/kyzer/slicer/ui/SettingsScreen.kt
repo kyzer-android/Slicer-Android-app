@@ -28,6 +28,7 @@ fun SettingsScreen(ui: Ui, model: SlicerViewModel) = Page {
             Choices(settings.nozzles.map { it to it.replace('.', ',') }, settings.nozzle, ui.busy == null, model::setNozzle)
             Muted("À changer dès que tu montes une autre buse.")
         }
+        PlugSection(settings, ui, model)
     }
 }
 
@@ -68,6 +69,39 @@ private fun PrinterSection(settings: ServerSettings, ui: Ui, model: SlicerViewMo
     ui.test?.let { test ->
         if (test.online) Text("Connectée : ${test.name}, série ${test.serial}, firmware ${test.firmware}", color = Palette.GreenText)
         else Warning(test.error)
+    }
+}
+
+/** La prise passe par Zigbee2MQTT, donc par le serveur MQTT de Home Assistant. */
+@Composable
+private fun PlugSection(settings: ServerSettings, ui: Ui, model: SlicerViewModel) {
+    val connected = settings.plugHost.isNotEmpty() && ui.plugs?.error?.isEmpty() == true
+    Section("Prise de l'imprimante", if (connected) "Connectée" else null) {
+        var host by rememberSaveable(settings.plugHost) { mutableStateOf(settings.plugHost) }
+        var user by rememberSaveable(settings.plugUser) { mutableStateOf(settings.plugUser) }
+        var password by rememberSaveable { mutableStateOf("") }
+        var picking by rememberSaveable { mutableStateOf(false) }
+        Muted("Une prise Zigbee2MQTT, pour allumer et éteindre l'imprimante depuis Suivi.")
+        OutlinedTextField(
+            host, { host = it }, Modifier.fillMaxWidth(), label = { Text("Adresse IP de Home Assistant") }, placeholder = { Text("192.168.1.20") },
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        )
+        OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), label = { Text("Utilisateur Home Assistant") }, singleLine = true)
+        Secret(password, if (settings.plugPasswordSet) "Mot de passe (déjà enregistré)" else "Mot de passe") { password = it }
+        MainButton("Se connecter", ui.busy == null && host.isNotBlank()) { model.savePlugServer(host, user, password); password = "" }
+        if (settings.plugHost.isEmpty()) return@Section
+        ui.plugs?.let { found ->
+            if (found.error.isNotEmpty()) Warning(found.error)
+            else if (found.plugs.isEmpty()) Warning("Zigbee2MQTT n'annonce aucune prise.")
+            else PickRow("Prise", found.plugs.firstOrNull { it.id == settings.plugId }?.name ?: "À choisir", ui.busy == null) { picking = true }
+            if (picking) {
+                PickDialog("Quelle prise alimente l'imprimante ?", found.plugs, found.plugs.firstOrNull { it.id == settings.plugId }, { it.name }, { picking = false }) {
+                    picking = false
+                    model.choosePlug(it.id)
+                }
+            }
+        }
+        TextButton(model::forgetPlug, enabled = ui.busy == null) { Text("Ne plus utiliser la prise") }
     }
 }
 

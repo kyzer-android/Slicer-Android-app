@@ -350,8 +350,8 @@ private fun Launching(draft: Draft, ui: Ui, model: SlicerViewModel) {
         return
     }
     val status = ui.status
-    val ready = status?.online == true && status.idle
-    if (!ready) Muted(if (status?.online == true) "L'imprimante est occupée : ${step(status).lowercase()}." else "L'imprimante est hors ligne.")
+    val ready = status != null && present(status) && status.idle
+    if (!ready) Muted(if (status != null && present(status)) "L'imprimante est occupée : ${step(status).lowercase()}." else "Imprimante : ${absence(status).lowercase()}.")
     MainButton("Imprimer", ready && launch != null && ui.busy == null) { confirm = true }
     PlainButton("Enregistrer le G-code", Modifier.fillMaxWidth(), ui.busy == null, onClick = model::saveGcode)
     if (confirm) LaunchDialog(draft.job?.stats?.seconds, draft.job?.stats?.grams, draft.textured, { confirm = false }) { model.launchPrint() }

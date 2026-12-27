@@ -18,6 +18,7 @@ from .config import NOZZLES, Settings, machine_name
 from .errors import AppError
 
 HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252}[A-Za-z0-9])?")
+HOST_PORT = re.compile(HOST.pattern + r"(?::[0-9]{1,5})?")
 SERIAL = re.compile(r"[A-Za-z0-9_-]{4,64}")
 
 
@@ -33,6 +34,7 @@ class Store:
         self._base = settings
         self.current = self._merged()
         self.on_printer_change: Callable[[], None] = lambda: None
+        self.on_plug_change: Callable[[], None] = lambda: None
 
     def _merged(self) -> Settings:
         saved = self._data
@@ -61,7 +63,16 @@ class Store:
             "access_code_set": now.printer_access_code != "123456",
             "nozzle": now.nozzle,
             "nozzles": list(NOZZLES),
+            "plug_host": self.plug["host"],
+            "plug_user": self.plug["user"],
+            "plug_password_set": bool(self.plug["password"]),
+            "plug_id": self.plug["id"],
         }
+
+    @property
+    def plug(self) -> dict[str, str]:
+        """La prise connectée : le MQTT de Home Assistant et l'appareil choisi."""
+        return {key: self._data.get(f"plug_{key}") or "" for key in ("host", "user", "password", "id")}
 
     def update(self, changes: dict[str, Any]) -> None:
         host = changes.get("printer_host")
@@ -71,10 +82,12 @@ class Store:
             raise AppError("Adresse de l'imprimante incorrecte : une IP comme 192.168.1.50 suffit")
         if serial and not SERIAL.fullmatch(serial):
             raise AppError("Numéro de série incorrect")
+        if changes.get("plug_host") and not HOST_PORT.fullmatch(changes["plug_host"]):
+            raise AppError("Adresse de Home Assistant incorrecte : une IP comme 192.168.1.20 suffit")
         if nozzle and nozzle not in NOZZLES:
             raise AppError(f"La buse doit être parmi : {', '.join(NOZZLES)}")
         with self._lock:
-            before = self.current
+            before, plug = self.current, self.plug
             # Une autre imprimante a forcément un autre numéro de série.
             if host is not None and host != before.printer_host and serial is None:
                 changes = {**changes, "printer_serial": ""}
@@ -84,6 +97,8 @@ class Store:
         if (before.printer_host, before.printer_serial, before.printer_access_code) != (
                 after.printer_host, after.printer_serial, after.printer_access_code):
             self.on_printer_change()
+        if self.plug != plug:
+            self.on_plug_change()
 
     # ── Bobines ─────────────────────────────────────────────────────────────
 
