@@ -43,6 +43,8 @@ import com.kyzer.slicer.net.ApiError
 import com.kyzer.slicer.net.Heater
 import com.kyzer.slicer.net.PrintJob
 import com.kyzer.slicer.net.Status
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -132,13 +134,16 @@ private fun Camera(api: Api?) = Section("Caméra") {
     var error by remember { mutableStateOf<String?>(null) }
     if (on && api != null) {
         LaunchedEffect(api) {
-            error = null
-            try {
-                api.camera().collect { frame = it }
-            } catch (e: ApiError) {
-                error = e.message
-                on = false
-                frame = null
+            // Les images arrivent d'un autre fil : l'affichage reste sur celui de l'écran, y compris pendant les essais.
+            withContext(Dispatchers.Main.immediate) {
+                error = null
+                try {
+                    api.camera().collect { frame = it }
+                } catch (e: ApiError) {
+                    error = e.message
+                    on = false
+                    frame = null
+                }
             }
         }
         val picture = frame
