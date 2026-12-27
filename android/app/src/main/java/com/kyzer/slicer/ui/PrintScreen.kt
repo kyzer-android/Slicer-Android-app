@@ -38,11 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -52,7 +50,6 @@ import androidx.compose.ui.unit.sp
 import com.kyzer.slicer.Draft
 import com.kyzer.slicer.R
 import com.kyzer.slicer.Site
-import com.kyzer.slicer.SiteArt
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.Creator
@@ -80,7 +77,7 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
                 }
             }
             Text("Trouver un modèle", Modifier.padding(top = 6.dp).semantics { heading() }, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-            Site.entries.forEach { site -> SiteTile(site, ui.art[site] ?: SiteArt(), ui.busy == null) { model.openSite(site) } }
+            Site.entries.forEach { site -> SiteTile(site, ui.busy == null) { model.openSite(site) } }
             FileRow(ui.busy == null) { picker.launch(arrayOf("*/*")) }
             ui.archive?.let { archive ->
                 PickDialog("Quel modèle ouvrir ?", archive.models, null, { it.substringAfterLast('/') }, model::closeArchive, model::pickModel)
@@ -99,19 +96,14 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
     }
 }
 
-/** L'entrée d'un site : son image en fond, son icône et son nom. */
+/** L'entrée d'un site : une image en fond, son logo et son nom. Tout est dans l'appli, rien n'est téléchargé. */
 @Composable
-private fun SiteTile(site: Site, art: SiteArt, enabled: Boolean, onClick: () -> Unit) = Box(
+private fun SiteTile(site: Site, enabled: Boolean, onClick: () -> Unit) = Box(
     Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(16.dp)).background(Palette.Card)
         .clickable(enabled, role = Role.Button, onClick = onClick),
 ) {
-    val fallback = if (site == Site.MakerWorld) R.drawable.site_makerworld else R.drawable.site_nexprint
-    if (art.banner != null) {
-        Image(art.banner.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-    } else {
-        Image(painterResource(fallback), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-    }
-    // Le bas est assombri pour que le nom reste lisible sur n'importe quelle image.
+    Image(painterResource(site.picture), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    // Le bas est assombri pour que le nom reste lisible.
     Box(
         Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter)
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)))),
@@ -121,11 +113,7 @@ private fun SiteTile(site: Site, art: SiteArt, enabled: Boolean, onClick: () -> 
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Color.White), Alignment.Center) {
-            if (art.icon != null) {
-                Image(art.icon.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit)
-            } else {
-                Text(site.label.take(1), Modifier.clearAndSetSemantics { }, color = Palette.Bar, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            }
+            Image(painterResource(site.logo), contentDescription = null, Modifier.size(40.dp), contentScale = ContentScale.Fit)
         }
         Column(Modifier.weight(1f)) {
             Text(site.label, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)

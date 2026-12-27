@@ -94,28 +94,4 @@ class SitesTest {
         assertEquals("\"a\\u0022\\u003bb1\"", quoted("a\";b1"))
         assertFalse('/' in quoted("blob:https://a.com/1"))
     }
-
-    @Test
-    fun `la plus grande icone d'une page passe en premier`() {
-        val page = """<head><link rel="stylesheet" href="/a.css"><link rel="shortcut icon" href='/petite.png'>
-            <LINK href="/vecteur.svg" rel="icon"><link rel=icon type="image/svg+xml" href=/autre>
-            <link sizes="192x192" rel="icon" href="//cdn.a.com/grande.png?v=1&amp;b=2"/><link rel="apple-touch-icon" href="/pomme.png">
-            <link rel="mask-icon" href="/masque.png"></head>"""
-        assertEquals(listOf("//cdn.a.com/grande.png?v=1&b=2", "/pomme.png", "/petite.png"), iconLinks(page))
-        assertEquals(emptyList<String>(), iconLinks("<html>rien</html>"))
-    }
-
-    @Test
-    fun `l'icone d'une boutique est demandee en taille d'origine`() {
-        val small = "//www.a.com/cdn/shop/files/i.png?crop=center&height=32&v=17&width=32"
-        assertEquals(listOf("//www.a.com/cdn/shop/files/i.png?v=17", small), withOriginal(small))
-        assertEquals(listOf("/i.png?width=32"), withOriginal("/i.png?width=32"))
-    }
-
-    @Test
-    fun `Nexprint porte l'icone d'Elegoo`() {
-        assertTrue(Site.MakerWorld.ownIcon)
-        assertFalse(Site.Nexprint.ownIcon)
-        assertTrue("elegoo.com" in Site.Nexprint.iconPage)
-    }
 }

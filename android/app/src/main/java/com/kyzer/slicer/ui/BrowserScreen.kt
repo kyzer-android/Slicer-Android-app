@@ -11,7 +11,6 @@ import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
-import android.webkit.WebIconDatabase
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -94,10 +93,8 @@ fun BrowserScreen(site: Site, busy: String?, snackbar: SnackbarHostState, model:
     handy?.let { format -> HandyDialog(format, context) { handy = null } }
 }
 
-@Suppress("DEPRECATION") // WebIconDatabase : le seul moyen de demander au navigateur de charger les icônes.
 @SuppressLint("SetJavaScriptEnabled")
 private fun siteView(context: Context, site: Site, model: SlicerViewModel, onHandy: (String) -> Unit, onProgress: (Int) -> Unit) = WebView(context).apply {
-    WebIconDatabase.getInstance().open(context.cacheDir.path)
     // Sans JavaScript, aucun de ces deux sites ne s'affiche. Le reste du téléphone leur est fermé.
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
@@ -131,10 +128,6 @@ private fun siteView(context: Context, site: Site, model: SlicerViewModel, onHan
     }
     webChromeClient = object : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) = onProgress(newProgress)
-
-        override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
-            icon?.let { model.siteIcon(site, it) }
-        }
     }
     setDownloadListener { url, agent, disposition, _, _ ->
         if (url.startsWith("blob:")) evaluateJavascript(bridge.ask(url), null) else model.download(url, agent, this.url, disposition)

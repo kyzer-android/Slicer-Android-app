@@ -1,5 +1,6 @@
 package com.kyzer.slicer
 
+import androidx.annotation.DrawableRes
 import com.kyzer.slicer.net.ApiError
 import java.io.File
 import java.io.IOException
@@ -8,24 +9,11 @@ import java.net.URLDecoder
 import java.util.zip.ZipFile
 
 /** Les sites de modèles ouverts dans l'appli. C'est l'utilisateur qui y navigue : rien n'y est automatisé. */
-enum class Site(
-    val label: String, val home: String, val detail: String,
-    /** L'image que le site publie pour l'aperçu de ses liens. */
-    val banner: String,
-    /** La page dont on prend l'icône. */
-    val iconPage: String,
-) {
-    MakerWorld(
-        "MakerWorld", "https://makerworld.com/", "La communauté Bambu Lab",
-        "https://makerworld.bblmw.com/makerworld/static/og-icon.jpeg", "https://makerworld.com/",
-    ),
-    Nexprint(
-        "Nexprint", "https://www.nexprint.com/", "La communauté Elegoo",
-        "https://nexprint.oss-eu-central-1.aliyuncs.com/qdjtzy/model-library-web/prod/twitter.png", "https://www.elegoo.com/",
-    );
+enum class Site(val label: String, val home: String, val detail: String, @DrawableRes val picture: Int, @DrawableRes val logo: Int) {
+    MakerWorld("MakerWorld", "https://makerworld.com/", "La communauté Bambu Lab", R.drawable.site_makerworld, R.drawable.logo_makerworld),
 
-    /** Faux pour Nexprint, qui porte l'icône d'Elegoo et non la sienne. */
-    val ownIcon get() = iconPage == home
+    /** Le site de modèles d'Elegoo, dont il porte le logo. */
+    Nexprint("Nexprint", "https://www.nexprint.com/", "La communauté Elegoo", R.drawable.site_nexprint, R.drawable.logo_elegoo),
 }
 
 /** Ce que l'appli fait d'un lien touché dans un site. */

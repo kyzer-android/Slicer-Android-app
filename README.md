@@ -27,7 +27,7 @@ L'appli ouvre les vrais sites dans un navigateur intégré : on s'y connecte et 
 
 La connexion aux comptes reste dans l'espace privé de l'appli, sur le téléphone ; le serveur ne reçoit que le modèle. Si un site refuse le navigateur intégré, « Ouvrir dans Chrome » puis « Partager » donnent le même résultat.
 
-Sur l'accueil, chaque tuile montre l'image d'aperçu publiée par le site et une icône (celle d'Elegoo pour Nexprint). L'appli les demande aux sites une fois par semaine et les garde ; à défaut, elle montre ses propres images.
+Les images et les logos des tuiles de l'accueil sont dans l'appli : rien n'est demandé aux sites. Nexprint porte le logo d'Elegoo.
 
 ### Projets faits pour une autre imprimante
 

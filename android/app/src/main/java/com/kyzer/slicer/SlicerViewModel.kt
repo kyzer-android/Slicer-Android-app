@@ -97,8 +97,6 @@ data class Ui(
     val video: Video? = null,
     /** Le site de modèles ouvert dans l'appli. */
     val site: Site? = null,
-    /** Les images des tuiles de l'accueil. */
-    val art: Map<Site, SiteArt> = emptyMap(),
     val archive: Archive? = null,
 )
 
@@ -108,7 +106,6 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<Ui> = _ui
     val updater = Updater(app) { prefs.server.ifEmpty { null } }
     val pieces = Pieces(File(app.cacheDir, "pieces"))
-    private val pictures = SitePictures(File(app.filesDir, "sites"))
     private val downloads = SiteDownloads(File(app.cacheDir, "telechargement"))
     var api: Api? = null
         private set
@@ -128,11 +125,8 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (api == null) _ui.update { it.copy(tab = Tab.Settings) }
-        viewModelScope.launch {
-            // D'abord ce que le téléphone a gardé, puis ce que les sites répondent.
-            Site.entries.forEach { dress(it, pictures.stored(it)) }
-            Site.entries.forEach { dress(it, pictures.refresh(it)) }
-        }
+        // Les images que la 1.120 téléchargeait pour l'accueil.
+        viewModelScope.launch(Dispatchers.IO) { File(app.filesDir, "sites").deleteRecursively() }
     }
 
     override fun onCleared() {
@@ -253,12 +247,6 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeSite() = _ui.update { it.copy(site = null) }
-
-    private fun dress(site: Site, art: SiteArt) = _ui.update { it.copy(art = it.art + (site to art)) }
-
-    fun siteIcon(site: Site, icon: Bitmap) {
-        if (site.ownIcon) viewModelScope.launch { if (pictures.received(site, icon)) dress(site, pictures.stored(site)) }
-    }
 
     fun siteLost() = _ui.update { it.copy(site = null, message = "Le site s'est arrêté, sans doute par manque de mémoire. Rouvre-le.") }
 
