@@ -1,6 +1,6 @@
 # Slicer Android app
 
-Trancher et imprimer depuis un téléphone sur une **Elegoo Centauri Carbon 2**, en Wi-Fi, sans cloud.
+**Mon Elegoo** : trancher et imprimer depuis un téléphone sur une **Elegoo Centauri Carbon 2**, en Wi-Fi, sans cloud.
 
 - `android/` : l'appli (Android 10 ou plus récent).
 - `server/` : le serveur (ElegooSlicer sans interface, pilotage de l'imprimante, caméra) et une page de test.
@@ -11,8 +11,9 @@ Trancher et imprimer depuis un téléphone sur une **Elegoo Centauri Carbon 2**,
 |---|---|
 | STL | Tranché avec un profil Carbon 2, remplissage, parois et supports modifiables |
 | 3MF ElegooSlicer pour Carbon 2 | Réglages du projet conservés |
+| 3MF Elegoo ou OrcaSlicer pour une autre machine | Converti pour la Carbon 2 (voir plus bas) |
 | 3MF Bambu (MakerWorld) | Converti pour la Carbon 2 (voir plus bas) |
-| 3MF PrusaSlicer ou autre machine | Refusé, avec la raison : prends le STL |
+| 3MF PrusaSlicer | Refusé, avec la raison : prends le STL |
 
 On choisit les **bobines**, jamais un type de filament : le serveur tranche avec le profil de ce qui est réellement chargé. Pour un modèle en couleurs, la bobine la plus proche de chaque couleur est proposée.
 
@@ -26,7 +27,11 @@ L'appli ouvre les vrais sites dans un navigateur intégré : on s'y connecte et 
 
 La connexion aux comptes reste dans l'espace privé de l'appli, sur le téléphone ; le serveur ne reçoit que le modèle. Si un site refuse le navigateur intégré, « Ouvrir dans Chrome » puis « Partager » donnent le même résultat.
 
-### Projets Bambu
+Sur l'accueil, chaque tuile montre l'image d'aperçu publiée par le site et une icône (celle d'Elegoo pour Nexprint). L'appli les demande aux sites une fois par semaine et les garde ; à défaut, elle montre ses propres images.
+
+### Projets faits pour une autre imprimante
+
+Vaut pour Bambu Studio, ElegooSlicer (Centauri, Neptune...) et OrcaSlicer.
 
 Tous les choix du créateur sont repris : couches, parois, remplissage, supports, bordure, coutures, largeurs de ligne, plateaux, couleurs peintes, pauses et changements de couleur, y compris les réglages propres à une pièce.
 
@@ -44,9 +49,9 @@ Pendant un changement de filament, le serveur note dans son journal les messages
 
 ### Nivellement
 
-La zone de la pièce, tour de purge comprise, est mesurée à chaque impression. Le nivellement de tout le plateau n'est jamais coché tout seul : il se demande dans les options avancées.
+La zone de la pièce, tour de purge comprise, est mesurée à chaque impression. Le nivellement de tout le plateau n'est jamais lancé par l'appli : il se fait depuis l'écran de la machine.
 
-Pour cela, le serveur retire `FROM_SLICER=1` de la mesure dans le G-code et recharge la carte de la pièce après la ligne de purge. Avec cette mention, le firmware d'Elegoo ignore les deux quand la case est décochée ([signalé à Elegoo](https://github.com/elegooofficial/CentauriCarbon2/issues/14)).
+Pour cela, le serveur retire `FROM_SLICER=1` de la mesure dans le G-code et recharge la carte de la pièce après la ligne de purge. Avec cette mention, le firmware d'Elegoo ignore les deux quand ce nivellement complet n'est pas demandé ([signalé à Elegoo](https://github.com/elegooofficial/CentauriCarbon2/issues/14)).
 
 ## Installation
 

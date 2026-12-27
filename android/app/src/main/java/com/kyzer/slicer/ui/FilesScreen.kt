@@ -177,10 +177,7 @@ private fun ReprintPage(r: Reprint, ui: Ui, model: SlicerViewModel) = Page {
     }
     Section("Options") {
         PlateChoice(r.textured) { value -> model.editReprint { it.copy(textured = value) } }
-        PrintOptions(
-            r.timelapse, { value -> model.editReprint { it.copy(timelapse = value) } },
-            r.leveling, { value -> model.editReprint { it.copy(leveling = value) } },
-        )
+        SwitchRow("Timelapse", r.timelapse) { value -> model.editReprint { it.copy(timelapse = value) } }
     }
     MainButton("Imprimer", complete && ui.busy == null) { confirm = true }
     if (confirm) LaunchDialog(r.file.seconds, r.file.grams, r.textured, { confirm = false }, model::startReprint)

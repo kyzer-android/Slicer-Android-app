@@ -1,4 +1,4 @@
-"""Un petit projet Bambu fabriqué pour les tests, avec les pièges des vrais."""
+"""De petits projets fabriqués pour les tests, avec les pièges des vrais."""
 
 from __future__ import annotations
 
@@ -26,7 +26,8 @@ def mesh(size: float, paint: list[int]) -> str:
 
 def bambu_project(
     *, size: float = 16, plates: int = 1, paint: list[int] | None = None, layer_gcode: str = "",
-    object_settings: dict[str, str] | None = None, **changes: object,
+    object_settings: dict[str, str] | None = None, bed: tuple[int, int] = BED, zero: tuple[int, int] = (0, 0),
+    application: str = "BambuStudio-02.05.03.61", **changes: object,
 ) -> bytes:
     config = {
         "printer_model": "Bambu Lab H2C", "printer_settings_id": "Bambu Lab H2C 0.4 nozzle",
@@ -46,7 +47,7 @@ def bambu_project(
     items, objects, plate_xml = "", "", ""
     for i in range(plates):
         row, column = divmod(i, 2 if plates > 1 else 1)
-        x, y = column * BED[0] * 1.2 + BED[0] / 2, -row * BED[1] * 1.2 + BED[1] / 2
+        x, y = column * bed[0] * 1.2 + bed[0] / 2 - zero[0], -row * bed[1] * 1.2 + bed[1] / 2 - zero[1]
         items += f'<item objectid="{i + 1}" transform="1 0 0 0 1 0 0 0 1 {x} {y} 0" printable="1"/>'
         extra = "".join(f'<metadata key="{k}" value="{v}"/>' for k, v in (object_settings or {}).items())
         objects += f'<object id="{i + 1}"><metadata key="name" value="Cube {i + 1}"/><metadata key="extruder" value="1"/>{extra}</object>'
@@ -58,7 +59,7 @@ def bambu_project(
         '<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" '
         'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
         'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021">'
-        '<metadata name="Application">BambuStudio-02.05.03.61</metadata><metadata name="BambuStudio:3mfVersion">1</metadata>'
+        f'<metadata name="Application">{application}</metadata><metadata name="BambuStudio:3mfVersion">1</metadata>'
         f'<metadata name="Title">Cube de test</metadata><resources>{resources}</resources><build>{items}</build></model>')
     files = {
         "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>',
@@ -76,3 +77,20 @@ def bambu_project(
         for name, content in files.items():
             archive.writestr(name, content)
     return out.getvalue()
+
+
+def family_project(
+    printer: str, bed: tuple[int, int] = (256, 256), zero: tuple[int, int] = (0, 0), *,
+    application: str = "ElegooSlicer-1.3.2.9", **changes: object,
+) -> bytes:
+    """Un projet ElegooSlicer ou OrcaSlicer fait pour une autre machine. `zero` : distance du coin au zéro."""
+    left, front, right, back = -zero[0], -zero[1], bed[0] - zero[0], bed[1] - zero[1]
+    return bambu_project(bed=bed, zero=zero, application=application, **{
+        "printer_model": printer, "printer_settings_id": f"{printer} 0.4 nozzle", "nozzle_diameter": ["0.4"],
+        "print_settings_id": "0.20mm Strength", "layer_height": "0.2",
+        "printable_area": [f"{left}x{front}", f"{right}x{front}", f"{right}x{back}", f"{left}x{back}"],
+        "machine_start_gcode": "START_AUTRE_MACHINE", "change_filament_gcode": "M600 AUTRE",
+        "only_one_wall_top": "0", "infill_anchor": "300%", "gap_fill_target": "topbottom", "top_surface_pattern": "monotonic",
+        "print_flow_ratio": "1.2", "travel_speed": ["900"], "outer_wall_filament_id": "0", "wall_filament": "1",
+        "filament_settings_id": ["Elegoo PLA @EC"] * 4, "nozzle_temperature": ["233"] * 4,
+        "wipe_tower_x": ["100"], "wipe_tower_y": ["200"], "prime_tower_width": "35", "top_one_wall_type": "", **changes})

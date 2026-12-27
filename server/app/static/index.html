@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Slicer Centauri</title>
+<title>Mon Elegoo</title>
 <style>
 /* ── Variables ── */
 :root {
@@ -96,7 +96,7 @@ button, input, select { font: inherit; color: inherit; min-height: var(--control
 </head>
 <body>
 <main class="page">
-  <h1 class="page-title">Slicer Centauri</h1>
+  <h1 class="page-title">Mon Elegoo</h1>
   <p class="message" id="message" role="alert"></p>
   <p id="install" hidden><a href="/api/app/apk">Installer l'appli Android</a> <span class="muted" id="install-version"></span></p>
 
@@ -108,7 +108,7 @@ button, input, select { font: inherit; color: inherit; min-height: var(--control
   <div class="grid" id="content" hidden>
     <section class="card">
       <h2 class="card-title">1. Modèle</h2>
-      <label class="field">Fichier STL, ou projet 3MF Elegoo ou Bambu <input id="file" type="file" accept=".stl,.3mf"></label>
+      <label class="field">Fichier STL, ou projet 3MF Elegoo, OrcaSlicer ou Bambu <input id="file" type="file" accept=".stl,.3mf"></label>
       <div id="model" hidden>
         <img class="preview" id="model-preview" alt="Aperçu du projet">
         <p id="model-title"></p>
@@ -151,7 +151,6 @@ button, input, select { font: inherit; color: inherit; min-height: var(--control
         <label class="field">Face du plateau
           <select id="start-plate"><option value="textured">Texturée</option><option value="smooth">Lisse</option></select>
         </label>
-        <label class="check"><input id="leveling" type="checkbox"> Nivellement complet, en plus de celui de la pièce</label>
         <label class="check"><input id="timelapse" type="checkbox"> Timelapse</label>
         <button class="button button-primary">Lancer l'impression</button>
       </form>
@@ -367,7 +366,7 @@ const start = async () => {
   const slotMap = Object.fromEntries([...$("slots").querySelectorAll("select")].map((s) => [s.dataset.tool, Number(s.value)]));
   await api("/printer/print", { method: "POST", json: {
     filename: name, slot_map: slotMap, plate: $("start-plate").value,
-    bed_leveling: $("leveling").checked, timelapse: $("timelapse").checked, confirm: true,
+    timelapse: $("timelapse").checked, confirm: true,
   } });
   $("start").hidden = true;
   await refresh();

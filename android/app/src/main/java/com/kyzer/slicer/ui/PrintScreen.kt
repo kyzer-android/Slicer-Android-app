@@ -3,17 +3,25 @@ package com.kyzer.slicer.ui
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -27,12 +35,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyzer.slicer.Draft
+import com.kyzer.slicer.R
 import com.kyzer.slicer.Site
+import com.kyzer.slicer.SiteArt
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.Creator
@@ -52,25 +72,18 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
     }
     Page(scroll) {
         if (draft == null) {
-            Section("Choisir un modèle") {
-                Text("Partage un fichier vers Slicer Centauri depuis ton navigateur, ou choisis-le ici.")
-                Muted("STL, 3MF Elegoo et 3MF Bambu (MakerWorld). Pour garder les couleurs, prends le 3MF.")
-                MainButton("Choisir un fichier", ui.busy == null) { picker.launch(arrayOf("*/*")) }
-            }
-            Section("Chercher en ligne") {
-                Muted("Connecte-toi au site, puis touche « Télécharger » : le modèle arrive ici.")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Site.entries.forEach { site -> PlainButton(site.label, Modifier.weight(1f), ui.busy == null) { model.openSite(site) } }
-                }
-            }
-            ui.archive?.let { archive ->
-                PickDialog("Quel modèle ouvrir ?", archive.models, null, { it.substringAfterLast('/') }, model::closeArchive, model::pickModel)
-            }
+            // En premier : c'est la réponse au fichier qu'on vient d'ouvrir.
             ui.nozzleWanted?.let { wanted ->
                 Section("Buse différente") {
                     Text("Ce projet est prévu pour une buse de $wanted mm. Si c'est bien celle qui est montée, change le réglage.")
                     MainButton("J'ai une buse de $wanted mm", ui.busy == null) { model.useNozzle(wanted) }
                 }
+            }
+            Text("Trouver un modèle", Modifier.padding(top = 6.dp).semantics { heading() }, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+            Site.entries.forEach { site -> SiteTile(site, ui.art[site] ?: SiteArt(), ui.busy == null) { model.openSite(site) } }
+            FileRow(ui.busy == null) { picker.launch(arrayOf("*/*")) }
+            ui.archive?.let { archive ->
+                PickDialog("Quel modèle ouvrir ?", archive.models, null, { it.substringAfterLast('/') }, model::closeArchive, model::pickModel)
             }
         } else {
             ModelSection(draft, ui, model)
@@ -79,14 +92,62 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
             if (!draft.model.project) StlSection(draft, ui, model)
             Section("Options") {
                 PlateChoice(draft.textured, !draft.slicing) { value -> model.adjust { it.copy(textured = value) } }
-                PrintOptions(
-                    draft.timelapse, { value -> model.setLaunch { it.copy(timelapse = value) } },
-                    draft.leveling, { value -> model.setLaunch { it.copy(leveling = value) } },
-                )
+                SwitchRow("Timelapse", draft.timelapse) { value -> model.setLaunch { it.copy(timelapse = value) } }
             }
             Action(draft, ui, model)
         }
     }
+}
+
+/** L'entrée d'un site : son image en fond, son icône et son nom. */
+@Composable
+private fun SiteTile(site: Site, art: SiteArt, enabled: Boolean, onClick: () -> Unit) = Box(
+    Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(16.dp)).background(Palette.Card)
+        .clickable(enabled, role = Role.Button, onClick = onClick),
+) {
+    val fallback = if (site == Site.MakerWorld) R.drawable.site_makerworld else R.drawable.site_nexprint
+    if (art.banner != null) {
+        Image(art.banner.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    } else {
+        Image(painterResource(fallback), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+    // Le bas est assombri pour que le nom reste lisible sur n'importe quelle image.
+    Box(
+        Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter)
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)))),
+    )
+    Row(
+        Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Color.White), Alignment.Center) {
+            if (art.icon != null) {
+                Image(art.icon.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit)
+            } else {
+                Text(site.label.take(1), Modifier.clearAndSetSemantics { }, color = Palette.Bar, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(site.label, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(site.detail, color = Color(0xFFE4E4E8), fontSize = 14.sp)
+        }
+        Icon(painterResource(R.drawable.ic_next), contentDescription = null, Modifier.size(24.dp), tint = Color.White)
+    }
+}
+
+/** L'autre chemin, plus discret : un fichier déjà sur le téléphone. */
+@Composable
+private fun FileRow(enabled: Boolean, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(Palette.Card).clickable(enabled, role = Role.Button, onClick = onClick)
+        .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+    Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+) {
+    Icon(painterResource(R.drawable.ic_files), contentDescription = null, Modifier.size(24.dp), tint = Palette.Muted)
+    Column(Modifier.weight(1f)) {
+        Text("Ouvrir un fichier du téléphone", fontWeight = FontWeight.Medium)
+        Muted("3MF ou STL, ou une archive ZIP")
+    }
+    Icon(painterResource(R.drawable.ic_next), contentDescription = null, Modifier.size(20.dp), tint = Palette.Muted)
 }
 
 /** La pièce en grand, avec sa croix, son nom et, dès qu'on les connaît, la durée, le poids et les couches. */
@@ -144,7 +205,7 @@ private fun ModelSection(draft: Draft, ui: Ui, model: SlicerViewModel) {
 }
 
 private fun origin(m: Model) = when {
-    m.bambu -> "Projet ${m.sourcePrinter}, converti pour ta Carbon 2"
+    m.converted -> "Projet ${m.sourcePrinter}, converti pour ta Carbon 2"
     m.project -> "Projet ElegooSlicer"
     else -> "Fichier STL"
 }
@@ -200,7 +261,7 @@ private fun TraysSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Section
     preset?.let { PresetDialog(it, ui, { preset = null }) { name -> model.choosePreset(it, name) } }
 }
 
-/** Ce qui est repris du projet Bambu, montré avant de trancher. */
+/** Ce qui est repris d'un projet converti, montré avant de trancher. */
 @Composable
 private fun CreatorSection(creator: Creator, draft: Draft) = Section("Réglages du créateur") {
     creator.speeds.forEach { ValueRow(it.label, speedText(it)) }
@@ -271,13 +332,6 @@ fun NumberField(label: String, value: String, max: Int, modifier: Modifier = Mod
 @Composable
 fun PlateChoice(textured: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) =
     Choices(listOf(true to "Face texturée", false to "Face lisse"), textured, enabled, onChange)
-
-/** Le G-code fait déjà mesurer la zone de la pièce à chaque impression : le nivellement complet reste un choix. */
-@Composable
-fun PrintOptions(timelapse: Boolean, onTimelapse: (Boolean) -> Unit, leveling: Boolean, onLeveling: (Boolean) -> Unit) {
-    SwitchRow("Timelapse", timelapse, onChange = onTimelapse)
-    SwitchRow("Nivellement complet", leveling, detail = "Tout le plateau. La zone de la pièce est mesurée à chaque impression.", onChange = onLeveling)
-}
 
 /** Le bas de l'écran : trancher, attendre, puis imprimer. */
 @Composable

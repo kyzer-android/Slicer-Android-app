@@ -285,7 +285,8 @@ class JobStore:
         if info["kind"] == "3mf":
             project = work / "project.3mf"
             expected, notes = project3mf.prepare(
-                model, project, self.presets, filaments, request["plate"], request.get("colours"),
+                model, project, self.presets, self.settings.printer_model, filaments, request["plate"],
+                request.get("colours"),
                 flush.load_rules(self.settings.system_profiles, self.settings.machine))
             args = [*base, str(project)]
         else:

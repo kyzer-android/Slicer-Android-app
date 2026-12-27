@@ -67,7 +67,7 @@ class ReadersTest {
 
     @Test
     fun `seules les couleurs du plateau demandent une bobine`() {
-        val project = readModel(JSONObject("""{"id":"a","kind":"3mf","filename":"x.3mf","bambu":true,"plates":2,"used_filaments":[[0,2],[1]],
+        val project = readModel(JSONObject("""{"id":"a","kind":"3mf","filename":"x.3mf","converted":true,"plates":2,"used_filaments":[[0,2],[1]],
             "filaments":[{"slot":0,"colour":"#FFFFFF","material":"PLA"},{"slot":1,"colour":"#000000","material":"PLA"},{"slot":2,"colour":"#FF0000","material":"PLA"}]}"""))
         assertEquals(listOf(0, 2), project.slots(1))
         assertEquals(listOf(1), project.slots(2))

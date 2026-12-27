@@ -54,7 +54,7 @@ def test_multicolour_start(linked: TestClient, fake: FakePrinter) -> None:
     assert start(slot_map={"0": 0}, filename="absent.gcode").status_code == 404
     assert not sent(fake, 1020)
 
-    assert start(slot_map={"0": 1, "1": 0}, bed_leveling=False).json()["started"]
+    assert start(slot_map={"0": 1, "1": 0}).json()["started"]
     [params] = sent(fake, 1020)
     assert params["config"] == {
         "slot_map": [{"t": 0, "canvas_id": 0, "tray_id": 1}, {"t": 1, "canvas_id": 0, "tray_id": 0}],

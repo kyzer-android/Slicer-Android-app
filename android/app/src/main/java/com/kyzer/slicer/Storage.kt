@@ -77,6 +77,9 @@ suspend fun video(context: Context, url: String, download: suspend (OutputStream
 
 private const val KEPT_VIDEOS = 10
 
+/** Le dossier de l'appli dans Téléchargements et dans Films. */
+const val APP_FOLDER = "Mon Elegoo"
+
 /** Écrit un fichier dans Téléchargements ou Films. En cas d'échec, rien ne reste derrière. */
 suspend fun save(context: Context, name: String, mime: String, video: Boolean, write: suspend (OutputStream) -> Unit): Uri = withContext(Dispatchers.IO) {
     val collection = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Downloads.EXTERNAL_CONTENT_URI
@@ -84,7 +87,7 @@ suspend fun save(context: Context, name: String, mime: String, video: Boolean, w
     val values = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, name)
         put(MediaStore.MediaColumns.MIME_TYPE, mime)
-        put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/Slicer Centauri")
+        put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/$APP_FOLDER")
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
     val resolver = context.contentResolver

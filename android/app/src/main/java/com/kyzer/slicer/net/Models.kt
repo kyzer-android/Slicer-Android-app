@@ -75,7 +75,8 @@ data class Model(
     val filename: String,
     val title: String,
     val project: Boolean,
-    val bambu: Boolean,
+    /** Prévu pour une autre imprimante, puis adapté à la Carbon 2 par le serveur. */
+    val converted: Boolean,
     val sourcePrinter: String,
     val plates: Int,
     val used: List<List<Int>>,
@@ -216,7 +217,7 @@ fun readModel(j: JSONObject): Model {
         filename = j.text("filename"),
         title = j.text("title").ifEmpty { j.text("filename") },
         project = j.text("kind") == "3mf",
-        bambu = j.optBoolean("bambu"),
+        converted = j.optBoolean("converted"),
         sourcePrinter = j.text("source_printer"),
         plates = j.optInt("plates", 1),
         used = if (used == null) emptyList() else (0 until used.length()).map { i -> used.getJSONArray(i).let { a -> (0 until a.length()).map(a::getInt) } },

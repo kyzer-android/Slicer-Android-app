@@ -536,7 +536,7 @@ class Printer:
         return detail
 
     def start_print(
-        self, name: str, slot_map: dict[int, int], *, plate: str, bed_leveling: bool, timelapse: bool,
+        self, name: str, slot_map: dict[int, int], *, plate: str, timelapse: bool,
         allow_material_mismatch: bool = False,
     ) -> dict[str, Any]:
         """Lance un fichier déjà présent, après avoir vérifié qu'il peut l'être.
@@ -561,7 +561,8 @@ class Printer:
                 ] if trays else [],
                 "print_layout": LAYOUTS[plate],
                 # Toujours envoyés : l'imprimante garde sinon la dernière valeur reçue.
-                "printer_check": bed_leveling,
+                # Le nivellement de tout le plateau : le G-code mesure déjà la zone de la pièce.
+                "printer_check": False,
                 "bedlevel_force": False,
                 "delay_video": timelapse,
             }

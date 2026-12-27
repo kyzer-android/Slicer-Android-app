@@ -49,9 +49,9 @@ def slice_model(phone: TestClient, trays: list[int | None], data: bytes | None =
     return job
 
 
-def launch(phone: TestClient, fake: FakePrinter, job: dict, leveling: bool):
+def launch(phone: TestClient, fake: FakePrinter, job: dict):
     fake.status["machine_status"], fake.status["print_status"] = {"status": 1, "sub_status": 0}, {}
-    return phone.post(f"/api/jobs/{job['id']}/launch", json={"bed_leveling": leveling, "confirm": True})
+    return phone.post(f"/api/jobs/{job['id']}/launch", json={"bed_leveling": True, "confirm": True})
 
 
 def test_settings_from_the_app(client: TestClient, fake: FakePrinter, settings) -> None:
@@ -115,11 +115,12 @@ def test_slice_and_launch_with_spools(phone: TestClient, fake: FakePrinter) -> N
     phone.output("T0\nT2")
     job = slice_model(phone, [1, None, 0, None], bambu_project(paint=[1, 3, 3, 3, 3, 3]))
     assert job["request"]["colours"][0] == "#000000"
-    assert launch(phone, fake, job, True).json()["started"]
+    assert launch(phone, fake, job).json()["started"]
     [start] = [p for m, p in fake.commands if m == 1020]
     assert start["config"]["slot_map"] == [
         {"t": 0, "canvas_id": 0, "tray_id": 1}, {"t": 2, "canvas_id": 0, "tray_id": 0}]
-    assert start["config"]["printer_check"] is True
+    # Une ancienne appli peut encore demander le nivellement complet : il n'est plus lancé.
+    assert start["config"]["printer_check"] is False
 
 
 def test_changed_spool_needs_a_new_slice(phone: TestClient, fake: FakePrinter) -> None:
@@ -131,14 +132,14 @@ def test_changed_spool_needs_a_new_slice(phone: TestClient, fake: FakePrinter) -
     fake.trays[0]["filament_name"] = "PLA Silk"
     phone.app.state.printer._full_refresh()
     assert "retrancher" in phone.get(url).json()["error"]
-    assert launch(phone, fake, job, False).status_code == 409
+    assert launch(phone, fake, job).status_code == 409
     assert not [m for m, _ in fake.commands if m == 1020]
 
 
 def test_unplanned_colour_is_never_printed(phone: TestClient, fake: FakePrinter) -> None:
     phone.output("T0\nT1")
     job = slice_model(phone, [0, None, None, None])
-    assert "sans bobine" in launch(phone, fake, job, False).json()["error"]
+    assert "sans bobine" in launch(phone, fake, job).json()["error"]
 
 
 START = b"""G28

@@ -1,7 +1,7 @@
 """Lecture et préparation des projets 3MF.
 
-Sont acceptés les projets ElegooSlicer prévus pour la Carbon 2, et les projets
-Bambu Studio, convertis par bambu.py.
+Un projet prévu pour la Carbon 2 garde tous ses réglages. Ceux des autres
+imprimantes (ElegooSlicer, OrcaSlicer, Bambu Studio) sont convertis par bambu.py.
 
 Pour changer un filament, on réécrit les réglages dans une copie du projet au
 lieu d'utiliser l'option --load-filaments du slicer : mesuré sur la version
@@ -47,6 +47,9 @@ DEFAULTS = {
     "supertack_plate_temp": ["35"],
     "supertack_plate_temp_initial_layer": ["35"],
 }
+# Réglages d'une pièce qui désignent une bobine.
+OBJECT_FILAMENTS = {
+    "extruder", "support_filament", "support_interface_filament", *bambu.FEATURE_FILAMENTS, *bambu.PART_FILAMENTS}
 PLATES = {"textured": "Textured PEI Plate", "smooth": "High Temp Plate"}
 
 
@@ -89,10 +92,9 @@ def _settings(archive: zipfile.ZipFile) -> dict[str, Any]:
     return config
 
 
-def _check_target(config: dict[str, Any], model: str, nozzle: str) -> None:
-    target = str(config.get("printer_model") or "imprimante inconnue")
-    if target != model and not bambu.is_bambu(config):
-        raise AppError(f"Ce projet est prévu pour : {target}. Il faut un projet {model} ou Bambu.", 422)
+def _check_target(config: dict[str, Any], nozzle: str) -> None:
+    if not config.get("printer_model"):
+        raise AppError("Ce projet ne dit pas pour quelle imprimante il est prévu. Utilise le STL.", 422)
     diameters = config.get("nozzle_diameter") or []
     if diameters and float(diameters[0]) != float(nozzle):
         raise NozzleMismatch(str(diameters[0]), nozzle)
@@ -155,9 +157,9 @@ def _used_filaments(archive: zipfile.ZipFile, config: dict[str, Any], count: int
         value = config.get(key)
         if str(config.get("enable_support")) == "1" and str(value).isdigit():
             everywhere.add(int(value))
-    if bambu.is_bambu(config):
-        # « 1 » y veut dire « la bobine de la pièce ».
-        everywhere |= {int(f) for key in bambu.FEATURE_FILAMENTS if (f := bambu.feature_filament(config.get(key)))}
+    # « 1 » y veut dire « la bobine de la pièce ».
+    everywhere |= {int(f) for key in bambu.FEATURE_FILAMENTS if (f := bambu.feature_filament(config.get(key)))}
+    everywhere |= {f for key in bambu.PART_FILAMENTS if (f := bambu.part_filament(config.get(key)))}
     if LAYER_GCODE in names:
         everywhere |= {int(v) for v in re.findall(rb'extruder="(\d+)"', _read(archive, LAYER_GCODE, MAX_SETTINGS))}
 
@@ -170,8 +172,7 @@ def _used_filaments(archive: zipfile.ZipFile, config: dict[str, Any], count: int
             raise AppError("Les réglages de ce 3MF sont illisibles", 422) from None
         for item in root.iter("object"):
             values = [m.get("value") or "" for m in item.iter("metadata")
-                      if m.get("key") in ("extruder", "support_filament", "support_interface_filament", "wall_filament",
-                                          "sparse_infill_filament", "solid_infill_filament")]
+                      if m.get("key") in OBJECT_FILAMENTS]
             per_object[item.get("id") or ""] = {int(v) for v in values if v.isdigit()}
         on_plate = [
             {m.get("value") or "" for m in plate.iter("metadata") if m.get("key") == "object_id"}
@@ -191,7 +192,7 @@ def inspect(path: Path, presets: PresetStore, model: str, nozzle: str) -> dict[s
     """Ce que contient le projet, et le filament conseillé pour chaque couleur."""
     with _open(path) as archive:
         config = _settings(archive)
-        _check_target(config, model, nozzle)
+        _check_target(config, nozzle)
         head = b""
         if MODEL in archive.namelist():
             with archive.open(MODEL) as handle:
@@ -203,10 +204,12 @@ def inspect(path: Path, presets: PresetStore, model: str, nozzle: str) -> dict[s
             plates = max(1, len(re.findall(rb"<plate>", raw)))
         used = _used_filaments(archive, config, len(config.get("filament_colour") or []), plates)
 
-    from_bambu = bambu.is_bambu(config)
-    # Un projet Bambu repart des valeurs Elegoo pour tout ce qui n'est pas repris.
-    process = presets.closest_process(str(config.get("layer_height") or "0.2")) if from_bambu else {}
-    shown = {**process, **bambu.author_settings(config)} if from_bambu else config
+    converted = bambu.needs_conversion(config, model)
+    # Un projet converti repart des valeurs Elegoo pour tout ce qui n'est pas repris.
+    process = presets.closest_process(str(config.get("layer_height") or "0.2")) if converted else {}
+    if converted:
+        bambu.bed(config)  # refusé dès maintenant s'il est illisible
+    shown = {**process, **bambu.author_settings(config)} if converted else config
     compatible = {p["name"] for p in presets.compatible("filament")}
     colours = config.get("filament_colour") or []
     materials = config.get("filament_type") or []
@@ -227,8 +230,8 @@ def inspect(path: Path, presets: PresetStore, model: str, nozzle: str) -> dict[s
     return {
         "kind": "3mf",
         "title": title.group(1).decode("utf-8", "replace") if title else "",
-        "bambu": from_bambu,
-        "creator": bambu.describe(config, process) if from_bambu else None,
+        "converted": converted,
+        "creator": bambu.describe(config, process) if converted else None,
         "source_printer": config.get("printer_model"),
         "plates": plates,
         "used_filaments": used,
@@ -244,7 +247,7 @@ def inspect(path: Path, presets: PresetStore, model: str, nozzle: str) -> dict[s
 
 
 def prepare(
-    source: Path, target: Path, presets: PresetStore, filaments: list[Preset], plate: str,
+    source: Path, target: Path, presets: PresetStore, model: str, filaments: list[Preset], plate: str,
     colours: list[str] | None, rules: flush.Rules,
 ) -> tuple[dict[str, Any], list[str]]:
     """Copie le projet avec les filaments et le plateau choisis.
@@ -259,7 +262,7 @@ def prepare(
         count = len(original)
         if len(filaments) != count:
             raise AppError(f"Il faut choisir {count} filament(s), un par couleur du projet")
-        if bambu.is_bambu(config):
+        if bambu.needs_conversion(config, model):
             return _convert(archive, target, config, presets, filaments, plate, colours or original, rules)
         for slot, preset in enumerate(filaments):
             _apply_filament(config, slot, count, preset)
@@ -292,8 +295,8 @@ def _apply_colours(config: dict[str, Any], colours: list[str], rules: flush.Rule
     config["flush_volumes_matrix"] = flush.matrix(colours, rules)
 
 
-# Seules ces données d'un projet Bambu sont copiées telles quelles. Le reste
-# (G-code déjà tranché, profils Bambu embarqués, photos) est laissé de côté.
+# Seules ces données d'un projet converti sont copiées telles quelles. Le reste
+# (G-code déjà tranché, profils embarqués, photos) est laissé de côté.
 _KEPT = re.compile(
     r"3D/(?!3dmodel\.model$).+|_rels/\.rels|\[Content_Types\]\.xml|"
     r"Metadata/(?:plate_(?:no_light_)?\d+(?:_small)?\.png|top_\d+\.png|pick_\d+\.png|"
@@ -312,14 +315,15 @@ def _convert(
     config["curr_bed_type"] = PLATES[plate]
 
     names = set(archive.namelist())
-    known = (set(source) | set(process) | bambu.INTENT | bambu.SPEEDS | set(bambu.FEATURE_FILAMENTS)) \
+    known = (set(source) | set(process) | bambu.intent(source) | bambu.SPEEDS | set(bambu.FEATURE_FILAMENTS)
+             | bambu.PART_FILAMENTS) \
         - {"extruder", "name"}
     plates: list[list[tuple[str, str]]] = [[]]
     settings = None
     if MODEL_SETTINGS in names:
         settings, plates = bambu.clean_model_settings(
             _read(archive, MODEL_SETTINGS, 50 * 1024**2), known, source, process)
-    old, new = bambu.bed_size(source), bambu.bed_size(machine)
+    old, new = bambu.bed(source), bambu.bed(machine)
     offsets = bambu.shifts(max(len(plates), 1), old, new)
     bambu.place_towers(source, config, old, new, len(plates))
     warnings = []

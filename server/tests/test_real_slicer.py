@@ -15,9 +15,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app import bambu
 from app.main import create_app
+from app.presets import PresetStore
 from app.slicer import read_config
-from tests.bambu_project import bambu_project
+from tests.bambu_project import bambu_project, family_project
 from tests.conftest import TOKEN, wait_until
 
 PLA = "Elegoo PLA @ECC2"
@@ -94,6 +96,42 @@ def test_bambu_part_too_big(real: TestClient) -> None:
     job = real.get(f"/api/jobs/{job['id']}").json()
     assert job["state"] == "failed"
     assert "trop grande" in job["error"]
+
+
+@pytest.mark.parametrize(("printer", "bed", "zero"), [
+    ("Elegoo Centauri 2", (256, 256), (0, 0)), ("Elegoo Centauri Carbon", (256, 256), (0, 0)),
+    ("Elegoo Neptune 4 Pro", (230, 235), (0, 0)), ("Elegoo Neptune 4 Max", (426, 426), (0, 0)),
+    ("FLSun V400", (300, 300), (150, 150)),
+])
+def test_project_of_another_printer(real: TestClient, slicer_dir: Path, printer: str, bed, zero) -> None:
+    """Les vrais profils de l'autre machine, tels qu'ElegooSlicer les écrit dans un projet."""
+    settings = other_printer(slicer_dir, printer)
+    data = family_project(printer, bed, zero, paint=[1, 2, 3, 4, 2, 3], plates=2, **settings, wall_loops="4")
+    job, config = run(real, "autre.3mf", data, plate="textured", plate_index=2)
+    # Le projet fabriqué ne contient pas d'image de son deuxième plateau.
+    assert job["warnings"] == ["Pas d'aperçu dans le G-code"] and job["tools"] == [0, 1, 2, 3]
+    assert (config["wall_loops"], config["sparse_infill_pattern"], config["infill_anchor"]) == ("4", "gyroid", "300%")
+    assert config["printer_settings_id"].startswith("Elegoo Centauri Carbon 2 ")
+    assert set(config["filament_settings_id"].replace('"', "").split(";")) == {PLA}
+    gcode = real.app.state.jobs.gcode(job["id"])[0].read_text(errors="replace")
+    assert "CC2_START_GCODE" in gcode and "AUTRE" not in gcode
+    x0, y0, x1, y1 = job["area"]
+    assert 0 < x0 < x1 < 256 and 0 < y0 < y1 < 256
+    # Vitesses : jamais au-dessus du profil de la Carbon 2.
+    standard = real.app.state.jobs.presets.closest_process("0.2")
+    for key in bambu.SPEEDS & set(standard):
+        used, limit = bambu.speed(config, key), bambu.speed(standard, key)
+        assert used is None or limit is None or used <= limit + 0.01, key
+
+
+def other_printer(slicer_dir: Path, printer: str) -> dict:
+    """Le profil d'impression d'une autre imprimante Elegoo, fusionné ; rien pour une autre marque."""
+    machine = f"{printer} 0.4 nozzle"
+    store = PresetStore(slicer_dir / "resources" / "profiles", Path("/absent"), machine)
+    if not store.compatible("process"):
+        return {}
+    process = store.closest_process("0.2")
+    return {k: v for k, v in process.items() if k in bambu.SPEEDS | {"travel_speed", "print_flow_ratio"}}
 
 
 def test_project(real: TestClient) -> None:

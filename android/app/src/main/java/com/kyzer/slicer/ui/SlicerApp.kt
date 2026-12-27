@@ -141,7 +141,7 @@ private fun TopStatus(ui: Ui) {
 
 private fun title(ui: Ui) = when (ui.tab) {
     Tab.Print -> "Imprimer"
-    Tab.Monitor, Tab.Control -> ui.status?.name?.ifEmpty { null } ?: "Slicer Centauri"
+    Tab.Monitor, Tab.Control -> ui.status?.name?.ifEmpty { null } ?: "Mon Elegoo"
     Tab.Files -> "Fichiers"
     Tab.Settings -> "Réglages"
 }

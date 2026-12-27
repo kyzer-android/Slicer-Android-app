@@ -8,9 +8,24 @@ import java.net.URLDecoder
 import java.util.zip.ZipFile
 
 /** Les sites de modèles ouverts dans l'appli. C'est l'utilisateur qui y navigue : rien n'y est automatisé. */
-enum class Site(val label: String, val home: String) {
-    MakerWorld("MakerWorld", "https://makerworld.com/"),
-    Nexprint("Nexprint", "https://www.nexprint.com/"),
+enum class Site(
+    val label: String, val home: String, val detail: String,
+    /** L'image que le site publie pour l'aperçu de ses liens. */
+    val banner: String,
+    /** La page dont on prend l'icône. */
+    val iconPage: String,
+) {
+    MakerWorld(
+        "MakerWorld", "https://makerworld.com/", "La communauté Bambu Lab",
+        "https://makerworld.bblmw.com/makerworld/static/og-icon.jpeg", "https://makerworld.com/",
+    ),
+    Nexprint(
+        "Nexprint", "https://www.nexprint.com/", "La communauté Elegoo",
+        "https://nexprint.oss-eu-central-1.aliyuncs.com/qdjtzy/model-library-web/prod/twitter.png", "https://www.elegoo.com/",
+    );
+
+    /** Faux pour Nexprint, qui porte l'icône d'Elegoo et non la sienne. */
+    val ownIcon get() = iconPage == home
 }
 
 /** Ce que l'appli fait d'un lien touché dans un site. */

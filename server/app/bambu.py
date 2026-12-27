@@ -1,6 +1,7 @@
-"""Conversion d'un projet Bambu Studio pour la Carbon 2.
+"""Conversion pour la Carbon 2 d'un projet prévu pour une autre imprimante.
 
-On ne corrige pas la configuration Bambu : on repart d'une configuration
+Sont repris les projets Bambu Studio, et ceux d'ElegooSlicer ou d'OrcaSlicer faits
+pour une autre machine. On ne corrige pas leur configuration : on repart d'une configuration
 Elegoo complète et on y reporte tous les choix de l'auteur sur la pièce :
 couches, parois, remplissage, supports, coutures, largeurs de ligne...
 - Vitesses et accélérations : celles de l'auteur, sans jamais dépasser le profil
@@ -8,7 +9,7 @@ couches, parois, remplissage, supports, coutures, largeurs de ligne...
 - Ventilation : celle de l'auteur, si la bobine est de la même matière.
 - Machine, G-code, températures, débit et rétraction : toujours ceux d'Elegoo.
 
-Les différences entre les deux slicers viennent de la comparaison de leurs
+Les différences entre Bambu Studio et ElegooSlicer viennent de la comparaison de leurs
 PrintConfig.cpp (Bambu Studio 2.9 et ElegooSlicer 1.5.3.5).
 """
 
@@ -16,9 +17,10 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any
+from typing import Any, NamedTuple
 from xml.etree import ElementTree
 
+from .errors import AppError
 from .presets import Preset
 
 # Ce que l'auteur a voulu pour sa pièce, repris tel quel s'il est compris.
@@ -64,6 +66,24 @@ fuzzy_skin_persistence fuzzy_skin_scale mmu_segmented_region_max_width
 mmu_segmented_region_interlocking_depth interlocking_boundary_avoidance
 """.split())
 
+# En plus, pour un projet ElegooSlicer ou OrcaSlicer : réglages de la pièce que Bambu
+# Studio n'a pas, ou nomme autrement. Tous sont connus d'ElegooSlicer 1.5.3.5.
+FAMILY_INTENT = frozenset("""
+only_one_wall_top alternate_extra_wall extra_perimeters_on_overhangs staggered_inner_seams
+gap_fill_target infill_anchor infill_anchor_max infill_combination_max_layer_height
+infill_overhang_angle solid_infill_direction lateral_lattice_angle_1 lateral_lattice_angle_2
+top_bottom_infill_wall_overlap min_width_top_surface min_length_factor initial_layer_min_bead_width
+bridge_density thick_internal_bridges dont_filter_internal_bridges internal_bridge_support_thickness
+enable_extra_bridge_layer counterbore_hole_bridging make_overhang_printable
+make_overhang_printable_angle make_overhang_printable_hole_size hole_to_polyhole
+hole_to_polyhole_threshold hole_to_polyhole_twisted overhang_reverse overhang_reverse_internal_only
+overhang_reverse_threshold elefant_foot_compensation_layers support_threshold_overlap support_ironing
+tree_support_angle_slow tree_support_branch_angle_organic tree_support_branch_diameter_organic
+tree_support_branch_distance_organic tree_support_tip_diameter tree_support_top_rate
+tree_support_auto_brim tree_support_brim_width brim_ears_max_angle brim_ears_detection_length
+skirt_type skirt_start_angle single_loop_draft_shield
+""".split())
+
 # Repris de l'auteur, plafonnés par le profil Elegoo.
 SPEEDS = frozenset("""
 outer_wall_speed inner_wall_speed sparse_infill_speed internal_solid_infill_speed top_surface_speed
@@ -96,6 +116,9 @@ FEATURE_FILAMENTS = {
     "solid_infill_filament": (
         "internal_solid_filament_id", "top_surface_filament_id", "bottom_surface_filament_id"),
 }
+
+# Les mêmes, sous leur nom ElegooSlicer : un projet Elegoo les contient déjà.
+PART_FILAMENTS = frozenset(name for names in FEATURE_FILAMENTS.values() for name in names)
 
 # Même réglage, nom différent dans ElegooSlicer.
 RENAMED = {
@@ -150,16 +173,32 @@ CHOICES = {
     "fuzzy_skin_mode": frozenset("displacement extrusion combined".split()),
     "fuzzy_skin_noise_type": frozenset("classic perlin billow ridgedmulti voronoi".split()),
     "slicing_mode": frozenset("regular even_odd close_holes".split()),
+    "gap_fill_target": frozenset("everywhere topbottom nowhere".split()),
+    "counterbore_hole_bridging": frozenset("none partiallybridge sacrificiallayer".split()),
+    "skirt_type": frozenset(("combined", "perobject")),
+    "dont_filter_internal_bridges": frozenset("disabled limited nofilter".split()),
+    "enable_extra_bridge_layer": frozenset(
+        "disabled external_bridge_only internal_bridge_only apply_to_all".split()),
 }
 # Seuls réglages numériques qui acceptent une valeur négative chez Elegoo.
 SIGNED = frozenset((
-    "support_expansion", "xy_hole_compensation", "xy_contour_compensation", "support_interface_bottom_layers"))
+    "support_expansion", "xy_hole_compensation", "xy_contour_compensation", "support_interface_bottom_layers",
+    "lateral_lattice_angle_1", "lateral_lattice_angle_2", "skirt_start_angle"))
 NUMBER = re.compile(r"(-?\d+(?:\.\d+)?)%?")
 TOWER_MARGIN = 5.0
 
 
 def is_bambu(config: dict[str, Any]) -> bool:
     return str(config.get("printer_model") or "").startswith("Bambu")
+
+
+def needs_conversion(config: dict[str, Any], model: str) -> bool:
+    """Vrai si le projet n'a pas été préparé pour cette imprimante."""
+    return is_bambu(config) or config.get("printer_model") != model
+
+
+def intent(config: dict[str, Any]) -> frozenset[str]:
+    return INTENT if is_bambu(config) else INTENT | FAMILY_INTENT
 
 
 def translate(key: str, value: Any) -> str | None:
@@ -184,18 +223,25 @@ def translate(key: str, value: Any) -> str | None:
 
 
 def author_settings(config: dict[str, Any]) -> dict[str, str]:
-    kept = {key: translate(key, config[key]) for key in INTENT if key in config}
+    kept = {key: translate(key, config[key]) for key in intent(config) if key in config}
     out = {key: value for key, value in kept.items() if value is not None}
     if one_wall := config.get("top_one_wall_type"):
         out["only_one_wall_top"] = "0" if one_wall == "not apply" else "1"
     for key, targets in FEATURE_FILAMENTS.items():
         if (filament := feature_filament(config.get(key))):
             out.update(dict.fromkeys(targets, filament))
+    if not is_bambu(config):
+        out.update({key: str(config[key]) for key in PART_FILAMENTS if part_filament(config.get(key))})
     return out
 
 
 def feature_filament(value: Any) -> str | None:
     return str(int(value)) if str(value or "").isdigit() and int(value) > 1 else None
+
+
+def part_filament(value: Any) -> int:
+    """Sous le nom d'ElegooSlicer, 0 veut dire « la bobine de la pièce » et 1 la première bobine."""
+    return int(value) if str(value or "").isdigit() else 0
 
 
 # ── Vitesses et ventilation ─────────────────────────────────────────────────
@@ -335,31 +381,44 @@ def convert_config(
 # ── Plateau ─────────────────────────────────────────────────────────────────
 
 
-def bed_size(config: dict[str, Any]) -> tuple[float, float]:
-    points = [tuple(map(float, p.split("x"))) for p in config.get("printable_area") or ["0x0", "256x256"]]
-    return max(p[0] for p in points), max(p[1] for p in points)
+class Bed(NamedTuple):
+    width: float
+    depth: float
+    # Le zéro d'une imprimante delta est au milieu du plateau, pas dans un coin.
+    centre: tuple[float, float]
 
 
-def _origin(index: int, count: int, bed: tuple[float, float]) -> tuple[float, float]:
+def bed(config: dict[str, Any]) -> Bed:
+    area = config.get("printable_area") or ["0x0", "256x256"]
+    corners = area.split(",") if isinstance(area, str) else area
+    try:
+        xs, ys = zip(*(map(float, corner.split("x")) for corner in corners), strict=True)
+    except ValueError:
+        raise AppError("Le plateau de ce projet est illisible", 422) from None
+    left, right, front, back = min(xs), max(xs), min(ys), max(ys)
+    return Bed(right - left, back - front, ((left + right) / 2, (front + back) / 2))
+
+
+def _origin(index: int, count: int, area: Bed) -> tuple[float, float]:
     """Coin du plateau n° index dans le projet : les plateaux y sont côte à côte."""
     columns = math.ceil(math.sqrt(count))
     if count and round(math.sqrt(count)) >= math.sqrt(count):
         columns = round(math.sqrt(count))
     row, column = divmod(index, columns)
-    return column * bed[0] * 1.2, -row * bed[1] * 1.2
+    return column * area.width * 1.2, -row * area.depth * 1.2
 
 
-def shifts(count: int, old: tuple[float, float], new: tuple[float, float]) -> list[tuple[float, float]]:
+def shifts(count: int, old: Bed, new: Bed) -> list[tuple[float, float]]:
     """Déplacement à appliquer par plateau pour garder les pièces centrées."""
     out = []
     for index in range(count):
         (ox, oy), (nx, ny) = _origin(index, count, old), _origin(index, count, new)
-        out.append((nx - ox + (new[0] - old[0]) / 2, ny - oy + (new[1] - old[1]) / 2))
+        out.append((nx - ox + new.centre[0] - old.centre[0], ny - oy + new.centre[1] - old.centre[1]))
     return out
 
 
 def place_towers(
-    source: dict[str, Any], config: dict[str, Any], old: tuple[float, float], new: tuple[float, float], plates: int,
+    source: dict[str, Any], config: dict[str, Any], old: Bed, new: Bed, plates: int,
 ) -> None:
     """Garde la tour de purge à la même place par rapport au centre, dans le plateau."""
     width = float(config.get("prime_tower_width") or 35)
@@ -371,7 +430,7 @@ def place_towers(
         values = values if isinstance(values, list) else [values] if values else []
         moved = []
         for value in values:
-            position = float(value) + (new[axis] - old[axis]) / 2
+            position = float(value) + new.centre[axis] - old.centre[axis]
             limit = new[axis] - width - TOWER_MARGIN * 2
             moved.append(f"{min(max(position, TOWER_MARGIN), limit):g}")
         if moved:
@@ -386,10 +445,12 @@ def clean_option(key: str, scope: dict[str, Any], process: dict[str, Any]) -> di
     if key in FEATURE_FILAMENTS:
         filament = feature_filament(scope.get(key))
         return dict.fromkeys(FEATURE_FILAMENTS[key], filament) if filament else {}
+    if key in PART_FILAMENTS:
+        return {} if is_bambu(scope) else {key: str(part_filament(scope.get(key)))}
     value = None
     if key in SPEEDS:
         value = capped_speed(key, scope, process)
-    elif key in INTENT:
+    elif key in intent(scope):
         value = translate(key, scope.get(key))
     return {} if value is None else {key: value}
 

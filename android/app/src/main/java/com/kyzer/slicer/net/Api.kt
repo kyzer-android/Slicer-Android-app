@@ -72,20 +72,20 @@ class Api(val base: String, private val token: String) {
     suspend fun job(id: String) = get("jobs/$id", ::readJob)
     suspend fun launchAdvice(job: String) = get("jobs/$job/launch", ::readLaunch)
 
-    suspend fun launch(job: String, leveling: Boolean, timelapse: Boolean) {
-        send("POST", "jobs/$job/launch", JSONObject().put("bed_leveling", leveling).put("timelapse", timelapse).put("confirm", true), slow) { }
+    suspend fun launch(job: String, timelapse: Boolean) {
+        send("POST", "jobs/$job/launch", JSONObject().put("timelapse", timelapse).put("confirm", true), slow) { }
     }
 
     suspend fun files() = call(request("printer/files").build()) { readFiles(JSONArray(it)) }
     suspend fun history() = call(request("printer/history").build()) { readHistory(JSONArray(it)) }
     suspend fun deleteFile(name: String) = call(request("printer/files", listOf(name)).delete().build()) { }
 
-    suspend fun printFile(name: String, slots: Map<Int, Int>, plate: String, leveling: Boolean, timelapse: Boolean) {
+    suspend fun printFile(name: String, slots: Map<Int, Int>, plate: String, timelapse: Boolean) {
         val map = JSONObject().apply { slots.forEach { (tool, tray) -> put(tool.toString(), tray) } }
         send(
             "POST", "printer/print",
             JSONObject().put("filename", name).put("slot_map", map).put("plate", plate)
-                .put("bed_leveling", leveling).put("timelapse", timelapse).put("confirm", true),
+                .put("timelapse", timelapse).put("confirm", true),
             slow,
         ) { }
     }

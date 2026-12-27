@@ -58,14 +58,12 @@ class StartRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=200)
     slot_map: dict[int, int] = {}
     plate: Plate
-    bed_leveling: bool = False
     timelapse: bool = False
     allow_material_mismatch: bool = False
     confirm: Literal[True]
 
 
 class Launch(BaseModel):
-    bed_leveling: bool
     timelapse: bool = False
     confirm: Literal[True]
 
@@ -193,7 +191,7 @@ def create_app(settings: Settings) -> FastAPI:
         if not hmac.compare_digest(given.encode(), settings.api_token.encode()):
             raise AppError("Jeton absent ou incorrect", 401)
 
-    app = FastAPI(title="Slicer Centauri", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Mon Elegoo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     api = APIRouter(prefix="/api", dependencies=[Depends(authorise)])
 
     @app.exception_handler(AppError)
@@ -220,7 +218,7 @@ def create_app(settings: Settings) -> FastAPI:
         path = ANDROID / "slicer.apk"
         if not path.is_file():
             raise AppError("Cette version du serveur ne contient pas l'appli", 404)
-        return FileResponse(path, media_type="application/vnd.android.package-archive", filename="slicer-centauri.apk")
+        return FileResponse(path, media_type="application/vnd.android.package-archive", filename="mon-elegoo.apk")
 
     @app.get("/health")
     def health() -> dict[str, bool]:
@@ -352,7 +350,7 @@ def create_app(settings: Settings) -> FastAPI:
         printer.upload(path, job["gcode_name"], job["stats"]["print_time_s"])
         return printer.start_print(
             job["gcode_name"], {tool: job["request"]["trays"][tool]["tray_id"] for tool in job["tools"]},
-            plate=job["request"]["plate"], bed_leveling=body.bed_leveling, timelapse=body.timelapse)
+            plate=job["request"]["plate"], timelapse=body.timelapse)
 
     # ── Imprimante ──────────────────────────────────────────────────────────
 
@@ -363,8 +361,8 @@ def create_app(settings: Settings) -> FastAPI:
     @api.post("/printer/print")
     def start(body: StartRequest) -> dict[str, Any]:
         return printer.start_print(
-            body.filename, body.slot_map, plate=body.plate, bed_leveling=body.bed_leveling,
-            timelapse=body.timelapse, allow_material_mismatch=body.allow_material_mismatch)
+            body.filename, body.slot_map, plate=body.plate, timelapse=body.timelapse,
+            allow_material_mismatch=body.allow_material_mismatch)
 
     @api.get("/printer/leveling")
     def leveling() -> dict[str, Any]:

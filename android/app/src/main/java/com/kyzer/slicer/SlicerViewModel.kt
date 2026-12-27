@@ -53,7 +53,6 @@ data class Draft(
     val job: Job? = null,
     val launch: Launch? = null,
     val launchError: String? = null,
-    val leveling: Boolean = false,
     val timelapse: Boolean = true,
 ) {
     val slots get() = model.slots(plateIndex)
@@ -66,7 +65,6 @@ data class Reprint(
     val file: PrinterFile,
     val trays: List<Tray>,
     val chosen: Map<Int, Int>,
-    val leveling: Boolean = false,
     val timelapse: Boolean = true,
     val textured: Boolean = true,
 )
@@ -99,6 +97,8 @@ data class Ui(
     val video: Video? = null,
     /** Le site de modèles ouvert dans l'appli. */
     val site: Site? = null,
+    /** Les images des tuiles de l'accueil. */
+    val art: Map<Site, SiteArt> = emptyMap(),
     val archive: Archive? = null,
 )
 
@@ -108,6 +108,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<Ui> = _ui
     val updater = Updater(app) { prefs.server.ifEmpty { null } }
     val pieces = Pieces(File(app.cacheDir, "pieces"))
+    private val pictures = SitePictures(File(app.filesDir, "sites"))
     private val downloads = SiteDownloads(File(app.cacheDir, "telechargement"))
     var api: Api? = null
         private set
@@ -127,6 +128,11 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (api == null) _ui.update { it.copy(tab = Tab.Settings) }
+        viewModelScope.launch {
+            // D'abord ce que le téléphone a gardé, puis ce que les sites répondent.
+            Site.entries.forEach { dress(it, pictures.stored(it)) }
+            Site.entries.forEach { dress(it, pictures.refresh(it)) }
+        }
     }
 
     override fun onCleared() {
@@ -248,6 +254,12 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeSite() = _ui.update { it.copy(site = null) }
 
+    private fun dress(site: Site, art: SiteArt) = _ui.update { it.copy(art = it.art + (site to art)) }
+
+    fun siteIcon(site: Site, icon: Bitmap) {
+        if (site.ownIcon) viewModelScope.launch { if (pictures.received(site, icon)) dress(site, pictures.stored(site)) }
+    }
+
     fun siteLost() = _ui.update { it.copy(site = null, message = "Le site s'est arrêté, sans doute par manque de mémoire. Rouvre-le.") }
 
     /** Le site propose un fichier : on le récupère, puis on l'ouvre comme un fichier partagé. */
@@ -351,7 +363,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         act("Envoi à l'imprimante…") { api ->
             try {
                 pieces.forget(job.gcodeName)
-                api.launch(job.id, draft.leveling, draft.timelapse)
+                api.launch(job.id, draft.timelapse)
                 _ui.update { it.copy(tab = Tab.Monitor, draft = null) }
             } catch (e: ApiError) {
                 loadLaunch(api, job.id)
@@ -364,7 +376,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         val job = _ui.value.draft?.job ?: return
         act("Enregistrement…") { api ->
             save(getApplication(), job.gcodeName, "application/octet-stream", video = false) { api.saveGcode(job.id, it) }
-            _ui.update { it.copy(message = "G-code enregistré dans Téléchargements, dossier Slicer Centauri") }
+            _ui.update { it.copy(message = "G-code enregistré dans Téléchargements, dossier $APP_FOLDER") }
         }
     }
 
@@ -526,7 +538,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     fun startReprint() {
         val r = _ui.value.reprint ?: return
         act("Lancement…") { api ->
-            api.printFile(r.file.name, r.chosen, if (r.textured) "textured" else "smooth", r.leveling, r.timelapse)
+            api.printFile(r.file.name, r.chosen, if (r.textured) "textured" else "smooth", r.timelapse)
             _ui.update { it.copy(reprint = null, tab = Tab.Monitor) }
         }
     }
@@ -553,7 +565,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         val video = _ui.value.video ?: return
         act("Enregistrement…") {
             save(getApplication(), video.name + ".mp4", "video/mp4", video = true) { out -> video.file.inputStream().use { it.copyTo(out) } }
-            _ui.update { it.copy(message = "Vidéo enregistrée dans Films, dossier Slicer Centauri") }
+            _ui.update { it.copy(message = "Vidéo enregistrée dans Films, dossier $APP_FOLDER") }
         }
     }
 

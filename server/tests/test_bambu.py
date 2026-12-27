@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import bambu, flush, project3mf
-from tests.bambu_project import bambu_project
+from tests.bambu_project import bambu_project, family_project
 
 SETTINGS = "Metadata/project_settings.config"
 LAYERS = (
@@ -24,7 +24,7 @@ def convert(client: TestClient, tmp_path: Path, data: bytes, count: int = 4) -> 
     source.write_bytes(data)
     pla = presets.require("filament", "Elegoo PLA @ECC2")
     config, warnings = project3mf.prepare(
-        source, target, presets, [pla] * count, "textured", ["#FFFFFF", "#000000", "#FF0000", "#00FF00"][:count], {})
+        source, target, presets, "Elegoo Centauri Carbon 2", [pla] * count, "textured", ["#FFFFFF", "#000000", "#FF0000", "#00FF00"][:count], {})
     archive = zipfile.ZipFile(target)
     assert json.loads(archive.read(SETTINGS)) == config
     return config, warnings, archive
@@ -158,3 +158,62 @@ def test_purge_matches_the_slicer() -> None:
     expected = [0, 388, 602, 337, 200, 0, 586, 342, 187, 270, 0, 230, 177, 265, 554, 0]
     assert flush.matrix(["#282929", "#CA263B", "#FFF6E4", "#237A55"], {}) == [str(v) for v in expected]
     assert flush.volume("#000", "#FFFFFF80", {("#FFFFFF", "#FFFFFF"): 42}) == 42
+
+
+@pytest.mark.parametrize(("printer", "bed", "zero", "application"), [
+    ("Elegoo Centauri 2", (256, 256), (0, 0), "ElegooSlicer-1.5.3.5"),
+    ("Elegoo Centauri Carbon", (256, 256), (0, 0), "ElegooSlicer-1.3.2.9"),
+    ("Elegoo Neptune 4 Max", (426, 426), (0, 0), "ElegooSlicer-1.1.0"),
+    ("Creality K1", (220, 220), (0, 0), "BambuStudio-2.3.0-orca"),
+    ("FLSun V400", (300, 300), (150, 150), "OrcaSlicer-2.3.1"),
+])
+def test_project_of_another_printer(
+    client: TestClient, tmp_path: Path, printer: str, bed: tuple[int, int], zero: tuple[int, int], application: str,
+) -> None:
+    data = family_project(printer, bed, zero, application=application, plates=2, outer_wall_speed=["60"], inner_wall_speed=["900"])
+    model = client.post("/api/models", files={"file": ("a.3mf", data)}).json()
+    assert (model["converted"], model["source_printer"], model["wall_loops"]) == (True, printer, "3")
+    assert [(s["used"], s["author"]) for s in model["creator"]["speeds"]] == [(60, 60), (200, 900)]
+
+    config, warnings, archive = convert(client, tmp_path, data)
+    assert warnings == []
+    # Les choix du créateur, y compris ceux que Bambu Studio ne connaît pas.
+    kept = ("wall_loops", "sparse_infill_pattern", "only_one_wall_top", "infill_anchor", "gap_fill_target")
+    assert [config[key] for key in kept] == ["3", "gyroid", "0", "300%", "topbottom"]
+    assert (config["outer_wall_speed"], config["inner_wall_speed"]) == ("60", "200")
+    # La machine, son G-code, le débit et les températures restent ceux de la Carbon 2.
+    assert config["printer_settings_id"].startswith("Elegoo Centauri Carbon 2")
+    assert config["nozzle_temperature"] == ["210"] * 4
+    assert not {"machine_start_gcode", "change_filament_gcode", "print_flow_ratio", "travel_speed"} & set(config)
+    everything = b"".join(archive.read(n) for n in archive.namelist())
+    assert b"AUTRE" not in everything and b'"Application">ElegooSlicer-1.5.3.5<' in everything
+    moved = re.findall(r'transform="1 0 0 0 1 0 0 0 1 (\S+) (\S+) 0"', archive.read("3D/3dmodel.model").decode())
+    assert [float(v) for p in moved for v in p] == pytest.approx([128, 128, 128 + 307.2, 128])
+    assert 5 <= float(config["wipe_tower_x"][0]) <= 211 and 5 <= float(config["wipe_tower_y"][0]) <= 211
+
+
+def test_same_project_is_not_converted(client: TestClient, tmp_path: Path) -> None:
+    data = family_project("Elegoo Centauri Carbon 2")
+    model = client.post("/api/models", files={"file": ("a.3mf", data)}).json()
+    assert (model["converted"], model["creator"]) == (False, None)
+    config, _, _ = convert(client, tmp_path, data)
+    assert (config["travel_speed"], config["print_flow_ratio"]) == (["900"], "1.2")
+
+
+def test_spool_reserved_in_an_elegoo_project(client: TestClient, tmp_path: Path) -> None:
+    """Sous le nom d'ElegooSlicer, « 1 » désigne vraiment la première bobine."""
+    data = family_project("Elegoo Centauri 2", top_surface_filament_id="3", object_settings={
+        "extruder": "2", "sparse_infill_filament_id": "1", "infill_anchor": "20%", "travel_speed": "700"})
+    model = client.post("/api/models", files={"file": ("a.3mf", data)}).json()
+    assert model["used_filaments"] == [[0, 1, 2]]
+    config, _, archive = convert(client, tmp_path, data)
+    assert config["top_surface_filament_id"] == "3" and "outer_wall_filament_id" not in config
+    xml = archive.read("Metadata/model_settings.config").decode()
+    assert 'key="sparse_infill_filament_id" value="1"' in xml and 'key="infill_anchor" value="20%"' in xml
+    assert "travel_speed" not in xml
+
+
+def test_unreadable_bed(client: TestClient) -> None:
+    data = family_project("Elegoo Centauri 2", printable_area=["rond"])
+    model = client.post("/api/models", files={"file": ("a.3mf", data)})
+    assert model.status_code == 422 and "plateau" in model.json()["error"]
