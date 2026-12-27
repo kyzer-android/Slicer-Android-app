@@ -108,8 +108,9 @@ class Home(BaseModel):
 
 
 class Filament(BaseModel):
-    tray_id: int = Field(ge=0, le=15)
-    load: bool
+    brand: Literal["ELEGOO", "Generic"]
+    name: str = Field(min_length=1, max_length=40)
+    colour: str = Field(pattern=r"^#[0-9A-Fa-f]{6}$")
 
 
 class Move(BaseModel):
@@ -251,9 +252,19 @@ def create_app(settings: Settings) -> FastAPI:
     # ── Bobines ─────────────────────────────────────────────────────────────
 
     @api.get("/trays")
-    def get_trays() -> dict[str, Any]:
+    def get_trays(follow: bool = False) -> dict[str, Any]:
+        if follow:
+            printer.follow_trays()
         live, found = trays.current()
         return {"live": live, "trays": found}
+
+    @api.get("/filaments")
+    def get_filaments() -> dict[str, Any]:
+        return trays.catalogue()
+
+    @api.put("/trays/{tray_id}/filament")
+    def set_filament(tray_id: int, body: Filament) -> dict[str, Any]:
+        return trays.set_filament(tray_id, body.brand, body.name, body.colour)
 
     @api.put("/trays/{tray_id}/preset")
     def choose_tray_preset(tray_id: int, body: PresetChoice) -> dict[str, Any]:
@@ -395,9 +406,9 @@ def create_app(settings: Settings) -> FastAPI:
     def home(body: Home | None = None) -> None:
         printer.home(body.axes if body else "xyz")
 
-    @api.post("/printer/filament", status_code=204)
-    def filament(body: Filament) -> None:
-        printer.filament(body.tray_id, body.load)
+    @api.post("/printer/unload", status_code=204)
+    def unload() -> None:
+        printer.unload()
 
     @api.post("/printer/move", status_code=204)
     def move(body: Move) -> None:

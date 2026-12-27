@@ -31,6 +31,7 @@ object Palette {
     val BrightBlue = Color(0xFF0A84E8)
     val BlueText = Color(0xFF4AA8FF)
     val BlueTint = Color(0xFF1D3347)
+    val GreenTint = Color(0xFF17382A)
     val Green = Color(0xFF35C274)
     val GreenText = Color(0xFF5FD394)
     val Red = Color(0xFFF2384F)

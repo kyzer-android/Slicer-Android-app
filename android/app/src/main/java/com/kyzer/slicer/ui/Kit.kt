@@ -95,8 +95,8 @@ fun Section(title: String? = null, extra: String? = null, content: @Composable C
 }
 
 @Composable
-fun Muted(text: String, modifier: Modifier = Modifier) =
-    Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = Palette.Muted)
+fun Muted(text: String, modifier: Modifier = Modifier, align: TextAlign? = null) =
+    Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = Palette.Muted, textAlign = align)
 
 @Composable
 fun Warning(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = Palette.RedText)

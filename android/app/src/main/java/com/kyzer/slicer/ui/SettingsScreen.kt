@@ -8,18 +8,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.ServerSettings
-import com.kyzer.slicer.net.Tray
 
 @Composable
 fun SettingsScreen(ui: Ui, model: SlicerViewModel) = Page {
@@ -31,7 +28,6 @@ fun SettingsScreen(ui: Ui, model: SlicerViewModel) = Page {
             Choices(settings.nozzles.map { it to it.replace('.', ',') }, settings.nozzle, ui.busy == null, model::setNozzle)
             Muted("À changer dès que tu montes une autre buse.")
         }
-        SpoolsSection(ui, model)
     }
 }
 
@@ -73,22 +69,6 @@ private fun PrinterSection(settings: ServerSettings, ui: Ui, model: SlicerViewMo
         if (test.online) Text("Connectée : ${test.name}, série ${test.serial}, firmware ${test.firmware}", color = Palette.GreenText)
         else Warning(test.error)
     }
-}
-
-@Composable
-private fun SpoolsSection(ui: Ui, model: SlicerViewModel) = Section("Profil des bobines") {
-    var editing by remember { mutableStateOf<Tray?>(null) }
-    Muted("Déduit de ce que l'imprimante sait de chaque bobine. Ton choix est retenu pour les bobines identiques.")
-    val loaded = ui.trays.orEmpty().filter { it.loaded }
-    loaded.forEach { tray ->
-        PickRow(
-            null, "${tray.label} · ${tray.title}", detail = profileName(tray.preset),
-            leading = { Spool(tray.colour, 44.dp) },
-        ) { model.needPresets(); editing = tray }
-        if (tray.presetChosen) TextButton({ model.choosePreset(tray, null) }) { Text("Revenir au profil automatique de ${tray.label}") }
-    }
-    if (loaded.isEmpty()) Muted("Aucune bobine connue pour l'instant.")
-    editing?.let { PresetDialog(it, ui, { editing = null }) { name -> model.choosePreset(it, name) } }
 }
 
 @Composable

@@ -144,6 +144,17 @@ class JourneyTest {
         wait("Arrêter l'impression ?")
         confirm("Arrêter")
         wait("Aucune impression en cours")
+
+        // La buse contient encore du fil : il en sort avant qu'on puisse retirer une bobine.
+        press("Changer de filament")
+        wait("Tu peux retirer le fil", 30)
+        picture("08b-changer-filament")
+        rule.onNode(hasContentDescription("Fermer")).performClick()
+        rule.waitForIdle()
+        rule.onNode(hasContentDescription("Bobine 1", substring = true)).performClick()
+        wait("Profil de tranchage")
+        picture("08c-bobine")
+        rule.onNode(hasContentDescription("Fermer")).performClick()
         tab("Fichiers")
         rule.waitUntilAtLeastOneExists(hasContentDescription("Supprimer", substring = true), 20_000)
         picture("09-fichiers")

@@ -38,9 +38,22 @@ class Api(val base: String, private val token: String) {
     suspend fun saveSettings(changes: JSONObject) = send("PUT", "settings", changes, read = ::readSettings)
     suspend fun testPrinter() = send("POST", "settings/test", read = ::readTest)
 
-    suspend fun trays(): Pair<Boolean, List<Tray>> = get("trays") { j ->
+    suspend fun trays(): Pair<Boolean, List<Tray>> = get("trays", ::readTrays)
+
+    /** Relues à l'instant sur l'imprimante, pour suivre un changement de filament. */
+    suspend fun followTrays(): List<Tray> =
+        call(request("trays", query = mapOf("follow" to "true")).build()) { readTrays(JSONObject(it)).second }
+
+    private fun readTrays(j: JSONObject): Pair<Boolean, List<Tray>> {
         val a = j.getJSONArray("trays")
-        j.optBoolean("live") to (0 until a.length()).map { readTray(a.getJSONObject(it)) }
+        return j.optBoolean("live") to (0 until a.length()).map { readTray(a.getJSONObject(it)) }
+    }
+
+    suspend fun catalogue() = get("filaments", ::readCatalogue)
+
+    /** Écrit dans l'imprimante, comme son propre écran. */
+    suspend fun describeTray(tray: Int, brand: String, name: String, colour: String) {
+        send("PUT", "trays/$tray/filament", JSONObject().put("brand", brand).put("name", name).put("colour", colour)) { }
     }
 
     suspend fun choosePreset(tray: Int, preset: String?) {

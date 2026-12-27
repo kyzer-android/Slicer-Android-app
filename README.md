@@ -16,7 +16,7 @@ Trancher et imprimer depuis un téléphone sur une **Elegoo Centauri Carbon 2**,
 
 On choisit les **bobines**, jamais un type de filament : le serveur tranche avec le profil de ce qui est réellement chargé. Pour un modèle en couleurs, la bobine la plus proche de chaque couleur est proposée.
 
-Côté imprimante : lancement avec choix des bobines, pause, reprise, arrêt, températures, ventilateurs, vitesse, lumière, déplacements, chargement et déchargement du filament, fichiers, historique, timelapses et caméra.
+Côté imprimante : lancement avec choix des bobines, pause, reprise, arrêt, températures, ventilateurs, vitesse, lumière, déplacements, changement de filament, fichiers, historique, timelapses et caméra.
 
 Régler le Z offset, lancer les calibrations ou mettre à jour le firmware se fait sur l'écran de la machine.
 
@@ -29,6 +29,12 @@ Tous les choix du créateur sont repris : couches, parois, remplissage, supports
 - **Toujours Elegoo** : G-code et limites de la machine, températures, débit, rétraction et avance de pression.
 
 L'appli montre les vitesses et la ventilation retenues avant de trancher. Les pièces sont recentrées sur le plateau et les volumes de purge recalculés pour tes bobines. Le G-code personnalisé du projet est retiré, avec un avertissement.
+
+### Bobines
+
+Une bobine se décrit comme sur l'écran de l'imprimante (marque, matière, couleur), et c'est dans l'imprimante que c'est enregistré. Le profil de tranchage en est déduit. Une puce RFID se lit avec le lecteur du CANVAS, puis se valide sur l'écran de la machine : l'appli reprend ce qu'elle a retenu.
+
+Pendant un changement de filament, le serveur note dans son journal les messages de l'imprimante (lignes « filament »), pour savoir si la lecture d'une puce s'annonce sur le réseau.
 
 ### Nivellement
 
@@ -50,9 +56,9 @@ Il faut une machine **x86-64** avec Docker (ElegooSlicer n'existe pas pour ARM) 
 3. Sur le téléphone, ouvre `http://IP-DU-SERVEUR:8480` et touche « Installer l'appli Android ».
 4. Dans l'appli, saisis l'adresse du serveur et le jeton, puis l'adresse de l'imprimante, son code d'accès et la buse montée.
 
-Mettre la stack à jour met aussi l'appli à jour : elle propose la nouvelle version au lancement.
+Mettre la stack à jour met aussi l'appli à jour : à l'ouverture, elle reste bloquée tant que la nouvelle version n'est pas installée.
 
-L'appli et l'image sont construites et testées par GitHub Actions, puis publiées depuis `main` sur `ghcr.io/kyzer-android/slicer-android-app`. Pour la construire toi-même : `docker build -t slicer-centauri server`.
+L'appli et l'image sont construites et testées par GitHub Actions, lancé à la main, puis publiées depuis `main` sur `ghcr.io/kyzer-android/slicer-android-app`. Pour la construire toi-même : `docker build -t slicer-centauri server`.
 
 > **Réseau local uniquement.** L'API est en HTTP simple et commande une machine qui chauffe. Ne l'expose pas sur Internet.
 
@@ -67,7 +73,8 @@ Toutes les routes `/api` demandent l'en-tête `Authorization: Bearer API_TOKEN`.
 | Route | Rôle |
 |---|---|
 | `GET` ou `PUT /api/settings`, `POST /api/settings/test` | Imprimante et buse |
-| `GET /api/trays`, `PUT /api/trays/{id}/preset` | Bobines et profil de chacune |
+| `GET /api/trays` (`follow=true` : relues à l'instant), `PUT /api/trays/{id}/preset` | Bobines et profil de chacune |
+| `GET /api/filaments`, `PUT /api/trays/{id}/filament` (`brand`, `name`, `colour`) | Matières connues de l'imprimante, et description d'une bobine |
 | `GET /api/presets` | Profils d'impression et de filament compatibles |
 | `POST /api/presets` | Ajoute un profil exporté d'ElegooSlicer (`kind`, `file`) |
 | `POST /api/models` | Dépose un STL ou un 3MF (`file`) et décrit son contenu |
@@ -82,7 +89,7 @@ Toutes les routes `/api` demandent l'en-tête `Authorization: Bearer API_TOKEN`.
 | `POST /api/printer/print` | Lance un fichier (`filename`, `slot_map`, `plate`, `confirm`) |
 | `POST /api/printer/pause`, `resume`, `stop` | Impression en cours |
 | `POST /api/printer/temperature`, `fan`, `light`, `speed`, `auto-refill` | Réglages |
-| `POST /api/printer/home` (`axes`), `move`, `filament` (`tray_id`, `load`) | Origine, déplacements et filament, machine au repos seulement |
+| `POST /api/printer/home` (`axes`), `move`, `unload` | Origine, déplacements, retrait du filament de la buse, machine au repos seulement |
 | `GET /api/printer/files`, `DELETE /api/printer/files/{nom}` | Fichiers |
 | `GET /api/printer/history`, `timelapse` | Historique et vidéos |
 | `GET /api/camera/stream`, `snapshot` | Caméra (MJPEG, JPEG) |

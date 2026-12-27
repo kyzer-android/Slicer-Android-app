@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -59,6 +60,8 @@ private val Tabs = listOf(
 fun SlicerApp(model: SlicerViewModel) = SlicerTheme {
     val ui by model.ui.collectAsStateWithLifecycle()
     val update by model.updater.state.collectAsStateWithLifecycle()
+    val blocked by model.updater.blocking.collectAsStateWithLifecycle()
+    if (blocked) return@SlicerTheme UpdateScreen(update, model::update)
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(ui.message) {
         ui.message?.let {
@@ -98,6 +101,7 @@ fun SlicerApp(model: SlicerViewModel) = SlicerTheme {
                 }
             }
         }
+        ui.change?.let { SpoolSheet(it, ui, model) }
         // Par-dessus le reste : en le fermant, on retrouve l'historique là où on l'avait laissé.
         ui.video?.let { PlayerScreen(it, ui.busy, snackbar, model::saveVideo, model::closeVideo) }
     }
@@ -150,6 +154,31 @@ fun stateText(ui: Ui): String {
         !status.online -> "Hors ligne"
         status.job != null && !status.idle -> "${step(status)} · ${status.job.progress} %"
         else -> status.state
+    }
+}
+
+/** Rien d'autre à l'écran tant que la nouvelle version n'est pas installée. */
+@Composable
+private fun UpdateScreen(state: UpdateState, onUpdate: () -> Unit) = Surface(Modifier.fillMaxSize(), color = Palette.Background, contentColor = Palette.Text) {
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp),
+        Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+    ) {
+        Icon(painterResource(R.drawable.ic_download), contentDescription = null, Modifier.size(48.dp), tint = Palette.BlueText)
+        Text("Mise à jour nécessaire", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        val (text, error) = when (state) {
+            is UpdateState.Required -> "Version ${state.version.name}, à installer avant de continuer." to state.error
+            is UpdateState.Downloading -> "Téléchargement de la version ${state.version.name}… ${state.percent} %" to null
+            is UpdateState.Ready -> "Version ${state.version.name} téléchargée." to state.error
+            else -> "Vérification…" to null
+        }
+        Text(text, color = Palette.Muted, textAlign = TextAlign.Center)
+        if (error != null) Warning(error)
+        if (state is UpdateState.Downloading) {
+            LinearProgressIndicator({ state.percent / 100f }, Modifier.fillMaxWidth(), color = Palette.BrightBlue, trackColor = Palette.Control)
+        } else {
+            MainButton("Installer", state is UpdateState.Required || (state is UpdateState.Ready && !state.installing), onUpdate)
+        }
     }
 }
 

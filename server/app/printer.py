@@ -34,6 +34,7 @@ import paho.mqtt.client as mqtt
 
 from .config import Settings
 from .errors import AppError
+from .filaments import Material
 from .store import Store
 
 LOG = logging.getLogger("printer")
@@ -43,22 +44,24 @@ START, PAUSE, STOP, RESUME = 1020, 1021, 1022, 1023
 HOME, MOVE, TEMPERATURE, LIGHT, FAN, SPEED = 1026, 1027, 1028, 1029, 1030, 1031
 HISTORY, VIDEO = 1036, 1042
 FILES, FILE_THUMBNAIL, FILE_DETAIL, FILE_DELETE = 1044, 1045, 1046, 1047
-LOAD, UNLOAD = 2001, 2002
+UNLOAD, SET_FILAMENT = 2002, 2003
 AUTO_REFILL, CANVAS = 2004, 2005
 RENDER_TIMELAPSE = 1051
 EVENT_STATUS = 6000
 
 IDLE, PRINTING = 1, 2
 STATES = {
-    0: "Initialisation", 1: "Prête", 2: "Impression", 3: "Changement de filament",
-    4: "Changement de filament", 5: "Nivellement", 6: "Calibration des températures",
+    0: "Initialisation", 1: "Prête", 2: "Impression", 3: "Chargement du filament",
+    4: "Déchargement du filament", 5: "Nivellement", 6: "Calibration des températures",
     7: "Calibration des vibrations", 8: "Autotest", 9: "Mise à jour", 10: "Retour à l'origine",
     11: "Réception d'un fichier", 12: "Création du timelapse", 13: "Chargement du filament",
     14: "Arrêt d'urgence", 15: "Reprise après coupure",
 }
 STEPS = {
     1045: "Chauffe de la buse", 1096: "Chauffe de la buse", 1405: "Chauffe du plateau",
-    1906: "Chauffe du plateau", 2075: "Impression", 2077: "Terminée", 2401: "Reprise",
+    1160: "Déchargement du filament", 1161: "Chauffe de la buse", 1162: "Vérification du filament",
+    1163: "Coupe du filament", 1164: "Retrait du filament", 1165: "Filament déchargé",
+    1166: "Échec du déchargement", 1906: "Chauffe du plateau", 2075: "Impression", 2077: "Terminée", 2401: "Reprise",
     2402: "Reprise", 2501: "Mise en pause", 2502: "En pause", 2505: "En pause",
     2503: "Arrêt en cours", 2504: "Arrêtée", 2801: "Retour à l'origine",
     2802: "Retour à l'origine", 2901: "Nivellement", 2902: "Nivellement",
@@ -80,6 +83,11 @@ LOADED = (1, 2)  # 1 : filament présent, 2 : bobine active
 CHUNK = 1024 * 1024
 REPLY_TIMEOUT = 10
 REFUSAL_TIMEOUT = 3
+FOLLOW_PAUSE = 1
+JOURNAL_TIME = 15
+JOURNAL_LINE = 1500
+# Mesures qui changent sans arrêt : sans intérêt dans le journal.
+NOISE = ("extruder", "heater_bed", "ztemperature_sensor", "chamber", "fans", "gcode_move", "gcode_move_inf", "toolhead", "tool_head")
 HEARTBEAT = 10
 FULL_REFRESH = 300
 CANVAS_REFRESH = 30
@@ -113,6 +121,8 @@ class Printer:
         self._next_id = 0
         self._last_event: int | None = None
         self._gaps = 0
+        self._canvas_read = 0.0
+        self._journal_until = 0.0
         self._refresh = threading.Event()
         self._client: mqtt.Client | None = None
         self._client_id = ""
@@ -231,8 +241,7 @@ class Printer:
                 next_full = now + FULL_REFRESH
                 next_canvas = now + CANVAS_REFRESH
             elif now >= next_canvas:
-                self._canvas = self.request(CANVAS).get("canvas_info") or {}
-                self.store.remember_trays(_trays(self._canvas))
+                self._read_canvas()
                 next_canvas = now + CANVAS_REFRESH
             self._refresh.wait(1)
 
@@ -319,11 +328,15 @@ class Printer:
             if waiting:
                 waiting[1].update(payload)
                 waiting[0].set()
+            else:
+                self._note("message inconnu", {k: payload.get(k) for k in ("id", "method", "params", "result")})
 
     def _on_status(self, payload: dict[str, Any]) -> None:
         update = payload.get("result")
         if not isinstance(update, dict):
             return
+        if told := {k: v for k, v in update.items() if k not in NOISE}:
+            self._note("état", told)
         with self._lock:
             _merge(self._status, update)
             event = payload.get("id")
@@ -404,6 +417,7 @@ class Printer:
             "firmware": (self._attributes.get("software_version") or {}).get("ota_version"),
             "state": STATES.get(code, f"État inconnu ({code})"),
             "step": STEPS.get(step, ""),
+            "step_code": step,
             "idle": code == IDLE,
             "printing": code == PRINTING,
             "paused": code == PRINTING and step in PAUSED_STEPS,
@@ -617,22 +631,54 @@ class Printer:
         self.request(AUTO_REFILL, {"auto_refill": on})
         self._refresh.set()
 
-    def filament(self, tray_id: int, load: bool) -> None:
-        """Amène le filament d'une bobine dans la buse, ou l'en retire.
-
-        Mêmes conditions que la page d'Elegoo : on ne charge pas la bobine déjà
-        en place, et on ne décharge qu'elle.
-        """
+    def unload(self) -> None:
+        """Sort le filament de la buse. Sans effet s'il n'y en a pas."""
         with self._exclusive():
-            tray = next((t for t in self._require_idle()["trays"] if t["tray_id"] == tray_id), None)
-            if tray is None or not tray["loaded"]:
-                raise AppError("Cet emplacement est vide", 409)
-            if load and tray["active"]:
-                raise AppError(f"La bobine {tray['label']} est déjà chargée", 409)
-            if not load and not tray["active"]:
-                raise AppError(f"La bobine {tray['label']} n'est pas dans la buse", 409)
-            self.request(LOAD if load else UNLOAD, {"canvas_id": tray["canvas_id"], "tray_id": tray_id}, slow=True)
-            self._refresh.set()
+            tray = next((t for t in self._require_idle()["trays"] if t["active"]), None)
+            if tray:
+                self.request(UNLOAD, {"canvas_id": tray["canvas_id"], "tray_id": tray["tray_id"]}, slow=True)
+
+    def set_filament(self, tray_id: int, brand: str, material: Material, colour: str) -> dict[str, Any]:
+        """Décrit une bobine à l'imprimante, comme son propre écran. Renvoie ce qu'elle en a retenu."""
+        with self._exclusive():
+            if all(t["tray_id"] != tray_id for t in self._require_idle()["trays"]):
+                raise AppError(f"La bobine {tray_id + 1} n'existe pas", 404)
+            self.request(SET_FILAMENT, {
+                "canvas_id": 0, "tray_id": tray_id, "brand": brand,
+                "filament_type": material.material, "filament_name": material.name, "filament_code": material.code,
+                "filament_color": colour, "filament_min_temp": material.min_temp, "filament_max_temp": material.max_temp,
+            })
+            tray = next(t for t in self._read_canvas() if t["tray_id"] == tray_id)
+        if (tray["name"], tray["colour"].upper()) != (material.name, colour.upper()):
+            LOG.warning("bobine %s : demandé %s %s, l'imprimante affiche %s %s",
+                        tray["label"], material.name, colour, tray["name"], tray["colour"])
+        return tray
+
+    def follow_trays(self) -> None:
+        """Relit les bobines de près, tant que l'appli suit un changement de filament.
+
+        Pendant ce temps, les messages de l'imprimante sont notés dans le journal
+        du serveur : on cherche si la lecture d'une puce RFID s'y annonce.
+        """
+        now = time.monotonic()
+        self._journal_until = now + JOURNAL_TIME
+        if self.online and now - self._canvas_read >= FOLLOW_PAUSE:
+            self._read_canvas()
+
+    def _read_canvas(self) -> list[dict[str, Any]]:
+        self._canvas_read = time.monotonic()
+        canvas = self.request(CANVAS).get("canvas_info") or {}
+        trays = _trays(canvas)
+        if trays != _trays(self._canvas):
+            self._note("bobines", trays)
+        with self._lock:
+            self._canvas = canvas
+        self.store.remember_trays(trays)
+        return trays
+
+    def _note(self, what: str, content: Any) -> None:
+        if time.monotonic() < self._journal_until:
+            LOG.info("filament, %s : %s", what, json.dumps(content, ensure_ascii=False)[:JOURNAL_LINE])
 
     def home(self, axes: str = "xyz") -> None:
         with self._exclusive():

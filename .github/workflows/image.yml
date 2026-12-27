@@ -4,13 +4,8 @@
 # Ne pas renommer ce fichier : le numéro de version de l'appli vient de son compteur, qui repartirait à 1.
 name: Serveur et appli
 
+# Uniquement à la main (Actions, Run workflow) : un push ne compile jamais.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "server/**"
-      - "android/**"
-      - ".github/workflows/image.yml"
   workflow_dispatch:
     inputs:
       emulateur:

@@ -9,6 +9,7 @@ import com.kyzer.slicer.maj.InstallReceiver
 import com.kyzer.slicer.maj.Updater
 import com.kyzer.slicer.net.Api
 import com.kyzer.slicer.net.ApiError
+import com.kyzer.slicer.net.Catalogue
 import com.kyzer.slicer.net.HistoryEntry
 import com.kyzer.slicer.net.Job
 import com.kyzer.slicer.net.Launch
@@ -87,7 +88,8 @@ data class Ui(
     val history: List<HistoryEntry>? = null,
     val reprint: Reprint? = null,
     val settings: ServerSettings? = null,
-    val trays: List<Tray>? = null,
+    val change: SpoolChange? = null,
+    val catalogue: Catalogue? = null,
     val test: PrinterTest? = null,
     val video: Video? = null,
 )
@@ -155,15 +157,16 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Appelée tant que l'appli est à l'écran. */
     suspend fun follow() {
+        updater.opened()
         while (true) {
             api?.let { api ->
+                updater.check()
                 try {
                     val status = api.status()
                     _ui.update { it.copy(status = status, serverError = null) }
                 } catch (e: ApiError) {
                     _ui.update { it.copy(serverError = e.message) }
                 }
-                updater.check()
             }
             delay(2_000)
         }
@@ -308,7 +311,6 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
                 adjust { it }
                 loadTrays(api)
             }
-            api.trays().second.let { new -> _ui.update { it.copy(trays = new) } }
         }
     }
 
@@ -318,6 +320,82 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshTrays() {
         act { api -> if (_ui.value.draft != null) loadTrays(api) }
+    }
+
+    // ------------------------------------------------------------ Changement de filament
+
+    /** S'il y a du fil dans la buse, on le sort d'abord ; sinon n'importe quelle bobine peut être retirée. */
+    fun changeSpool() {
+        act("Lecture des bobines…") { api ->
+            loadCatalogue(api)
+            val trays = api.followTrays()
+            val loaded = trays.any { it.active }
+            if (loaded) api.command("unload")
+            _ui.update { it.copy(change = SpoolChange(if (loaded) SpoolStep.Unloading else SpoolStep.Remove, trays)) }
+        }
+    }
+
+    /** Corrige la fiche d'une bobine déjà en place. */
+    fun describeSpool(tray: Tray) {
+        act("Lecture des bobines…") { api ->
+            val catalogue = loadCatalogue(api)
+            val trays = api.followTrays()
+            val now = trays.firstOrNull { it.id == tray.id && it.loaded } ?: throw ApiError("Cet emplacement est vide")
+            _ui.update { it.copy(change = SpoolChange(SpoolStep.Describe, trays, form = describe(now, catalogue))) }
+        }
+    }
+
+    private suspend fun loadCatalogue(api: Api): Catalogue =
+        _ui.value.catalogue ?: api.catalogue().also { new -> _ui.update { it.copy(catalogue = new) } }
+
+    /** Appelée tant que le panneau est à l'écran. */
+    suspend fun followSpools() {
+        while (_ui.value.change != null) {
+            try {
+                val now = api?.followTrays() ?: return
+                // Pendant l'enregistrement, c'est l'appli qui change la bobine, pas une puce.
+                if (_ui.value.busy == null) spoolsSeen(now)
+            } catch (_: ApiError) {
+                // Une lecture manquée se rattrape à la suivante ; une panne durable s'affiche dans l'en-tête.
+            }
+            delay(1_500)
+        }
+    }
+
+    private fun spoolsSeen(now: List<Tray>) {
+        val ui = _ui.value
+        val change = ui.change?.seen(now, ui.status?.idle != false, ui.catalogue) ?: return
+        _ui.update {
+            if (change.stuck) it.copy(change = null, message = "Le filament est resté dans la buse. Regarde l'écran de l'imprimante.")
+            else it.copy(change = change)
+        }
+    }
+
+    fun editSpool(change: (SpoolForm) -> SpoolForm) =
+        _ui.update { ui -> ui.copy(change = ui.change?.let { it.copy(form = it.form?.let(change)) }) }
+
+    fun closeSpool() {
+        _ui.update { it.copy(change = null) }
+        spoolsChanged()
+    }
+
+    fun saveSpool() {
+        val form = _ui.value.change?.form ?: return
+        act("Enregistrement…") { api ->
+            api.describeTray(form.tray, form.brand, form.name, form.colour)
+            val status = api.status()
+            _ui.update { it.copy(change = null, status = status) }
+            spoolsChanged()
+        }
+    }
+
+    /** Un modèle en préparation suit les nouvelles bobines ; s'il était tranché, le serveur dira s'il faut recommencer. */
+    private fun spoolsChanged() {
+        if (_ui.value.draft == null) return
+        act { api ->
+            loadTrays(api)
+            _ui.value.draft?.job?.takeIf { it.done }?.let { loadLaunch(api, it.id) }
+        }
     }
 
     // ------------------------------------------------------------ Imprimante
@@ -394,7 +472,6 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         if (api == null) return
         act { api ->
             api.settings().let { new -> _ui.update { it.copy(settings = new) } }
-            api.trays().second.let { new -> _ui.update { it.copy(trays = new) } }
         }
     }
 

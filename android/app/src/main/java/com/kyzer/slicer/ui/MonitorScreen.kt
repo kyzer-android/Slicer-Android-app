@@ -10,21 +10,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -39,7 +35,6 @@ import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.Heater
 import com.kyzer.slicer.net.PrintJob
 import com.kyzer.slicer.net.Status
-import com.kyzer.slicer.net.Tray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -70,7 +65,7 @@ fun MonitorScreen(ui: Ui, model: SlicerViewModel) = Page {
         Temperature("Plateau", status.bed)
         Temperature("Caisson", Heater(status.chamber, null))
     }
-    FilamentSection(status, model)
+    FilamentSection(status, ui, model)
 }
 
 @Composable
@@ -129,51 +124,4 @@ private fun Temperature(label: String, heater: Heater) = Row(Modifier.fillMaxWid
             heater.target?.takeIf { it > 0 }?.let { withStyle(SpanStyle(color = Palette.Muted)) { append(" / ${degrees(it)} °C") } }
         },
     )
-}
-
-/** Les bobines, celle de la buse entourée de bleu. On en touche une pour la charger ou la décharger. */
-@Composable
-private fun FilamentSection(status: Status, model: SlicerViewModel) = Section("Filament") {
-    if (status.trays.isEmpty()) {
-        Muted("Aucun Canvas détecté.")
-        return@Section
-    }
-    var picked by rememberSaveable { mutableStateOf<Int?>(null) }
-    var moving by remember { mutableStateOf<Boolean?>(null) }
-    val tray = status.trays.firstOrNull { it.id == picked && it.loaded }
-    status.trays.chunked(4).forEach { row ->
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
-            row.forEach { SpoolTile(it, it.id == tray?.id, Modifier.weight(1f)) { picked = if (it.id == picked) null else it.id } }
-            repeat(4 - row.size) { Box(Modifier.weight(1f)) }
-        }
-    }
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        PlainButton("Charger", Modifier.weight(1f), status.idle && tray?.active == false) { moving = true }
-        PlainButton("Décharger", Modifier.weight(1f), status.idle && tray?.active == true) { moving = false }
-    }
-    if (!status.idle) Muted("Charger et décharger : possible quand l'imprimante est au repos.")
-    else if (tray == null) Muted("Touche une bobine pour la charger ou la décharger.")
-    HorizontalDivider(color = Palette.Control)
-    SwitchRow("Relais automatique", status.autoRefill, detail = "Passe à une bobine identique quand l'une est vide") {
-        model.command("auto-refill", JSONObject().put("on", it))
-    }
-    val load = moving
-    if (load != null && tray != null) {
-        ConfirmDialog(
-            "${if (load) "Charger" else "Décharger"} la bobine ${tray.label} ?",
-            "L'imprimante va chauffer la buse et la déplacer. Vérifie que le plateau est vide.",
-            if (load) "Charger" else "Décharger", { moving = null },
-        ) { model.command("filament", JSONObject().put("tray_id", tray.id).put("load", load)) }
-    }
-}
-
-@Composable
-private fun SpoolTile(tray: Tray, picked: Boolean, modifier: Modifier, onClick: () -> Unit) = Column(
-    modifier.clip(MaterialTheme.shapes.medium).background(if (picked) Palette.BlueTint else Color.Transparent)
-        .selectable(picked, tray.loaded, Role.RadioButton, onClick).padding(vertical = 8.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-) {
-    Spool(if (tray.loaded) tray.colour else "", 64.dp, active = tray.active)
-    Text(tray.label, Modifier.padding(top = 8.dp), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-    Muted(if (tray.loaded) tray.material.ifEmpty { tray.name } else "Vide")
 }

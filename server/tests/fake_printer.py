@@ -33,6 +33,7 @@ class FakePrinter:
         self.start_works = True
         self.keep_deleted = False
         self.refuse_filament = False
+        self.unload_time = 0.3
         self.camera_viewers = 0
         self.camera_peak = 0
         self.http_connections = 0
@@ -142,6 +143,14 @@ class FakePrinter:
         for client in self.clients:
             client.send(f"elegoo/{SERIAL}/api_status", {"id": event, "method": 6000, "result": update})
 
+    def move(self, state: int, step: int) -> None:
+        self.status["machine_status"] = {"status": state, "sub_status": step, "progress": 0}
+        self.push(2, {"machine_status": self.status["machine_status"]})
+
+    def unloaded(self, tray_id: int) -> None:
+        self.trays[tray_id]["status"] = 1
+        self.move(1, 1165)
+
     def answer(self, method: int, params: dict[str, Any]) -> dict[str, Any] | None:
         if method not in (1001, 1002, 2005):
             self.commands.append((method, params))
@@ -161,13 +170,16 @@ class FakePrinter:
             self.status["machine_status"] = {"status": 1, "sub_status": 0, "progress": 0}
             self.status["print_status"] = {}
             self.push(2, {"machine_status": self.status["machine_status"]})
-        if method in (2001, 2002) and not self.refuse_filament:
-            # La vraie machine ne répond qu'une fois le filament en place.
-            self.status["machine_status"] = {"status": 13, "sub_status": 0}
-            self.push(2, {"machine_status": self.status["machine_status"]})
-            return None
-        if method in (2001, 2002):
+        if method == 2002 and self.refuse_filament:
             return {"error_code": 1009}
+        if method == 2002:
+            # La vraie machine ne répond qu'une fois le filament sorti.
+            self.move(4, 1161)
+            threading.Timer(self.unload_time, self.unloaded, [params["tray_id"]]).start()
+            return None
+        if method == 2003:
+            self.trays[params["tray_id"]].update(
+                {k: params[k] for k in ("brand", "filament_type", "filament_name", "filament_color")})
         if method == 1023:
             return None  # la vraie machine ne répond qu'après deux minutes
         if method == 1036:

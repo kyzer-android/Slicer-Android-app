@@ -34,12 +34,26 @@ sealed interface UpdateState {
 
 /**
  * Mise à jour, sur le principe de Jeux à 2 : l'image du serveur contient l'APK et son numéro
- * de version. S'il est plus grand que le nôtre, l'appli la propose, sans jamais bloquer.
+ * de version. S'il est plus grand que le nôtre quand on ouvre l'appli, elle reste bloquée jusqu'à
+ * l'installation. Une version publiée pendant qu'on s'en sert est seulement annoncée : elle bloquera
+ * à la prochaine ouverture, pas au milieu d'un réglage.
  */
 class Updater(private val context: Context, private val server: () -> String?) {
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Checking)
     val state: StateFlow<UpdateState> = _state
+    private val _blocking = MutableStateFlow(false)
+    val blocking: StateFlow<Boolean> = _blocking
     private var lastCheck = 0L
+
+    /** Vrai de l'ouverture de l'appli jusqu'à la première réponse du serveur. */
+    private var opening = true
+
+    /** L'appli vient de passer à l'écran. */
+    fun opened() {
+        lastCheck = 0
+        opening = true
+        if (_state.value !is UpdateState.Checking && _state.value !is UpdateState.Ok) _blocking.value = true
+    }
 
     suspend fun check() {
         val now = System.currentTimeMillis()
@@ -48,8 +62,10 @@ class Updater(private val context: Context, private val server: () -> String?) {
         if (now - lastCheck < RECHECK_MS) return
         lastCheck = now
         val latest = withContext(Dispatchers.IO) { fetchLatest() }
-        _state.value =
-            if (latest != null && latest.code > BuildConfig.VERSION_CODE) UpdateState.Required(latest) else UpdateState.Ok
+        val newer = latest != null && latest.code > BuildConfig.VERSION_CODE
+        if (newer && opening) _blocking.value = true
+        if (latest != null) opening = false
+        _state.value = if (latest != null && newer) UpdateState.Required(latest) else UpdateState.Ok
     }
 
     private fun fetchLatest(): NewVersion? {
@@ -70,8 +86,15 @@ class Updater(private val context: Context, private val server: () -> String?) {
         }
     }
 
-    suspend fun download(v: NewVersion) {
-        _state.value = UpdateState.Downloading(v, 0)
+    suspend fun download(proposed: NewVersion) {
+        _state.value = UpdateState.Downloading(proposed, 0)
+        // Le serveur a pu être mis à jour depuis : sans cela, l'empreinte ne correspondrait plus et l'appli resterait bloquée.
+        val v = withContext(Dispatchers.IO) { fetchLatest() } ?: proposed
+        if (v.code <= BuildConfig.VERSION_CODE) {
+            _blocking.value = false
+            _state.value = UpdateState.Ok
+            return
+        }
         _state.value = withContext(Dispatchers.IO) {
             try {
                 UpdateState.Ready(v, fetchApk(v))

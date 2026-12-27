@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import flush
+from . import filaments, flush
 from .errors import AppError
 from .presets import PresetStore
 from .printer import Printer
@@ -55,6 +55,25 @@ class Trays:
                     f"Ce profil est pour du {material}, mais {tray['label']} contient du {tray['material']}")
         self.store.choose_preset(tray, preset)
         return self._with_preset(tray)
+
+    def set_filament(self, tray_id: int, brand: str, name: str, colour: str) -> Tray:
+        """Enregistre dans l'imprimante ce que contient une bobine ; son profil en est déduit."""
+        material = filaments.BY_NAME.get(name)
+        if material is None or (brand == "ELEGOO" and not material.elegoo):
+            raise AppError(f"L'imprimante ne connaît pas « {brand} {name} »")
+        tray = self.printer.set_filament(tray_id, brand, material, colour)
+        self.store.choose_preset(tray, None)
+        return self._with_preset(tray)
+
+    def catalogue(self) -> dict[str, Any]:
+        """Ce qu'on peut déclarer, avec le profil de tranchage qui en découlera."""
+        return {
+            "brands": filaments.BRANDS, "colours": filaments.COLOURS,
+            "materials": [{
+                "name": m.name, "material": m.material, "elegoo": m.elegoo,
+                "presets": {brand: self.presets.for_tray(brand, m.material, m.name) for brand in filaments.BRANDS},
+            } for m in filaments.MATERIALS],
+        }
 
     def select(self, tray_ids: list[int | None]) -> list[Tray]:
         """Les bobines choisies, une par couleur du modèle.

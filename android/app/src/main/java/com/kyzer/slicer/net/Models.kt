@@ -20,6 +20,14 @@ data class Tray(
     val title get() = if (loaded) listOf(brand, name.ifBlank { material }).filter { it.isNotBlank() }.joinToString(" ") else "Vide"
 }
 
+/** Une matière que l'imprimante connaît, avec le profil de tranchage qui en découle pour chaque marque. */
+data class Material(val name: String, val material: String, val elegoo: Boolean, val presets: Map<String, String?>)
+
+/** Ce qu'on peut déclarer d'une bobine : les mêmes choix que sur l'écran de l'imprimante. */
+data class Catalogue(val brands: List<String>, val colours: List<String>, val materials: List<Material>) {
+    fun offered(brand: String) = materials.filter { it.elegoo || brand != "ELEGOO" }
+}
+
 data class Heater(val current: Double?, val target: Double?)
 
 data class PrintJob(val filename: String, val progress: Int, val layer: Int?, val layers: Int?, val remaining: Int?, val elapsed: Int?)
@@ -30,6 +38,7 @@ data class Status(
     val name: String,
     val state: String,
     val step: String,
+    val stepCode: Int?,
     val idle: Boolean,
     val printing: Boolean,
     val paused: Boolean,
@@ -163,6 +172,7 @@ fun readStatus(j: JSONObject): Status {
         name = j.text("name").ifEmpty { "Centauri Carbon 2" },
         state = j.text("state"),
         step = j.text("step"),
+        stepCode = j.whole("step_code"),
         idle = j.optBoolean("idle"),
         printing = j.optBoolean("printing"),
         paused = j.optBoolean("paused"),
@@ -179,6 +189,18 @@ fun readStatus(j: JSONObject): Status {
         homed = j.text("homed"),
         autoRefill = j.optBoolean("auto_refill"),
         trays = j.optJSONArray("trays").items(::readTray),
+    )
+}
+
+fun readCatalogue(j: JSONObject): Catalogue {
+    val brands = j.optJSONArray("brands").texts()
+    return Catalogue(
+        brands = brands,
+        colours = j.optJSONArray("colours").texts(),
+        materials = j.optJSONArray("materials").items { m ->
+            val presets = m.optJSONObject("presets")
+            Material(m.text("name"), m.text("material"), m.optBoolean("elegoo"), brands.associateWith { presets?.textOrNull(it) })
+        },
     )
 }
 

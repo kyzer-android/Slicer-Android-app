@@ -127,25 +127,59 @@ def test_home_one_axis_or_all(linked: TestClient, fake: FakePrinter) -> None:
     assert sent(fake, 1026) == [{"homed_axes": "xyz"}, {"homed_axes": "xyz"}, {"homed_axes": "z"}]
 
 
-def test_filament_moves_only_when_it_makes_sense(
+def test_unload_only_what_is_in_the_nozzle(
     linked: TestClient, fake: FakePrinter, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("app.printer.REFUSAL_TIMEOUT", 0.3)
+    monkeypatch.setattr("app.printer.REFUSAL_TIMEOUT", 0.1)
+    monkeypatch.setattr("app.printer.FOLLOW_PAUSE", 0)
 
-    def post(tray: int, load: bool) -> int:
-        return linked.post("/api/printer/filament", json={"tray_id": tray, "load": load}).status_code
+    def active() -> list[int]:
+        trays = linked.get("/api/trays", params={"follow": True}).json()["trays"]
+        return [t["tray_id"] for t in trays if t["active"]]
 
-    # L'emplacement 1 est dans la buse, le 2 est vide.
-    assert [post(1, True), post(0, False), post(2, True), post(9, True)] == [409] * 4
     fake.refuse_filament = True
-    assert post(0, True) == 409
+    assert linked.post("/api/printer/unload").status_code == 409
     fake.refuse_filament = False
-    assert post(0, True) == 204
-    assert post(1, False) == 409  # la machine travaille
-    fake.status["machine_status"] = {"status": 1, "sub_status": 0}
-    assert post(1, False) == 204
-    assert sent(fake, 2001) == [{"canvas_id": 0, "tray_id": 0}] * 2
-    assert sent(fake, 2002) == [{"canvas_id": 0, "tray_id": 1}]
+    assert active() == [1]
+    assert linked.post("/api/printer/unload").status_code == 204
+    assert linked.post("/api/printer/unload").status_code == 409  # la machine travaille
+    wait_until(lambda: active() == [] and linked.get("/api/printer/status").json()["idle"])
+    assert linked.get("/api/printer/status").json()["step_code"] == 1165
+    assert linked.post("/api/printer/unload").status_code == 204  # plus rien à sortir
+    assert sent(fake, 2002) == [{"canvas_id": 0, "tray_id": 1}] * 2
+
+
+def test_spool_is_described_like_on_the_printer(linked: TestClient, fake: FakePrinter) -> None:
+    def put(tray: int, **body: str) -> tuple[int, dict]:
+        reply = linked.put(f"/api/trays/{tray}/filament", json=body)
+        return reply.status_code, reply.json()
+
+    linked.put("/api/trays/0/preset", json={"preset": None})
+    code, tray = put(0, brand="ELEGOO", name="PLA Matte", colour="#F72221")
+    assert (code, tray["name"], tray["material"], tray["colour"]) == (200, "PLA Matte", "PLA", "#F72221")
+    assert sent(fake, 2003) == [{
+        "canvas_id": 0, "tray_id": 0, "brand": "ELEGOO", "filament_type": "PLA", "filament_name": "PLA Matte",
+        "filament_code": "0x0006", "filament_color": "#F72221", "filament_min_temp": 190, "filament_max_temp": 230}]
+    assert put(0, brand="ELEGOO", name="PA12", colour="#F72221")[0] == 400  # pas dans la gamme
+    assert put(0, brand="Generic", name="PA12", colour="rouge")[0] == 422
+    assert put(9, brand="Generic", name="PA12", colour="#000000")[0] == 404
+    fake.status["machine_status"] = {"status": 2, "sub_status": 2075}
+    assert put(0, brand="Generic", name="PLA", colour="#000000")[0] == 409
+    listing = linked.get("/api/filaments").json()
+    assert (len(listing["materials"]), len(listing["colours"]), listing["brands"]) == (50, 24, ["ELEGOO", "Generic"])
+
+
+def test_printer_messages_are_noted_during_a_change(
+    linked: TestClient, fake: FakePrinter, caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", "printer")
+    fake.push(5, {"rfid": "avant"})
+    linked.get("/api/trays", params={"follow": True})
+    fake.push(6, {"rfid": "PLA", "extruder": {"temperature": 20}})
+    fake.clients[0].send(f"elegoo/{SERIAL}/api_status", {"id": 7, "method": 6008, "result": {"tag": "abc"}})
+    wait_until(lambda: "abc" in caplog.text)
+    assert '"rfid": "PLA"' in caplog.text
+    assert "avant" not in caplog.text and "extruder" not in caplog.text
 
 
 def test_files_and_history(linked: TestClient, fake: FakePrinter) -> None:
