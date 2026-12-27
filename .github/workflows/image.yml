@@ -40,7 +40,7 @@ jobs:
         working-directory: android
         run: |
           code=$((GITHUB_RUN_NUMBER + 100))
-          gradle testDebugUnitTest lintDebug assembleRelease -PbuildNumber="$code" --stacktrace
+          gradle testDebugUnitTest lintDebug compileDebugAndroidTestKotlin assembleRelease -PbuildNumber="$code" --stacktrace
           mkdir ../appli
           cp app/build/outputs/apk/release/app-release.apk ../appli/slicer.apk
           printf '{"versionCode":%s,"versionName":"1.%s","sha256":"%s"}\n' "$code" "$code" \
