@@ -19,7 +19,6 @@ from .errors import AppError
 
 HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252}[A-Za-z0-9])?")
 SERIAL = re.compile(r"[A-Za-z0-9_-]{4,64}")
-LEVELING_EVERY = 10
 
 
 class Store:
@@ -80,8 +79,6 @@ class Store:
             if host is not None and host != before.printer_host and serial is None:
                 changes = {**changes, "printer_serial": ""}
             self._data.update({k: v for k, v in changes.items() if v is not None})
-            if nozzle and nozzle != before.nozzle:
-                self._data.setdefault("leveling", {})["nozzle_changed"] = True
             self._save()
             self.current = after = self._merged()
         if (before.printer_host, before.printer_serial, before.printer_access_code) != (
@@ -115,35 +112,3 @@ class Store:
             if trays and trays != self._data.get("last_trays"):
                 self._data["last_trays"] = trays
                 self._save()
-
-    # ── Nivellement ─────────────────────────────────────────────────────────
-    #
-    # Constaté sur une vraie Carbon 2 (02.02.00.03) : case décochée, rien n'est
-    # mesuré, même si le G-code contient sa ligne de nivellement. Case cochée,
-    # tout le plateau est mesuré, puis la zone de la pièce après la chauffe.
-
-    def leveling_advice(self, area: list[float] | None) -> dict[str, Any]:
-        """Faut-il niveler avant cette impression, et pourquoi."""
-        state = self._data.get("leveling", {})
-        since, measured = state.get("since"), state.get("area")
-        reason = None
-        if state.get("nozzle_changed"):
-            reason = "La buse a été changée"
-        elif since is None:
-            reason = "Aucun nivellement connu de l'appli"
-        elif since >= LEVELING_EVERY:
-            reason = f"{since} impressions depuis le dernier nivellement"
-        elif area and measured and not (
-                measured[0] <= area[0] and measured[1] <= area[1] and measured[2] >= area[2] and measured[3] >= area[3]):
-            reason = "Pièce plus grande que la zone mesurée au dernier nivellement"
-        return {"checked": reason is not None, "reason": reason, "since": since}
-
-    def printed(self, leveled: bool, area: list[float] | None) -> None:
-        with self._lock:
-            if leveled:
-                self._data["leveling"] = {"since": 0, "area": area}
-            else:
-                state = self._data.setdefault("leveling", {})
-                if state.get("since") is not None:
-                    state["since"] += 1
-            self._save()

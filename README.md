@@ -32,7 +32,9 @@ L'appli montre les vitesses et la ventilation retenues avant de trancher. Les pi
 
 ### Nivellement
 
-Le nivellement complet est décoché d'office. L'appli le coche elle-même dans trois cas : 10 impressions depuis le dernier, pièce plus grande que la zone mesurée, ou buse changée.
+La zone de la pièce, tour de purge comprise, est mesurée à chaque impression. Le nivellement de tout le plateau n'est jamais coché tout seul : il se demande dans les options avancées.
+
+Pour cela, le serveur retire `FROM_SLICER=1` de la mesure dans le G-code et recharge la carte de la pièce après la ligne de purge. Avec cette mention, le firmware d'Elegoo ignore les deux quand la case est décochée ([signalé à Elegoo](https://github.com/elegooofficial/CentauriCarbon2/issues/14)).
 
 ## Installation
 

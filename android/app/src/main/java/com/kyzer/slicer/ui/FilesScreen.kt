@@ -111,7 +111,7 @@ private fun ReprintPage(r: Reprint, ui: Ui, model: SlicerViewModel) = Page {
     Section("Face du plateau") {
         Choices(listOf(true to "Texturée", false to "Lisse"), r.textured) { value -> model.editReprint { it.copy(textured = value) } }
         SwitchRow("Timelapse", r.timelapse) { value -> model.editReprint { it.copy(timelapse = value) } }
-        AdvancedOptions(r.levelingOn, r.leveling) { value -> model.editReprint { it.copy(levelingOn = value) } }
+        AdvancedOptions(r.leveling) { value -> model.editReprint { it.copy(leveling = value) } }
     }
     var confirm by remember { mutableStateOf(false) }
     Button({ confirm = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = complete && ui.busy == null) { Text("Imprimer") }

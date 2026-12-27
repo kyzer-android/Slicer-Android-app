@@ -65,7 +65,6 @@ class Api(val base: String, private val token: String) {
 
     suspend fun files() = call(request("printer/files").build()) { readFiles(JSONArray(it)) }
     suspend fun history() = call(request("printer/history").build()) { readHistory(JSONArray(it)) }
-    suspend fun filesLeveling() = get("printer/leveling", ::readLeveling)
     suspend fun deleteFile(name: String) = call(request("printer/files", name).delete().build()) { }
 
     suspend fun printFile(name: String, slots: Map<Int, Int>, plate: String, leveling: Boolean, timelapse: Boolean) {

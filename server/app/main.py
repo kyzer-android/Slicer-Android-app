@@ -50,11 +50,15 @@ class JobRequest(BaseModel):
     overrides: Overrides | None = None
 
 
+# Lu par les applis jusqu'à la 1.113, qui cochaient le nivellement complet sur conseil du serveur.
+NO_FULL_LEVELING = {"checked": False, "reason": None, "since": None}
+
+
 class StartRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=200)
     slot_map: dict[int, int] = {}
     plate: Plate
-    bed_leveling: bool = True
+    bed_leveling: bool = False
     timelapse: bool = False
     allow_material_mismatch: bool = False
     confirm: Literal[True]
@@ -313,11 +317,11 @@ def create_app(settings: Settings) -> FastAPI:
 
     @api.get("/jobs/{job_id}/launch")
     def prepare_launch(job_id: str) -> dict[str, Any]:
-        """Ce que l'appli montre avant de lancer : nivellement conseillé et alertes."""
+        """Ce que l'appli montre avant de lancer."""
         _, job = jobs.gcode(job_id)
         if not job["request"].get("trays"):
             raise AppError("Ce tranchage vient de la page de test", 409)
-        return {"leveling": store.leveling_advice(job["area"]), "warnings": trays.check(job)}
+        return {"leveling": NO_FULL_LEVELING, "warnings": trays.check(job)}
 
     @api.post("/jobs/{job_id}/launch")
     def launch(job_id: str, body: Launch) -> dict[str, Any]:
@@ -326,11 +330,9 @@ def create_app(settings: Settings) -> FastAPI:
             raise AppError("Ce tranchage vient de la page de test", 409)
         trays.check(job)
         printer.upload(path, job["gcode_name"], job["stats"]["print_time_s"])
-        started = printer.start_print(
+        return printer.start_print(
             job["gcode_name"], {tool: job["request"]["trays"][tool]["tray_id"] for tool in job["tools"]},
             plate=job["request"]["plate"], bed_leveling=body.bed_leveling, timelapse=body.timelapse)
-        store.printed(body.bed_leveling, job["area"])
-        return started
 
     # ── Imprimante ──────────────────────────────────────────────────────────
 
@@ -340,16 +342,13 @@ def create_app(settings: Settings) -> FastAPI:
 
     @api.post("/printer/print")
     def start(body: StartRequest) -> dict[str, Any]:
-        started = printer.start_print(
+        return printer.start_print(
             body.filename, body.slot_map, plate=body.plate, bed_leveling=body.bed_leveling,
             timelapse=body.timelapse, allow_material_mismatch=body.allow_material_mismatch)
-        store.printed(body.bed_leveling, None)
-        return started
 
     @api.get("/printer/leveling")
     def leveling() -> dict[str, Any]:
-        """Conseil pour un fichier déjà dans l'imprimante, dont la taille est inconnue."""
-        return store.leveling_advice(None)
+        return NO_FULL_LEVELING
 
     @api.post("/printer/pause", status_code=204)
     def pause() -> None:

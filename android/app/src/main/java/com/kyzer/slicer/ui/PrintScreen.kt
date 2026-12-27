@@ -38,7 +38,6 @@ import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.Creator
 import com.kyzer.slicer.net.CreatorSpeed
-import com.kyzer.slicer.net.Leveling
 import com.kyzer.slicer.net.Model
 import com.kyzer.slicer.net.Tray
 
@@ -265,7 +264,7 @@ private fun LaunchSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Sectio
     }
     launch?.warnings?.forEach { Warning(it) }
     SwitchRow("Timelapse", draft.timelapse) { value -> model.setLaunch { it.copy(timelapse = value) } }
-    AdvancedOptions(draft.leveling, launch?.leveling) { value -> model.setLaunch { it.copy(leveling = value) } }
+    AdvancedOptions(draft.leveling) { value -> model.setLaunch { it.copy(leveling = value) } }
     val status = ui.status
     val ready = status?.online == true && status.idle
     if (!ready) Muted(if (status?.online == true) "L'imprimante est occupée : ${step(status).lowercase()}." else "L'imprimante est hors ligne.")
@@ -278,13 +277,12 @@ private fun LaunchSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Sectio
     }
 }
 
-/** Le nivellement complet : décoché, sauf quand la règle de l'appli le conseille. Il est alors montré d'office. */
+/** Le G-code fait déjà mesurer la zone de la pièce à chaque impression : le nivellement complet reste un choix. */
 @Composable
-fun AdvancedOptions(checked: Boolean, advice: Leveling?, onChange: (Boolean) -> Unit) {
+fun AdvancedOptions(checked: Boolean, onChange: (Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    if (open || advice?.checked == true) {
-        val detail = advice?.reason ?: advice?.since?.let { "Dernier nivellement : il y a $it impression${if (it > 1) "s" else ""}" }
-        SwitchRow("Nivellement complet", checked, detail = detail ?: "Ajoute quelques minutes", onChange = onChange)
+    if (open) {
+        SwitchRow("Nivellement complet", checked, detail = "Tout le plateau, en plus de la zone de la pièce mesurée à chaque impression", onChange = onChange)
     } else {
         TextButton({ open = true }) { Text("Options avancées") }
     }

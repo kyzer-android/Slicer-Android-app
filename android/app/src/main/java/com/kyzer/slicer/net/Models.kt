@@ -101,9 +101,7 @@ data class Job(
     val failed get() = state == "failed"
 }
 
-data class Leveling(val checked: Boolean, val reason: String?, val since: Int?)
-
-data class Launch(val leveling: Leveling, val warnings: List<String>)
+data class Launch(val warnings: List<String>)
 
 data class PrinterFile(val name: String, val seconds: Int?, val grams: Double?, val layers: Int?, val colours: List<ModelFilament>)
 
@@ -237,9 +235,7 @@ fun readJob(j: JSONObject) = Job(
     warnings = j.optJSONArray("warnings").texts(),
 )
 
-fun readLeveling(j: JSONObject) = Leveling(j.optBoolean("checked"), j.textOrNull("reason"), j.whole("since"))
-
-fun readLaunch(j: JSONObject) = Launch(readLeveling(j.getJSONObject("leveling")), j.optJSONArray("warnings").texts())
+fun readLaunch(j: JSONObject) = Launch(j.optJSONArray("warnings").texts())
 
 fun readFiles(a: JSONArray) = a.items { f ->
     PrinterFile(

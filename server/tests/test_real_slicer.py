@@ -74,6 +74,10 @@ def test_bambu_project(real: TestClient) -> None:
     assert "CC2_START_GCODE" in gcode and "M620" not in gcode and "M1002" not in gcode
     x0, y0, x1, y1 = job["area"]
     assert 0 < x0 < x1 < 256 and 0 < y0 < y1 < 256
+    # La pièce est mesurée même sans le nivellement complet.
+    start = gcode[gcode.index("CC2_START_GCODE"):gcode.index(";LAYER:0")]
+    assert start.count("BED_MESH_CALIBRATE ") == 1 and "FROM_SLICER" not in start
+    assert start.index("G180 S7") < start.index("G180 S8\nBED_MESH_PROFILE LOAD=ADAPTIVE\nM400\n")
 
 
 def test_bambu_second_plate(real: TestClient) -> None:

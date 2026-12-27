@@ -310,11 +310,11 @@ class JobStore:
             raise AppError("Le slicer oublie la tour de purge de cette pièce multicolore. Réessaie.")
         warnings = notes + self._verify(expected, final, len(tools))
         warnings += self._embed_preview(folder, result, info, model, plate_index, filaments[0], request)
+        if not level_part_every_time(result):
+            warnings.append("La zone de la pièce ne sera pas nivelée : lignes de nivellement introuvables dans le G-code")
         stats = read_stats(result, len(filaments))
         shutil.rmtree(work, ignore_errors=True)
         area = read_leveling_area(result)
-        if area is None:
-            warnings.append("Ce fichier ne contient pas de ligne de nivellement")
         return {"stats": stats, "warnings": warnings, "area": area, "tools": tools}
 
     def _stl_arguments(
@@ -496,6 +496,39 @@ def read_leveling_area(path: Path) -> list[float] | None:
     match = re.search(
         r"^BED_MESH_CALIBRATE mesh_min=([\d.]+),([\d.]+) mesh_max=([\d.]+),([\d.]+)", _ends(path), re.M)
     return [float(v) for v in match.groups()] if match else None
+
+
+def level_part_every_time(path: Path) -> bool:
+    """Fait mesurer la zone de la pièce à chaque impression, sans le nivellement complet.
+
+    Lu dans le code du firmware publié par Elegoo : avec FROM_SLICER=1, la mesure
+    de la pièce et le rechargement de sa carte (G180 S8, après la ligne de purge)
+    sont ignorés quand la case du nivellement complet est décochée. Sans cette
+    mention, ils sont toujours exécutés.
+    """
+    measured = loaded = False
+    lines = []
+    with path.open("rb") as src:
+        for line in src:
+            if line.startswith(b"BED_MESH_CALIBRATE ") and b" FROM_SLICER=1" in line:
+                line = line.replace(b" FROM_SLICER=1", b"")
+                measured = True
+            lines.append(line)
+            if measured and line.split(b";")[0].split() == [b"G180", b"S8"]:
+                lines.append(b"BED_MESH_PROFILE LOAD=ADAPTIVE\nM400\n")
+                loaded = True
+                break
+            if line.startswith((b";LAYER_CHANGE", b";LAYER:0")):
+                break
+        # Une carte mesurée mais pas rechargée ne servirait à rien : on ne change alors rien.
+        if not loaded:
+            return False
+        tmp = path.with_suffix(".tmp")
+        with tmp.open("wb") as dst:
+            dst.writelines(lines)
+            shutil.copyfileobj(src, dst, 1024 * 1024)
+    tmp.replace(path)
+    return True
 
 
 def read_tools(path: Path) -> list[int]:

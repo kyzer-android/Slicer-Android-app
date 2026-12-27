@@ -11,13 +11,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.slicer import level_part_every_time
 from tests.bambu_project import bambu_project
 from tests.conftest import TOKEN, wait_until
 from tests.fake_printer import CODE, SERIAL, FakePrinter
 
 GCODE = (
     "; HEADER_BLOCK_START\n; HEADER_BLOCK_END\n"
-    "BED_MESH_CALIBRATE mesh_min=100,100 mesh_max={max},{max} ALGORITHM=bicubic\n{tools}\n"
+    "BED_MESH_CALIBRATE mesh_min=100,100 mesh_max={max},{max} ALGORITHM=bicubic FROM_SLICER=1\nG180 S8\n{tools}\n"
     "; estimated printing time (normal mode) = 12m 5s\n; printer_model = Elegoo Centauri Carbon 2\n")
 
 
@@ -114,7 +115,6 @@ def test_slice_and_launch_with_spools(phone: TestClient, fake: FakePrinter) -> N
     phone.output("T0\nT2")
     job = slice_model(phone, [1, None, 0, None], bambu_project(paint=[1, 3, 3, 3, 3, 3]))
     assert job["request"]["colours"][0] == "#000000"
-    assert phone.get(f"/api/jobs/{job['id']}/launch").json()["leveling"]["checked"] is True
     assert launch(phone, fake, job, True).json()["started"]
     [start] = [p for m, p in fake.commands if m == 1020]
     assert start["config"]["slot_map"] == [
@@ -141,29 +141,31 @@ def test_unplanned_colour_is_never_printed(phone: TestClient, fake: FakePrinter)
     assert "sans bobine" in launch(phone, fake, job, False).json()["error"]
 
 
-def test_leveling_rule(phone: TestClient, fake: FakePrinter) -> None:
-    small = slice_model(phone, [0, None, None, None])
-    phone.output(size=200)
-    big = slice_model(phone, [0, None, None, None])
+START = b"""G28
+BED_MESH_CALIBRATE mesh_min=116,116 mesh_max=140,140 PROBE_COUNT=4,4 ADAPTIVE=0 FROM_SLICER=1
+G180 S7
+G1 X82
+G180 S8 ; carte de la pi\xc3\xa8ce
+;LAYER:0
+G1 X1
+G180 S8
+; machine_start_gcode = BED_MESH_CALIBRATE FROM_SLICER=1
+"""
 
-    def advice(job: dict) -> dict:
-        return phone.get(f"/api/jobs/{job['id']}/launch").json()["leveling"]
 
-    assert advice(small)["reason"] == "Aucun nivellement connu de l'appli"
-    assert launch(phone, fake, small, True).status_code == 200
-    assert advice(small)["checked"] is False
-    assert "plus grande" in advice(big)["reason"]
-    store = phone.app.state.store
-    for _ in range(9):
-        store.printed(False, None)
-    assert advice(small) == {"checked": False, "reason": None, "since": 9}
-    store.printed(False, None)
-    assert advice(small)["reason"] == "10 impressions depuis le dernier nivellement"
-    store.printed(True, [0, 0, 256, 256])
-    assert advice(big)["checked"] is False
-    phone.put("/api/settings", json={"nozzle": "0.6"})
-    phone.put("/api/settings", json={"nozzle": "0.4"})
-    assert advice(small)["reason"] == "La buse a été changée"
+def test_the_part_is_leveled_every_time(tmp_path) -> None:
+    path = tmp_path / "a.gcode"
+    path.write_bytes(START)
+    assert level_part_every_time(path)
+    assert path.read_bytes() == START.replace(b"ADAPTIVE=0 FROM_SLICER=1", b"ADAPTIVE=0").replace(
+        b"ce\n;LAYER:0", b"ce\nBED_MESH_PROFILE LOAD=ADAPTIVE\nM400\n;LAYER:0")
+    changed = path.read_bytes()
+    assert not level_part_every_time(path) and path.read_bytes() == changed
+
+    # Sans l'endroit où recharger la carte, le fichier reste celui du slicer.
+    other = START.replace(b"G180 S8 ;", b";")
+    path.write_bytes(other)
+    assert not level_part_every_time(path) and path.read_bytes() == other
 
 
 def test_settings_file_survives_garbage(settings) -> None:

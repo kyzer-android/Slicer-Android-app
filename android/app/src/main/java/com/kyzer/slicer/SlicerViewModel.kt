@@ -13,7 +13,6 @@ import com.kyzer.slicer.net.ApiError
 import com.kyzer.slicer.net.HistoryEntry
 import com.kyzer.slicer.net.Job
 import com.kyzer.slicer.net.Launch
-import com.kyzer.slicer.net.Leveling
 import com.kyzer.slicer.net.Model
 import com.kyzer.slicer.net.ModelTrays
 import com.kyzer.slicer.net.Presets
@@ -63,8 +62,7 @@ data class Reprint(
     val file: PrinterFile,
     val trays: List<Tray>,
     val chosen: Map<Int, Int>,
-    val leveling: Leveling,
-    val levelingOn: Boolean,
+    val leveling: Boolean = false,
     val timelapse: Boolean = false,
     val textured: Boolean = true,
 )
@@ -254,7 +252,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadLaunch(api: Api, job: String) {
         try {
             val launch = api.launchAdvice(job)
-            edit { it.copy(launch = launch, launchError = null, leveling = launch.leveling.checked) }
+            edit { it.copy(launch = launch, launchError = null) }
         } catch (e: ApiError) {
             // Bobine ou buse changée : l'appli propose de retrancher.
             edit { it.copy(launch = null, launchError = e.message) }
@@ -340,8 +338,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     fun prepareReprint(file: PrinterFile) {
         act("Préparation…") { api ->
             val (_, trays) = api.trays()
-            val leveling = api.filesLeveling()
-            _ui.update { it.copy(reprint = Reprint(file, trays, emptyMap(), leveling, leveling.checked)) }
+            _ui.update { it.copy(reprint = Reprint(file, trays, emptyMap())) }
         }
     }
 
@@ -350,7 +347,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     fun startReprint() {
         val r = _ui.value.reprint ?: return
         act("Lancement…") { api ->
-            api.printFile(r.file.name, r.chosen, if (r.textured) "textured" else "smooth", r.levelingOn, r.timelapse)
+            api.printFile(r.file.name, r.chosen, if (r.textured) "textured" else "smooth", r.leveling, r.timelapse)
             _ui.update { it.copy(reprint = null, tab = Tab.Monitor) }
         }
     }
