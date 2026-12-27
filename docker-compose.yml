@@ -1,4 +1,5 @@
-# Les valeurs viennent du fichier .env, ou des variables de la stack Portainer.
+# API_TOKEN vient du fichier .env, ou des variables de la stack Portainer.
+# Imprimante et buse se règlent dans l'appli.
 services:
   slicer:
     image: ghcr.io/kyzer-android/slicer-android-app:latest   # construite par GitHub Actions
@@ -10,10 +11,6 @@ services:
       - "${PORT:-8480}:8000"
     environment:
       API_TOKEN: ${API_TOKEN:?API_TOKEN est obligatoire}
-      PRINTER_HOST: ${PRINTER_HOST:-}
-      PRINTER_SERIAL: ${PRINTER_SERIAL:-}
-      PRINTER_ACCESS_CODE: ${PRINTER_ACCESS_CODE:-}
-      PRINTER_NOZZLE: ${PRINTER_NOZZLE:-0.4}
     volumes:
       - slicer-data:/data
     security_opt:

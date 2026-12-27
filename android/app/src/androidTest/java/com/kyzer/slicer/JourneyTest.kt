@@ -2,6 +2,7 @@ package com.kyzer.slicer
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.MediaStore
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
@@ -71,6 +72,12 @@ class JourneyTest {
         UiDevice.getInstance(tools).takeScreenshot(File(folder, "$name.png"))
     }
 
+    /** Taille d'une vidéo enregistrée par l'appli, ou null. */
+    private fun saved(name: String): Long? = tools.targetContext.contentResolver.query(
+        MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Video.Media.SIZE),
+        "${MediaStore.Video.Media.DISPLAY_NAME} = ? AND ${MediaStore.Video.Media.IS_PENDING} = 0", arrayOf(name), null,
+    )?.use { if (it.moveToFirst()) it.getLong(0) else null }
+
     private fun open(asset: String) {
         val file = File(tools.targetContext.cacheDir, asset)
         tools.context.assets.open(asset).use { input -> file.outputStream().use(input::copyTo) }
@@ -124,6 +131,8 @@ class JourneyTest {
         picture("08-stl")
         press("Trancher")
         wait("L'imprimante est occupée", 180)
+        press("Enregistrer le G-code")
+        wait("G-code enregistré")
 
         tab("Suivi")
         press("Arrêter")
@@ -142,5 +151,11 @@ class JourneyTest {
         tab("Imprimer")
         wait("cube.stl")
         picture("11-sombre")
+
+        // La vidéo est copiée sur le téléphone, puis ouverte par une autre appli.
+        tab("Fichiers")
+        tab("Historique")
+        press("Voir le timelapse")
+        rule.waitUntil(30_000) { saved("x.mp4") == 5_000L }
     }
 }

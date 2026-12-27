@@ -2,46 +2,53 @@
 
 Trancher et imprimer depuis un téléphone sur une **Elegoo Centauri Carbon 2**, en Wi-Fi, sans cloud.
 
+- `android/` : l'appli (Android 10 ou plus récent).
 - `server/` : le serveur (ElegooSlicer sans interface, pilotage de l'imprimante, caméra) et une page de test.
-- L'appli Android viendra ensuite. Elle utilisera la même API.
 
 ## Ce que fait la V1
 
 | Fichier | Traitement |
 |---|---|
 | STL | Tranché avec un profil Carbon 2, remplissage, parois et supports modifiables |
-| 3MF ElegooSlicer pour Carbon 2 | Réglages du projet conservés, filaments au choix |
-| 3MF Bambu, PrusaSlicer ou autre machine | Refusé, avec la raison |
+| 3MF ElegooSlicer pour Carbon 2 | Réglages du projet conservés |
+| 3MF Bambu (MakerWorld) | Converti pour la Carbon 2 (voir plus bas) |
+| 3MF PrusaSlicer ou autre machine | Refusé, avec la raison : prends le STL |
+
+On choisit les **bobines**, jamais un type de filament : le serveur tranche avec le profil de ce qui est réellement chargé. Pour un modèle en couleurs, la bobine la plus proche de chaque couleur est proposée.
 
 Côté imprimante : lancement avec choix des bobines, pause, reprise, arrêt, températures, ventilateurs, vitesse, lumière, déplacements, fichiers, historique, timelapses et caméra.
 
 Aucune commande réseau n'est connue pour charger ou décharger le filament, régler le Z offset, lancer les calibrations ou mettre à jour le firmware : cela reste sur l'écran de la machine.
+
+### Projets Bambu
+
+Ce qui est repris du projet : couches, parois, remplissage, supports, bordure, plateaux, couleurs peintes, pauses et changements de couleur. Ce qui reste celui d'Elegoo : G-code de la machine, vitesses, accélérations et températures. Les pièces sont recentrées sur le plateau et les volumes de purge recalculés pour tes bobines. Le G-code personnalisé du projet est retiré, avec un avertissement.
+
+### Nivellement
+
+Le nivellement complet est décoché d'office. L'appli le coche elle-même dans trois cas : 10 impressions depuis le dernier, pièce plus grande que la zone mesurée, ou buse changée.
 
 ## Installation
 
 Il faut une machine **x86-64** avec Docker (ElegooSlicer n'existe pas pour ARM) et environ 3 Go d'espace disque.
 
 1. Sur l'écran de l'imprimante, active **LAN Only** dans les réglages réseau et note l'adresse IP et le code d'accès. Ce mode coupe l'appli Elegoo Matrix.
-2. Copie `.env.example` en `.env` et remplis-le.
-3. Lance :
+2. Lance le serveur avec `docker-compose.yml`, soit dans une stack Portainer avec la variable `API_TOKEN`, soit en copiant `.env.example` en `.env` :
 
    ```bash
    docker compose up -d
    ```
 
-4. Ouvre `http://IP-DU-SERVEUR:8480` et saisis ton `API_TOKEN`.
+3. Sur le téléphone, ouvre `http://IP-DU-SERVEUR:8480` et touche « Installer l'appli Android ».
+4. Dans l'appli, saisis l'adresse du serveur et le jeton, puis l'adresse de l'imprimante, son code d'accès et la buse montée.
 
-Avec Portainer : colle `docker-compose.yml` dans une nouvelle stack et saisis les mêmes variables dans « Environment variables ».
+Mettre la stack à jour met aussi l'appli à jour : elle propose la nouvelle version au lancement.
 
-L'image est construite et testée par GitHub Actions, puis publiée sur `ghcr.io/kyzer-android/slicer-android-app`. Pour la construire toi-même : `docker build -t slicer-centauri server`.
+L'appli et l'image sont construites et testées par GitHub Actions, puis publiées sur `ghcr.io/kyzer-android/slicer-android-app`. Pour la construire toi-même : `docker build -t slicer-centauri server`.
 
 > **Réseau local uniquement.** L'API est en HTTP simple et commande une machine qui chauffe. Ne l'expose pas sur Internet.
 
-## Premier essai conseillé
-
-1. Un petit STL en une couleur.
-2. Une petite pièce en deux couleurs, en surveillant que chaque couleur sort de la bonne bobine : l'association couleur/bobine n'a pas été confirmée sur une vraie machine.
-3. Les longues impressions ensuite.
+## À savoir
 
 L'imprimante accepte environ quatre connexions en même temps. ElegooSlicer, Home Assistant et ce serveur en prennent chacun une.
 
@@ -51,13 +58,17 @@ Toutes les routes `/api` demandent l'en-tête `Authorization: Bearer API_TOKEN`.
 
 | Route | Rôle |
 |---|---|
+| `GET` ou `PUT /api/settings`, `POST /api/settings/test` | Imprimante et buse |
+| `GET /api/trays`, `PUT /api/trays/{id}/preset` | Bobines et profil de chacune |
 | `GET /api/presets` | Profils d'impression et de filament compatibles |
 | `POST /api/presets` | Ajoute un profil exporté d'ElegooSlicer (`kind`, `file`) |
 | `POST /api/models` | Dépose un STL ou un 3MF (`file`) et décrit son contenu |
 | `GET /api/models/{id}/preview` | Aperçu du projet |
-| `POST /api/jobs` | Lance un tranchage |
+| `GET /api/models/{id}/trays` | Bobines proposées pour ce modèle |
+| `POST /api/jobs` | Lance un tranchage (`model_id`, `trays`, `plate`) |
 | `GET /api/jobs`, `GET` ou `DELETE /api/jobs/{id}` | Suivi des tranchages |
 | `GET /api/jobs/{id}/gcode`, `/thumbnail` | Résultat |
+| `GET` ou `POST /api/jobs/{id}/launch` | Conseils avant lancement, puis envoi et lancement |
 | `POST /api/jobs/{id}/upload` | Envoie le G-code à l'imprimante |
 | `GET /api/printer/status` | État complet |
 | `POST /api/printer/print` | Lance un fichier (`filename`, `slot_map`, `plate`, `confirm`) |
@@ -76,7 +87,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest
 ```
 
-Les tests utilisent une imprimante simulée. Avec `SLICER_DIR` (ElegooSlicer extrait) et `PROJECT_3MF` (un projet multicolore), ils tranchent aussi pour de vrai.
+Les tests utilisent une imprimante simulée. Avec `SLICER_DIR` (ElegooSlicer extrait) et `PROJECT_3MF` (un projet multicolore), ils tranchent aussi pour de vrai. `python -m tests.demo` lance le vrai serveur devant une imprimante simulée ; l'essai complet de l'appli sur émulateur s'en sert.
 
 ## Code tiers
 
