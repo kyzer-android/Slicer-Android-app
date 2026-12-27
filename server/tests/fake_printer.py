@@ -159,6 +159,7 @@ class FakePrinter:
         if method == 1022:
             self.status["machine_status"] = {"status": 1, "sub_status": 0, "progress": 0}
             self.status["print_status"] = {}
+            self.push(2, {"machine_status": self.status["machine_status"]})
         if method == 1023:
             return None  # la vraie machine ne répond qu'après deux minutes
         if method == 1036:

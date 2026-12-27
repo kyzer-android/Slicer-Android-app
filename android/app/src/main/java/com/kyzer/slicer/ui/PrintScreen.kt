@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -19,6 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,7 +46,12 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(model::open) }
     val pick = { picker.launch(arrayOf("*/*")) }
     val draft = ui.draft
-    Page {
+    val scroll = rememberScrollState()
+    // Une fois tranché, on amène à l'écran le temps, le poids et le bouton Imprimer.
+    LaunchedEffect(draft?.launch, draft?.launchError) {
+        if (draft?.launch != null || draft?.launchError != null) scroll.animateScrollTo(scroll.maxValue)
+    }
+    Page(scroll) {
         if (draft == null) {
             Section("Choisir un modèle") {
                 Text("Partage un fichier vers Slicer Centauri depuis ton navigateur, ou choisis-le ici.")

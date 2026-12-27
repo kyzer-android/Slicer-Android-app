@@ -16,7 +16,6 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -114,17 +113,15 @@ class JourneyTest {
         wait("Arrêter", 60)
         press("Afficher la caméra")
         rule.waitUntilAtLeastOneExists(hasContentDescription("Vue de la caméra", substring = true), 20_000)
-        picture("07-suivi")
-        rule.onNodeWithContentDescription("Vue de la caméra", substring = true).performScrollTo()
-        picture("08-camera")
+        picture("06-suivi")
         tab("Contrôle")
         wait("Ventilateurs")
-        picture("09-controle")
+        picture("07-controle")
 
         // Un STL, pendant que l'imprimante travaille : on peut trancher, pas lancer.
         open("cube.stl")
         wait("Profil d'impression", 60)
-        picture("10-stl")
+        picture("08-stl")
         press("Trancher")
         wait("L'imprimante est occupée", 180)
 
@@ -135,9 +132,15 @@ class JourneyTest {
         wait("Aucune impression en cours")
         tab("Fichiers")
         wait("Supprimer")
-        picture("11-fichiers")
+        picture("09-fichiers")
         tab("Historique")
         wait("Voir le timelapse")
-        picture("12-historique")
+        picture("10-historique")
+
+        // Le thème sombre recrée l'écran : rien ne doit être perdu.
+        UiDevice.getInstance(tools).executeShellCommand("cmd uimode night yes")
+        tab("Imprimer")
+        wait("cube.stl")
+        picture("11-sombre")
     }
 }
