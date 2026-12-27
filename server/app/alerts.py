@@ -44,6 +44,7 @@ class Alerts:
     def __init__(self, printer: Printer, send: Callable[[str, str], None]):
         self.printer = printer
         self._send = send
+        self.on_complete: Callable[[str], None] = lambda _filename: None  # impression allée au bout
         self._print: Print | None = None
         self._over = False  # finie, mais la machine n'a pas encore quitté l'état « impression »
         self._ended = ""
@@ -115,6 +116,7 @@ class Alerts:
         if stopped:
             return  # exprès, depuis l'appli ou l'écran de la machine
         if complete:
+            self.on_complete(current.filename)
             self._send("Impression terminée", f"« {current.name} » est prête.")
         else:
             self._send("Impression arrêtée", f"« {current.name} » n'est plus en cours, elle en était à {current.progress} %.")

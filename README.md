@@ -76,6 +76,10 @@ Facultatif : une prise Zigbee2MQTT permet d'allumer et d'éteindre l'imprimante 
 
 Si la buse est chaude, le serveur coupe la chauffe et attend 50 °C, car l'arrêt de son ventilateur peut la boucher. Demandée pendant une impression, l'extinction attend la fin, puis que la buse soit à 50 °C et la chambre à 40 °C (90 minutes au plus pour la chambre). Lancer une autre impression l'annule. Un redémarrage du serveur oublie l'extinction en attente.
 
+### Timelapse
+
+Pendant l'impression, la machine ne garde que des images. Quand une impression va au bout, le serveur lui demande aussitôt d'en faire une vidéo, ce qui l'occupe plusieurs minutes. Une extinction demandée attend la fin de la vidéo. Pour une impression arrêtée, « Créer la vidéo » reste dans l'historique.
+
 ### Notifications
 
 Facultatif : le serveur prévient les téléphones, même appli fermée, quand une impression se termine, manque de filament, tombe en panne ou ne répond plus depuis 5 minutes. Un arrêt demandé depuis l'appli ou l'écran ne prévient pas. Le texte, avec le nom de la pièce, passe par Google.

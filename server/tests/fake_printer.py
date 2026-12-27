@@ -32,6 +32,10 @@ class FakePrinter:
         self.uploads: dict[str, bytes] = {}
         self.trays = [_tray(0, 1), _tray(1, 2), _tray(2, 0), _tray(3, 1, "PETG")]
         self.registration = "ok"
+        self.history = [
+            {"task_id": "a", "task_name": "x.gcode", "begin_time": 5, "task_status": 1,
+             "time_lapse_video_status": 2, "time_lapse_video_url": "video/ma piece.mp4",
+             "time_lapse_video_duration": 7, "time_lapse_video_size": 5000}]
         self.start_works = True
         self.keep_deleted = False
         self.refuse_filament = False
@@ -164,10 +168,7 @@ class FakePrinter:
         if method == 1023:
             return None  # la vraie machine ne répond qu'après deux minutes
         if method == 1036:
-            return {**ok, "history_task_list": [
-                {"task_id": "a", "task_name": "x.gcode", "begin_time": 5, "task_status": 1,
-                 "time_lapse_video_status": 2, "time_lapse_video_url": "video/ma piece.mp4",
-                 "time_lapse_video_duration": 7, "time_lapse_video_size": 5000}]}
+            return {**ok, "history_task_list": self.history}
         if method == 1044:
             return {**ok, "file_list": list(self.files.values())}
         if method == 1045:

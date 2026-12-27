@@ -50,7 +50,7 @@ AUTO_REFILL, CANVAS = 2004, 2005
 RENDER_TIMELAPSE = 1051
 EVENT_STATUS = 6000
 
-IDLE, PRINTING = 1, 2
+IDLE, PRINTING, RENDERING = 1, 2, 12
 STATES = {
     0: "Initialisation", 1: "Prête", 2: "Impression", 3: "Chargement du filament",
     4: "Déchargement du filament", 5: "Nivellement", 6: "Calibration des températures",
@@ -442,6 +442,7 @@ class Printer:
             "step_code": step,
             "idle": code == IDLE,
             "printing": code == PRINTING,
+            "rendering": code == RENDERING,
             "paused": code == PRINTING and step in PAUSED_STEPS,
             "faults": codes.faults(machine.get("exception_status")),
             "job": {

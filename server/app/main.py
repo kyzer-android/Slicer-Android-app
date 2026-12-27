@@ -30,6 +30,7 @@ from .printer import DIRECT_TRAY, Printer
 from .push import Push
 from .slicer import JobStore
 from .store import Store
+from .timelapse import Timelapse
 from .trays import Trays
 
 STATIC = Path(__file__).parent / "static"
@@ -215,6 +216,9 @@ def create_app(settings: Settings) -> FastAPI:
     plug = Plug(store, printer)
     push = Push(store, settings.firebase_credentials)
     alerts = Alerts(printer, push.send)
+    timelapse_maker = Timelapse(printer)
+    alerts.on_complete = timelapse_maker.finished
+    plug.hold = lambda: timelapse_maker.pending
     camera = Camera(printer)
     trays = Trays(store, presets, printer)
     favourites = Favourites(settings.data_dir / "favourites")
@@ -223,9 +227,11 @@ def create_app(settings: Settings) -> FastAPI:
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         printer.start()
         plug.start()
+        timelapse_maker.start()
         alerts.start()
         yield
         alerts.stop()
+        timelapse_maker.stop()
         plug.stop()
         printer.stop()
 

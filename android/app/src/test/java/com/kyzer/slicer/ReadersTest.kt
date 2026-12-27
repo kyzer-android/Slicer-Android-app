@@ -122,7 +122,7 @@ class ReadersTest {
         assertTrue("180 °C" in warning(180.4, plug, answers = true, working = false))
         assertTrue("tout de suite" in warning(49.0, plug, answers = true, working = false))
         assertTrue("inconnue" in warning(null, plug, answers = false, working = false))
-        assertTrue("L'impression continue" in warning(220.0, plug, answers = true, working = true))
+        assertTrue("Rien n'est interrompu" in warning(220.0, plug, answers = true, working = true))
         assertTrue("chambre à 40 °C" in waiting(plug, 220.0, 45.0))
         assertTrue("Maintenant : buse à 60 °C, chambre à 45 °C" in waiting(plug.copy(afterPrint = false), 60.0, 45.0))
         assertFalse("chambre" in waiting(plug.copy(afterPrint = false, chamber = false), 60.0, 45.0))

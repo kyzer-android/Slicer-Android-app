@@ -13,6 +13,7 @@ import logging
 import random
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -86,6 +87,7 @@ class Plug:
         self._reachable = True
         self._started_at: float | None = None
         self._order: Order | None = None
+        self.hold: Callable[[], bool] = lambda: False  # une vidéo va être créée : ne pas couper
         self._notice = ""
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -317,7 +319,7 @@ class Plug:
             nozzle = status["nozzle"]["current"]
             if not isinstance(nozzle, (int, float)):
                 raise AppError("L'imprimante ne donne pas la température de la buse. Réessaie.", 502)
-            if nozzle > COOL:
+            if nozzle > COOL or self.hold():
                 return False
             # La chambre chaude ne risque rien : par forte chaleur, elle ne bloque pas l'extinction sans fin.
             if order and order.chamber and (status["chamber"] or 0) > CHAMBER_COOL and not self._too_long(order):
@@ -358,8 +360,8 @@ class Plug:
             return
         if self.printer.online:
             status = self.printer.fresh()
-            # Après une impression, la machine peut encore créer le timelapse.
-            if not status.get("idle") and (status.get("printing") or not order.chamber):
+            # Après une impression, la machine crée encore la vidéo du timelapse.
+            if not status.get("idle") and not status.get("rendering") and (status.get("printing") or not order.chamber):
                 self.cancel("l'imprimante s'est remise au travail")
                 return
             if (status["nozzle"]["target"] or 0) > 0:

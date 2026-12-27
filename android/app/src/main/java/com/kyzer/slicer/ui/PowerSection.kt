@@ -82,7 +82,7 @@ fun PowerSection(plug: PowerPlug, status: Status?, ui: Ui, model: SlicerViewMode
 fun warning(nozzle: Double?, plug: PowerPlug, answers: Boolean, working: Boolean): String = when {
     !answers -> "Elle ne répond pas : la température de la buse est inconnue. Vérifie qu'aucune impression n'est en cours et que la buse " +
         "est froide. La couper chaude peut la boucher."
-    working -> "L'impression continue. L'imprimante s'éteindra toute seule après, quand la buse sera à ${plug.limit} °C et la chambre à ${plug.chamberLimit} °C."
+    working -> "Rien n'est interrompu. L'imprimante finit son travail et s'éteindra toute seule ensuite, quand la buse sera à ${plug.limit} °C et la chambre à ${plug.chamberLimit} °C."
     nozzle == null -> "L'imprimante s'éteindra dès que sa buse sera froide."
     nozzle > plug.limit -> "La buse est à ${degrees(nozzle)} °C. L'imprimante s'éteindra toute seule quand elle sera à ${plug.limit} °C."
     else -> "La buse est froide : l'imprimante sera coupée tout de suite."
