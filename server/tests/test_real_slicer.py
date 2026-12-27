@@ -82,6 +82,50 @@ def test_bambu_project(real: TestClient) -> None:
     assert start.index("G180 S7") < start.index("G180 S8\nBED_MESH_PROFILE LOAD=ADAPTIVE\nM400\n")
 
 
+def convert(client: TestClient, model: dict, tray: int, **wanted: object) -> tuple[dict, dict[str, str], str]:
+    """Tranche une pièce convertie, avec la même bobine pour chaque couleur."""
+    trays = client.app.state.trays
+    trays.store.remember_trays([{
+        "canvas_id": 0, "tray_id": i, "label": f"A{i + 1}", "loaded": True, "active": False,
+        "material": m, "name": m, "brand": "ELEGOO", "colour": "#FFFFFF"} for i, m in enumerate(("PETG", "ABS"))])
+    count = len(model["filaments"]) or 1
+    body = {"model_id": model["id"], "plate": "textured", "trays": [tray] * count, "conversion": wanted}
+    if model["kind"] == "stl":
+        body["process"] = "0.20mm Standard @Elegoo CC2 0.4 nozzle"
+    job = client.post("/api/jobs", json=body).json()
+    wait_until(lambda: client.get(f"/api/jobs/{job['id']}").json()["state"] in ("done", "failed"), 300)
+    job = client.get(f"/api/jobs/{job['id']}").json()
+    assert job["state"] == "done", job
+    path = client.app.state.jobs.gcode(job["id"])[0]
+    return job, read_config(path), path.read_text(errors="replace")
+
+
+def test_four_colours_to_tpu(real: TestClient) -> None:
+    """Tout sort d'une seule bobine, sans passer par le CANVAS."""
+    data = bambu_project(paint=[1, 2, 3, 4, 2, 3], object_settings={"extruder": "3"})
+    model = real.post("/api/models", files={"file": ("bambu.3mf", data)}).json()
+    job, config, gcode = convert(real, model, 99, material="TPU", firmness="firm")
+    assert job["warnings"] == [] and job["tools"] == [0] and job["stats"]["filament_changes"] == 0
+    assert (config["wall_loops"], config["sparse_infill_density"], config["sparse_infill_pattern"]) == ("4", "30%", "gyroid")
+    assert config["layer_height"] == "0.16" and set(config["filament_type"].split(";")) == {"TPU"}
+    assert "M104 S225" in gcode or "M109 S225" in gcode
+    assert gcode.count("\nM6211 ") == 1 and "CANVAS_SET_COLOR_TABLE T= CHANNEL=\nM6211 A1 " in gcode
+
+
+def test_stl_to_petg_and_abs(real: TestClient) -> None:
+    model = real.post("/api/models", files={"file": ("a.stl", box(120, 40, 6))}).json()
+    job, config, gcode = convert(real, model, 0, material="PETG")
+    assert job["warnings"] == [] and "CANVAS_SET_COLOR_TABLE" not in gcode
+    assert (config["wall_loops"], config["sparse_infill_pattern"], config["reduce_crossing_wall"]) == ("3", "gyroid", "1")
+    assert config["support_top_z_distance"] == "0.3"
+    narrow = job["area"]
+    job, config, _ = convert(real, model, 1, material="ABS", infill=100)
+    assert job["warnings"] == [] and (config["brim_type"], config["brim_width"]) == ("outer_only", "8")
+    assert (config["sparse_infill_density"], config["sparse_infill_pattern"]) == ("100%", "rectilinear")
+    # La bordure est bien posée autour de la pièce.
+    assert narrow[0] - job["area"][0] == pytest.approx(8, abs=1.5)
+
+
 def test_bambu_second_plate(real: TestClient) -> None:
     job, _ = run(real, "deux.3mf", bambu_project(plates=3), plate="textured", plate_index=3)
     x0, y0, x1, y1 = job["area"]

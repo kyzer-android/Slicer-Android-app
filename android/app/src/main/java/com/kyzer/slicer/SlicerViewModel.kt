@@ -17,6 +17,7 @@ import com.kyzer.slicer.net.Model
 import com.kyzer.slicer.net.ModelTrays
 import com.kyzer.slicer.net.Presets
 import com.kyzer.slicer.net.PrinterFile
+import com.kyzer.slicer.net.Conversion
 import com.kyzer.slicer.net.PlugChoices
 import com.kyzer.slicer.net.PrinterTest
 import com.kyzer.slicer.net.ServerSettings
@@ -51,6 +52,8 @@ data class Draft(
     val walls: String = "",
     val supports: Boolean = false,
     val orient: Boolean = false,
+    /** Adaptée à une autre matière ; [infill] et [walls] partent alors des valeurs conseillées. */
+    val conversion: Conversion? = null,
     val job: Job? = null,
     val launch: Launch? = null,
     val launchError: String? = null,
@@ -59,6 +62,24 @@ data class Draft(
     val slots get() = model.slots(plateIndex)
     val slicing get() = job != null && !job.done && !job.failed
     val ready get() = slots.all { slot -> trays?.trays?.any { it.id == chosen[slot] && it.loaded && it.preset != null } == true }
+    /** Le filament ira droit à la tête, CANVAS débranché. */
+    val direct get() = slots.any { slot -> trays?.trays?.any { it.id == chosen[slot] && it.direct } == true }
+
+    /** Applique une conversion. Recalculée pour la même matière, elle garde ce qui a été corrigé à la main. */
+    fun converted(new: Conversion): Draft {
+        val same = conversion?.takeIf { it.material == new.material && it.firmness == new.firmness }
+        fun kept(typed: String, advised: Int?) = typed.takeIf { it.isNotEmpty() && (conversion == null || (same != null && it != "$advised")) }
+        val good = trays?.trays.orEmpty().filter { it.loaded && new.accepts(it) }.map { it.id }
+        val suggested = new.suggested.withIndex().mapNotNull { (slot, tray) -> tray?.let { slot to it } }.toMap()
+        return copy(
+            conversion = new,
+            infill = kept(infill, same?.infill) ?: "${new.infill}",
+            walls = kept(walls, same?.walls) ?: "${new.walls}",
+            chosen = suggested + chosen.filterValues { it in good },
+            textured = if (same == null && new.material != "PLA") true else textured,
+            job = null, launch = null, launchError = null,
+        )
+    }
 }
 
 /** Un fichier de l'imprimante qu'on s'apprête à relancer. */
@@ -68,7 +89,9 @@ data class Reprint(
     val chosen: Map<Int, Int>,
     val timelapse: Boolean = true,
     val textured: Boolean = true,
-)
+) {
+    val direct get() = trays.any { it.direct && it.id in chosen.values }
+}
 
 /** Un timelapse ouvert dans le lecteur. */
 data class Video(val name: String, val file: File)
@@ -389,6 +412,30 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             val suggested = trays.suggested.withIndex().mapNotNull { (slot, tray) -> tray?.let { slot to it } }.toMap()
             draft.copy(trays = trays, chosen = suggested + kept)
         }
+        _ui.value.draft?.conversion?.let { was ->
+            val new = advice(api, was.material, was.firmness) ?: return
+            // Relire les bobines ne doit pas faire perdre un tranchage encore valable.
+            edit { draft -> draft.converted(new).let { if (it.chosen == draft.chosen) draft else it } }
+        }
+    }
+
+    private suspend fun advice(api: Api, material: String, firmness: String): Conversion? =
+        _ui.value.draft?.let { api.conversion(it.model.id, material, firmness, it.plateIndex, it.process, it.orient) }
+
+    fun convert(material: String, firmness: String) {
+        slicing?.cancel()
+        act("Conversion…") { api -> advice(api, material, firmness)?.let { new -> edit { it.converted(new) } } }
+    }
+
+    fun cancelConversion() {
+        adjust { it.copy(conversion = null, infill = "", walls = "", chosen = emptyMap()) }
+        act { api -> loadTrays(api) }
+    }
+
+    /** Un réglage dont dépend la conversion : elle est recalculée avec. */
+    fun adjustShape(change: (Draft) -> Draft) {
+        adjust(change)
+        _ui.value.draft?.conversion?.let { convert(it.material, it.firmness) }
     }
 
     private fun edit(change: (Draft) -> Draft) = _ui.update { ui -> ui.copy(draft = ui.draft?.let(change)) }
@@ -403,7 +450,10 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun choosePlate(index: Int) {
         adjust { it.copy(plateIndex = index) }
-        act { api -> _ui.value.draft?.let { d -> val picture = api.modelPicture(d.model.id, index); edit { it.copy(picture = picture) } } }
+        act { api ->
+            _ui.value.draft?.let { d -> val picture = api.modelPicture(d.model.id, index); edit { it.copy(picture = picture) } }
+            _ui.value.draft?.conversion?.let { was -> advice(api, was.material, was.firmness)?.let { new -> edit { it.converted(new) } } }
+        }
     }
 
     fun slice() {
@@ -420,10 +470,10 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
                 .put("plate", if (draft.textured) "textured" else "smooth").put("plate_index", draft.plateIndex)
             if (!draft.model.project) {
                 val overrides = JSONObject().put("supports", draft.supports)
-                draft.infill.toIntOrNull()?.let { overrides.put("infill", it) }
-                draft.walls.toIntOrNull()?.let { overrides.put("walls", it) }
+                if (draft.conversion == null) overrides.putNumbers(draft)
                 body.put("process", draft.process).put("orient", draft.orient).put("overrides", overrides)
             }
+            draft.conversion?.let { body.put("conversion", JSONObject().put("material", it.material).put("firmness", it.firmness).putNumbers(draft)) }
             var job = api.slice(body)
             edit { it.copy(job = job, launch = null, launchError = null) }
             _ui.update { it.copy(busy = null) }
@@ -438,6 +488,11 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
                 loadLaunch(api, job.id)
             }
         }
+    }
+
+    private fun JSONObject.putNumbers(draft: Draft): JSONObject = apply {
+        draft.infill.toIntOrNull()?.let { put("infill", it) }
+        draft.walls.toIntOrNull()?.let { put("walls", it) }
     }
 
     private suspend fun loadLaunch(api: Api, job: String) {

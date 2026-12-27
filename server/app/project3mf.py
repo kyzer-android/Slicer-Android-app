@@ -21,7 +21,7 @@ from xml.etree import ElementTree
 
 from PIL import Image
 
-from . import bambu, flush
+from . import bambu, flush, shape
 from .errors import AppError
 from .presets import Preset, PresetStore
 
@@ -246,14 +246,30 @@ def inspect(path: Path, presets: PresetStore, model: str, nozzle: str) -> dict[s
     }
 
 
+def effective(path: Path, presets: PresetStore, model: str, plate: int) -> tuple[dict[str, Any], shape.Shape | None]:
+    """Les réglages qui seront tranchés sans rien changer, et la taille des pièces de ce plateau."""
+    with _open(path) as archive:
+        config = _settings(archive)
+        settings = _read(archive, MODEL_SETTINGS, 50 * 1024**2) if MODEL_SETTINGS in archive.namelist() else None
+        try:
+            size = shape.of_project(archive, config, settings, plate)
+        except (ValueError, ElementTree.ParseError):
+            size = None  # géométrie inattendue : on conseille sans la taille
+    if not bambu.needs_conversion(config, model):
+        return config, size
+    process = presets.closest_process(str(config.get("layer_height") or "0.2"))
+    return {**process, **bambu.author_settings(config)}, size
+
+
 def prepare(
     source: Path, target: Path, presets: PresetStore, model: str, filaments: list[Preset], plate: str,
-    colours: list[str] | None, rules: flush.Rules,
+    colours: list[str] | None, rules: flush.Rules, changes: dict[str, str] | None = None, single: bool = False,
 ) -> tuple[dict[str, Any], list[str]]:
     """Copie le projet avec les filaments et le plateau choisis.
 
     `colours` donne les couleurs des vraies bobines ; sans elles, celles du
-    projet sont gardées. Renvoie les réglages écrits, pour contrôler ensuite le
+    projet sont gardées. `changes` remplace des réglages du projet, `single`
+    l'imprime d'une seule couleur, sans changer de filament. Renvoie les réglages écrits, pour contrôler ensuite le
     G-code produit, et les avertissements à montrer.
     """
     with _open(source) as archive:
@@ -263,18 +279,71 @@ def prepare(
         if len(filaments) != count:
             raise AppError(f"Il faut choisir {count} filament(s), un par couleur du projet")
         if bambu.needs_conversion(config, model):
-            return _convert(archive, target, config, presets, filaments, plate, colours or original, rules)
+            result = _convert(
+                archive, target, config, presets, filaments, plate, colours or original, rules, changes or {}, single)
+            if single:
+                _merge_colours(target)
+            return result
         for slot, preset in enumerate(filaments):
             _apply_filament(config, slot, count, preset)
         if colours:
             _apply_colours(config, colours, rules)
         config["curr_bed_type"] = PLATES[plate]
+        _adapt(config, changes or {}, single)
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
             out.writestr(SETTINGS, _dump(config))
             for info in archive.infolist():
                 if not info.is_dir() and info.filename != SETTINGS:
                     _copy(archive, out, info)
+    if single:
+        _merge_colours(target)
     return config, []
+
+
+def _adapt(config: dict[str, Any], changes: dict[str, str], single: bool) -> None:
+    config.update(changes)
+    if single:
+        config["enable_prime_tower"] = "0"
+        # 0 : la bobine de la pièce.
+        config.update({key: "0" for key in OBJECT_FILAMENTS & set(config)})
+
+
+_PAINTED = re.compile(rb'\s(?:paint_color|slic3rpe:mmu_segmentation)="[^"]*"')
+
+
+def _merge_colours(path: Path) -> None:
+    """Retire du projet tout ce qui fait changer de filament : peinture, pièces, couches."""
+    merged = path.with_suffix(".une-couleur")
+    with zipfile.ZipFile(path) as archive, zipfile.ZipFile(merged, "w", zipfile.ZIP_DEFLATED) as out:
+        for info in archive.infolist():
+            if info.filename.endswith(".model"):
+                with archive.open(info) as src, out.open(info.filename, "w", force_zip64=True) as dst:
+                    tail = b""
+                    while chunk := src.read(1024 * 1024):
+                        data = tail + chunk
+                        # On ne traite que des balises entières.
+                        cut = data.rfind(b"<") if b"<" in data else 0
+                        dst.write(_PAINTED.sub(b"", data[:cut]))
+                        tail = data[cut:]
+                    dst.write(_PAINTED.sub(b"", tail))
+            elif info.filename in (MODEL_SETTINGS, LAYER_RANGES, LAYER_GCODE):
+                out.writestr(info.filename, _one_filament(_read(archive, info.filename, 50 * 1024**2)))
+            else:
+                _copy(archive, out, info)
+    merged.replace(path)
+
+
+def _one_filament(raw: bytes) -> bytes:
+    root = ElementTree.fromstring(raw)
+    for parent in root.iter():
+        for child in list(parent):
+            if child.tag == "metadata" and child.get("key") == "extruder":
+                child.set("value", "1")
+            elif (child.get("key") or child.get("opt_key")) in OBJECT_FILAMENTS:
+                parent.remove(child)
+            elif child.tag == "layer" and child.get("type") == "2":
+                parent.remove(child)
+    return ElementTree.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
 def _dump(config: dict[str, Any]) -> str:
@@ -306,7 +375,7 @@ _APPLICATION = re.compile(rb'(<metadata name="Application">)[^<]*(<)')
 
 def _convert(
     archive: zipfile.ZipFile, target: Path, source: dict[str, Any], presets: PresetStore,
-    filaments: list[Preset], plate: str, colours: list[str], rules: flush.Rules,
+    filaments: list[Preset], plate: str, colours: list[str], rules: flush.Rules, changes: dict[str, str], single: bool,
 ) -> tuple[dict[str, Any], list[str]]:
     machine = presets.resolve("machine", presets.machine)
     process = presets.closest_process(str(source.get("layer_height") or "0.2"))
@@ -326,6 +395,7 @@ def _convert(
     old, new = bambu.bed(source), bambu.bed(machine)
     offsets = bambu.shifts(max(len(plates), 1), old, new)
     bambu.place_towers(source, config, old, new, len(plates))
+    _adapt(config, changes, single)
     warnings = []
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
         out.writestr(SETTINGS, _dump(config))

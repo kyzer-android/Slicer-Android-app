@@ -139,7 +139,11 @@ fun BrowserScreen(browser: Browser, ui: Ui, snackbar: SnackbarHostState, model: 
                 // Au retour d'une pièce, c'est la même page qu'on raccroche à l'écran.
                 factory = { context ->
                     val view = web ?: siteView(context, browser, model, { handy = it }) { loaded = it }.also { web = it }
-                    view.apply { (parent as? ViewGroup)?.removeView(this) }
+                    view.apply {
+                        (parent as? ViewGroup)?.removeView(this)
+                        // Sans taille imposée, la page croit sa fenêtre haute de zéro et écrase ses menus déroulants.
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    }
                 },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )

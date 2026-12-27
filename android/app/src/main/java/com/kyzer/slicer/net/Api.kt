@@ -69,6 +69,12 @@ class Api(val base: String, private val token: String) {
 
     suspend fun modelTrays(model: String) = get("models/$model/trays", ::readModelTrays)
 
+    /** Ce qui changera pour imprimer ce plateau dans une autre matière. */
+    suspend fun conversion(model: String, material: String, firmness: String, plate: Int, process: String, orient: Boolean): Conversion {
+        val query = mapOf("material" to material, "firmness" to firmness, "plate" to "$plate", "process" to process, "orient" to "$orient")
+        return call(request("models/$model/conversion", query = query).build(), slow) { readConversion(JSONObject(it)) }
+    }
+
     suspend fun upload(file: File, name: String, onProgress: (Int) -> Unit): Model {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("file", name, FileBody(file, onProgress)).build()

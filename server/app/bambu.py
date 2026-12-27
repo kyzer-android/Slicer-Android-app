@@ -399,7 +399,7 @@ def bed(config: dict[str, Any]) -> Bed:
     return Bed(right - left, back - front, ((left + right) / 2, (front + back) / 2))
 
 
-def _origin(index: int, count: int, area: Bed) -> tuple[float, float]:
+def origin(index: int, count: int, area: Bed) -> tuple[float, float]:
     """Coin du plateau n° index dans le projet : les plateaux y sont côte à côte."""
     columns = math.ceil(math.sqrt(count))
     if count and round(math.sqrt(count)) >= math.sqrt(count):
@@ -412,7 +412,7 @@ def shifts(count: int, old: Bed, new: Bed) -> list[tuple[float, float]]:
     """Déplacement à appliquer par plateau pour garder les pièces centrées."""
     out = []
     for index in range(count):
-        (ox, oy), (nx, ny) = _origin(index, count, old), _origin(index, count, new)
+        (ox, oy), (nx, ny) = origin(index, count, old), origin(index, count, new)
         out.append((nx - ox + new.centre[0] - old.centre[0], ny - oy + new.centre[1] - old.centre[1]))
     return out
 

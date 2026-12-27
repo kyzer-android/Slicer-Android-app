@@ -17,6 +17,8 @@ data class Tray(
     val colour: String,
     val preset: String?,
     val presetChosen: Boolean,
+    /** Reliée à la tête sans passer par le CANVAS, pour le TPU. */
+    val direct: Boolean = false,
 ) {
     val title get() = if (loaded) listOf(brand, name.ifBlank { material }).filter { it.isNotBlank() }.joinToString(" ") else "Vide"
 }
@@ -48,6 +50,11 @@ data class PowerPlug(
     /** L'extinction attend que la buse passe sous [limit] degrés. */
     val stopping: Boolean,
     val limit: Int,
+    /** Demandée pendant une impression qui n'est pas finie. */
+    val afterPrint: Boolean,
+    /** Elle attend aussi que la chambre passe sous [chamberLimit] degrés. */
+    val chamber: Boolean,
+    val chamberLimit: Int,
     val notice: String,
 )
 
@@ -77,6 +84,8 @@ data class Status(
     val homed: String,
     val autoRefill: Boolean,
     val trays: List<Tray>,
+    /** L'imprimante voit le CANVAS : son câble est branché. */
+    val canvas: Boolean,
     /** La face de la dernière impression lancée par l'appli : celle qu'on propose. */
     val textured: Boolean,
     /** Null si aucune prise n'est réglée. */
@@ -118,6 +127,27 @@ data class Model(
 }
 
 data class ModelTrays(val live: Boolean, val trays: List<Tray>, val suggested: List<Int?>)
+
+/** Un réglage que la conversion change. [before] est vide si l'ancien n'apprend rien. */
+data class Change(val label: String, val before: String, val after: String)
+
+/** Une pièce adaptée à une autre matière par le serveur, selon sa taille et sa forme. */
+data class Conversion(
+    val material: String,
+    val label: String,
+    val firmness: String,
+    /** Les matières de bobine qui conviennent, par exemple ABS et ASA. */
+    val materials: List<String>,
+    val infill: Int,
+    val infillBefore: Int,
+    val walls: Int,
+    val wallsBefore: Int,
+    val changes: List<Change>,
+    val notes: List<String>,
+    val suggested: List<Int?>,
+) {
+    fun accepts(tray: Tray) = materials.any { it.equals(tray.material, ignoreCase = true) }
+}
 
 data class Process(val name: String, val layerHeight: String, val mine: Boolean)
 
@@ -198,6 +228,7 @@ fun readTray(j: JSONObject) = Tray(
     colour = j.text("colour"),
     preset = j.textOrNull("preset"),
     presetChosen = j.optBoolean("preset_chosen"),
+    direct = j.optBoolean("direct"),
 )
 
 fun readStatus(j: JSONObject): Status {
@@ -228,6 +259,7 @@ fun readStatus(j: JSONObject): Status {
         homed = j.text("homed"),
         autoRefill = j.optBoolean("auto_refill"),
         trays = j.optJSONArray("trays").items(::readTray),
+        canvas = j.optBoolean("canvas"),
         textured = j.text("last_plate") != "smooth",
         plug = j.optJSONObject("plug")?.let {
             PowerPlug(
@@ -236,6 +268,9 @@ fun readStatus(j: JSONObject): Status {
                 starting = it.optBoolean("starting"),
                 stopping = it.optBoolean("stopping"),
                 limit = it.whole("limit") ?: 50,
+                afterPrint = it.optBoolean("after_print"),
+                chamber = it.optBoolean("chamber"),
+                chamberLimit = it.whole("chamber_limit") ?: 40,
                 notice = it.text("notice"),
             )
         },
@@ -286,14 +321,27 @@ private fun readCreator(j: JSONObject) = Creator(
     },
 )
 
-fun readModelTrays(j: JSONObject): ModelTrays {
-    val suggested = j.getJSONArray("suggested")
-    return ModelTrays(
-        live = j.optBoolean("live"),
-        trays = j.optJSONArray("trays").items(::readTray),
-        suggested = (0 until suggested.length()).map { if (suggested.isNull(it)) null else suggested.getInt(it) },
-    )
-}
+private fun JSONObject.suggested(): List<Int?> = getJSONArray("suggested").let { a -> (0 until a.length()).map { if (a.isNull(it)) null else a.getInt(it) } }
+
+fun readModelTrays(j: JSONObject) = ModelTrays(
+    live = j.optBoolean("live"),
+    trays = j.optJSONArray("trays").items(::readTray),
+    suggested = j.suggested(),
+)
+
+fun readConversion(j: JSONObject) = Conversion(
+    material = j.text("material"),
+    label = j.text("label"),
+    firmness = j.text("firmness"),
+    materials = j.optJSONArray("materials").texts(),
+    infill = j.getInt("infill"),
+    infillBefore = j.getInt("infill_before"),
+    walls = j.getInt("walls"),
+    wallsBefore = j.getInt("walls_before"),
+    changes = j.optJSONArray("changes").items { Change(it.text("label"), it.text("before"), it.text("after")) },
+    notes = j.optJSONArray("notes").texts(),
+    suggested = j.suggested(),
+)
 
 fun readPresets(j: JSONObject) = Presets(
     process = j.optJSONArray("process").items { Process(it.text("name"), it.text("layer_height"), it.optBoolean("user")) },

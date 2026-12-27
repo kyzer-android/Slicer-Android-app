@@ -80,7 +80,7 @@ import org.json.JSONObject
 @Composable
 fun FilamentSection(status: Status, ui: Ui, model: SlicerViewModel) = Section("Filament") {
     if (status.trays.isEmpty()) {
-        Muted("Aucun Canvas détecté.")
+        Muted("CANVAS débranché. Seul le TPU en bobine directe peut s'imprimer.")
         return@Section
     }
     SpoolDrawing(status.trays, onPick = if (ui.busy == null) model::showSpool else null)

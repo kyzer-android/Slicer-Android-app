@@ -20,12 +20,13 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .alerts import Alerts
 from .camera import BOUNDARY, Camera
+from . import conversion
 from .config import Settings
 from .errors import AppError
 from .favourites import Favourites
 from .plug import Plug
 from .presets import MAX_PRESET_BYTES, PresetStore
-from .printer import Printer
+from .printer import DIRECT_TRAY, Printer
 from .push import Push
 from .slicer import JobStore
 from .store import Store
@@ -34,6 +35,8 @@ from .trays import Trays
 STATIC = Path(__file__).parent / "static"
 ANDROID = Path(__file__).parent / "android"
 Plate = Literal["textured", "smooth"]
+Family = Literal["PLA", "PETG", "ABS", "TPU"]
+Firmness = Literal["soft", "normal", "firm"]
 # « makerworld-2593518 » : le site et le numéro du modèle. Sert aussi de nom de fichier.
 FavouriteId = Annotated[str, Segment(pattern=r"^[a-z]{1,20}-[A-Za-z0-9]{1,40}$")]
 
@@ -42,6 +45,14 @@ class Overrides(BaseModel):
     infill: int | None = None
     walls: int | None = None
     supports: bool | None = None
+
+
+class Conversion(BaseModel):
+    material: Family
+    firmness: Firmness = "normal"  # pour le TPU
+    # Corrigés à la main ; sinon, les valeurs conseillées.
+    infill: int | None = Field(None, ge=0, le=100)
+    walls: int | None = Field(None, ge=1, le=20)
 
 
 class JobRequest(BaseModel):
@@ -54,6 +65,7 @@ class JobRequest(BaseModel):
     plate_index: int = Field(1, ge=1, le=100)
     orient: bool = False
     overrides: Overrides | None = None
+    conversion: Conversion | None = None
 
 
 NEW_PRINT = "une impression a été lancée"  # ce qui annule une extinction en attente
@@ -344,6 +356,21 @@ def create_app(settings: Settings) -> FastAPI:
         live, found = trays.current()
         return {"live": live, "trays": found, "suggested": trays.suggest(jobs.model(model_id)[0]["filaments"])}
 
+    @api.get("/models/{model_id}/conversion")
+    def convert(
+        model_id: str, material: Family, firmness: Firmness = "normal", plate: int = 1, process: str | None = None,
+        orient: bool = False,
+    ) -> dict[str, Any]:
+        """Ce qui changera pour imprimer ce modèle dans cette matière, et les bobines qui conviennent."""
+        plan = jobs.conversion(model_id, material, firmness, plate, process, orient)
+        materials = conversion.FAMILIES[material]
+        return {
+            "material": material, "label": conversion.LABELS[material], "firmness": firmness, "materials": materials,
+            "infill": plan.infill, "infill_before": plan.infill_before, "walls": plan.walls, "walls_before": plan.walls_before,
+            "changes": plan.changes, "notes": plan.notes,
+            "suggested": trays.suggest(jobs.model(model_id)[0]["filaments"], materials),
+        }
+
     # ── Tranchage ───────────────────────────────────────────────────────────
 
     @api.get("/presets")
@@ -375,7 +402,8 @@ def create_app(settings: Settings) -> FastAPI:
         request = body.model_dump()
         request["overrides"] = body.overrides.model_dump(exclude_none=True) if body.overrides else None
         if body.trays is not None:
-            request["trays"] = trays.select(body.trays)
+            wanted = conversion.FAMILIES[body.conversion.material] if body.conversion else ()
+            request["trays"] = trays.select(body.trays, wanted)
             request["filaments"] = [t["preset"] for t in request["trays"]]
             request["colours"] = [t["colour"] for t in request["trays"]]
         elif not body.filaments:
@@ -419,6 +447,8 @@ def create_app(settings: Settings) -> FastAPI:
         if not job["request"].get("trays"):
             raise AppError("Ce tranchage vient de la page de test", 409)
         trays.check(job)
+        if any(tray["tray_id"] == DIRECT_TRAY for tray in job["request"]["trays"]):
+            printer.check_direct()  # avant d'envoyer le fichier
         plug.cancel(NEW_PRINT)
         printer.upload(path, job["gcode_name"], job["stats"]["print_time_s"])
         return printer.start_print(
@@ -542,6 +572,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.alerts = alerts
     app.state.store = store
     app.state.jobs = jobs
+    app.state.trays = trays
     return app
 
 

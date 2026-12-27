@@ -45,6 +45,25 @@ Tous les choix du créateur sont repris : couches, parois, remplissage, supports
 
 L'appli montre les vitesses et la ventilation retenues avant de trancher. Les pièces sont recentrées sur le plateau et les volumes de purge recalculés pour tes bobines. Le G-code personnalisé du projet est retiré, avec un avertissement.
 
+### Convertir dans une autre matière
+
+« Convertir », au-dessus de « Trancher », adapte une pièce au PLA, au PETG, à l'ABS/ASA ou au TPU. Les températures, le débit et la ventilation viennent du profil Elegoo de la bobine. Le serveur change aussi les réglages de la pièce, selon la matière et la taille de ce qui est posé (`server/app/conversion.py`) :
+
+| Matière | Réglages |
+|---|---|
+| PLA | Ceux du modèle |
+| PETG | 3 parois au moins, gyroïde, déplacements dans la pièce, supports 1,5 fois plus écartés |
+| ABS/ASA | Gyroïde, 50 % et 6 parois au plus. Au-delà de 10 cm : 25 % au plus et bordure de 8 mm |
+| TPU | Gyroïde. Souple : 2 parois et 10 %. Normal : 3 et 20 %. Ferme : 4 et 30 % |
+
+Le reste, dont les renforts propres à une partie de la pièce, ne change pas. Le remplissage et les parois restent modifiables avant de trancher.
+
+### TPU
+
+Le TPU ne passe pas par le CANVAS : il va droit à la tête, avec l'adaptateur d'Elegoo, et s'imprime d'une seule couleur. Il faut **débrancher le connecteur du CANVAS, imprimante éteinte**. L'appli refuse de lancer du TPU tant que l'imprimante voit le CANVAS, ou si aucun filament n'est dans la tête.
+
+L'imprimante garde en mémoire les bobines de la dernière impression et chercherait à les reprendre. Le serveur ajoute donc au G-code la commande que son écran envoie avant une impression sans CANVAS (`CANVAS_SET_COLOR_TABLE T= CHANNEL=`).
+
 ### Bobines
 
 Une bobine se décrit comme sur l'écran de l'imprimante (marque, matière, couleur), et c'est dans l'imprimante que c'est enregistré. Le profil de tranchage en est déduit. Une puce RFID se lit avec le lecteur du CANVAS, puis se valide sur l'écran de la machine : l'appli reprend ce qu'elle a retenu.
@@ -55,7 +74,7 @@ Pendant un changement de filament, le serveur note dans son journal les messages
 
 Facultatif : une prise Zigbee2MQTT permet d'allumer et d'éteindre l'imprimante depuis Suivi. Dans les réglages de l'appli, saisis l'adresse de Home Assistant, un utilisateur Home Assistant réservé à l'appli et son mot de passe, puis choisis la prise. Le serveur se connecte au MQTT de Home Assistant (add-on Mosquitto, port 1883) et garde le mot de passe dans son volume.
 
-L'extinction est refusée pendant une impression. Si la buse est chaude, le serveur coupe la chauffe et attend 50 °C, car l'arrêt de son ventilateur peut la boucher. Un redémarrage du serveur oublie l'extinction en attente.
+Si la buse est chaude, le serveur coupe la chauffe et attend 50 °C, car l'arrêt de son ventilateur peut la boucher. Demandée pendant une impression, l'extinction attend la fin, puis que la buse soit à 50 °C et la chambre à 40 °C (90 minutes au plus pour la chambre). Lancer une autre impression l'annule. Un redémarrage du serveur oublie l'extinction en attente.
 
 ### Notifications
 

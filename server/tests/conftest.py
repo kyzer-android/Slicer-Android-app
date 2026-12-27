@@ -40,6 +40,8 @@ def profiles(tmp_path: Path) -> Path:
                       "filament_colour": ["#000000"], "compatible_printers": [MACHINE]}),
         ("filament", {"name": "Elegoo PETG @ECC2", "filament_type": ["PETG"], "nozzle_temperature": ["240"],
                       "compatible_printers": [MACHINE]}),
+        ("filament", {"name": "Elegoo ASA @ECC2", "filament_type": ["ASA"], "compatible_printers": [MACHINE]}),
+        ("filament", {"name": "Elegoo TPU 95A @ECC2", "filament_type": ["TPU"], "compatible_printers": [MACHINE]}),
         ("filament", {"name": "Elegoo PLA Silk @ECC2", "inherits": "Elegoo PLA @ECC2"}),
         ("filament", {"name": "Generic PLA @Elegoo Centauri", "inherits": "Elegoo PLA @ECC2"}),
         ("machine", {"name": MACHINE.replace("0.4", "0.6")}),

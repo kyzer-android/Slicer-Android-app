@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -122,12 +123,61 @@ def test_cancelled_while_cooling(powered: TestClient, home: FakeHome, fake: Fake
     assert not plug(powered)["stopping"] and not cuts(home)
 
 
-def test_never_cut_while_working(powered: TestClient, home: FakeHome, fake: FakePrinter) -> None:
-    for state, step in ((2, 2075), (2, 2502), (4, 1161), (12, 3020)):
-        fake.status["machine_status"] = {"status": state, "sub_status": step}
-        for force in (False, True):
-            reply = powered.post("/api/printer/power", json={"on": False, "force": force})
-            assert reply.status_code == 409 and "travaille" in reply.json()["error"]
+def work(fake: FakePrinter, state: int, step: int) -> None:
+    fake.status["machine_status"] = {"status": state, "sub_status": step}
+
+
+def test_cut_after_the_print(powered: TestClient, home: FakeHome, fake: FakePrinter, monkeypatch) -> None:
+    monkeypatch.setattr("app.plug.WAIT_MAX", 1)
+    fake.status["ztemperature_sensor"] = {"temperature": 55}
+    heat(fake, powered, 220, target=220)
+    work(fake, 2, 2075)
+    fake.commands.clear()
+    assert powered.post("/api/printer/power", json={"on": False}).status_code == 204
+    # Elle attend la fin, même plus longtemps que le refroidissement permis, et sans toucher aux températures.
+    for step in (2075, 2502, 2505, 2075):
+        work(fake, 2, step)
+        time.sleep(0.4)
+        assert (plug(powered)["stopping"], plug(powered)["after_print"], cuts(home)) == (True, True, 0)
+    assert not [m for m, _ in fake.commands if m == 1028]
+    monkeypatch.setattr("app.plug.WAIT_MAX", 60)
+    fake.status["extruder"] = {"temperature": 200, "target": 0}
+    work(fake, 1, 0)
+    wait_until(lambda: not plug(powered)["after_print"])
+    assert [p for m, p in fake.commands if m == 1028] == [{"extruder": 0}, {"heater_bed": 0}]
+    work(fake, 12, 3020)  # le timelapse se crée
+    time.sleep(0.3)
+    work(fake, 1, 0)
+    heat(fake, powered, 30)
+    time.sleep(0.3)
+    assert plug(powered)["stopping"] and not cuts(home)  # la chambre est encore à 55 °C
+    fake.status["ztemperature_sensor"] = {"temperature": 40}
+    wait_until(lambda: plug(powered)["on"] is False)
+    assert (plug(powered)["stopping"], cuts(home)) == (False, 1)
+
+
+def test_hot_room_does_not_wait_forever(powered: TestClient, home: FakeHome, fake: FakePrinter, monkeypatch) -> None:
+    monkeypatch.setattr("app.plug.WAIT_MAX", 0.5)
+    fake.status["ztemperature_sensor"] = {"temperature": 42}
+    work(fake, 2, 2075)
+    heat(fake, powered, 30)
+    powered.post("/api/printer/power", json={"on": False})
+    work(fake, 1, 0)
+    wait_until(lambda: plug(powered)["on"] is False)
+    assert cuts(home) == 1
+
+
+def test_new_print_keeps_the_printer_on(powered: TestClient, home: FakeHome, fake: FakePrinter) -> None:
+    fake.status["ztemperature_sensor"] = {"temperature": 55}
+    work(fake, 2, 2075)
+    powered.post("/api/printer/power", json={"on": False})
+    assert powered.post("/api/printer/power/cancel").status_code == 204
+    assert not plug(powered)["stopping"]
+    powered.post("/api/printer/power", json={"on": False})
+    work(fake, 1, 0)
+    wait_until(lambda: not plug(powered)["after_print"])
+    work(fake, 2, 2901)
+    wait_until(lambda: "remise au travail" in plug(powered)["notice"])
     assert not cuts(home) and not plug(powered)["stopping"]
 
 

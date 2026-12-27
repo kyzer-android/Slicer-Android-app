@@ -2,21 +2,27 @@ package com.kyzer.slicer
 
 import com.kyzer.slicer.net.Api
 import com.kyzer.slicer.net.ApiError
+import com.kyzer.slicer.net.ModelTrays
+import com.kyzer.slicer.net.readConversion
 import com.kyzer.slicer.net.readFiles
 import com.kyzer.slicer.net.readHistory
 import com.kyzer.slicer.net.readModel
 import com.kyzer.slicer.net.readModelTrays
 import com.kyzer.slicer.net.readStatus
+import com.kyzer.slicer.net.readTray
 import com.kyzer.slicer.ui.absence
+import com.kyzer.slicer.ui.changeText
 import com.kyzer.slicer.ui.clock
 import com.kyzer.slicer.ui.duration
 import com.kyzer.slicer.ui.fanDown
 import com.kyzer.slicer.ui.fanUp
+import com.kyzer.slicer.ui.otherMaterial
 import com.kyzer.slicer.ui.present
 import com.kyzer.slicer.ui.pushProblem
 import com.kyzer.slicer.ui.shortStep
 import com.kyzer.slicer.ui.speedText
 import com.kyzer.slicer.ui.videoText
+import com.kyzer.slicer.ui.waiting
 import com.kyzer.slicer.ui.warning
 import org.json.JSONArray
 import org.json.JSONObject
@@ -112,9 +118,46 @@ class ReadersTest {
 
     @Test
     fun `l'extinction annonce ce qui va se passer`() {
-        assertTrue("180 °C" in warning(180.4, 50, answers = true))
-        assertTrue("tout de suite" in warning(49.0, 50, answers = true))
-        assertTrue("inconnue" in warning(null, 50, answers = false))
+        val plug = readStatus(JSONObject("{\"online\":true,\"plug\":{\"on\":true,\"limit\":50,\"chamber_limit\":40,\"stopping\":true,\"after_print\":true,\"chamber\":true}}")).plug!!
+        assertTrue("180 °C" in warning(180.4, plug, answers = true, working = false))
+        assertTrue("tout de suite" in warning(49.0, plug, answers = true, working = false))
+        assertTrue("inconnue" in warning(null, plug, answers = false, working = false))
+        assertTrue("L'impression continue" in warning(220.0, plug, answers = true, working = true))
+        assertTrue("chambre à 40 °C" in waiting(plug, 220.0, 45.0))
+        assertTrue("Maintenant : buse à 60 °C, chambre à 45 °C" in waiting(plug.copy(afterPrint = false), 60.0, 45.0))
+        assertFalse("chambre" in waiting(plug.copy(afterPrint = false, chamber = false), 60.0, 45.0))
+    }
+
+    private fun tray(id: Int, material: String) =
+        readTray(JSONObject("{\"tray_id\":$id,\"label\":\"A\",\"loaded\":true,\"material\":\"$material\",\"preset\":\"p\",\"direct\":${id == 99}}"))
+
+    private fun conversion(material: String, infill: Int, suggested: String) = readConversion(JSONObject(
+        "{\"material\":\"$material\",\"label\":\"$material\",\"firmness\":\"normal\",\"materials\":[\"$material\"],\"infill\":$infill,\"infill_before\":15," +
+            "\"walls\":3,\"walls_before\":2,\"changes\":[{\"label\":\"Motif\",\"before\":\"grille\",\"after\":\"gyroïde\"}],\"notes\":[],\"suggested\":$suggested}"))
+
+    @Test
+    fun `convertir change la bobine et garde ce qui a ete corrige`() {
+        val model = readModel(JSONObject("{\"id\":\"a\",\"kind\":\"3mf\",\"used_filaments\":[[0]],\"filaments\":[{\"slot\":0,\"colour\":\"#FFFFFF\",\"material\":\"PLA\"}]}"))
+        val trays = ModelTrays(true, listOf(tray(0, "PLA"), tray(3, "PETG"), tray(99, "TPU")), listOf(0))
+        val draft = Draft(model, trays, mapOf(0 to 3), textured = false)
+        assertEquals("PLA" to "PETG", otherMaterial(draft))
+        assertNull(otherMaterial(draft.copy(chosen = mapOf(0 to 0))))
+
+        val petg = draft.converted(conversion("PETG", 15, "[3]"))
+        assertEquals(listOf("15", "3", "grille → gyroïde"), listOf(petg.infill, petg.walls, changeText(petg.conversion!!.changes[0])))
+        assertTrue(petg.textured && petg.ready && !petg.direct)
+        // Même matière recalculée pour un autre plateau : la correction reste, le conseil suit.
+        val again = petg.copy(infill = "40", textured = false).converted(conversion("PETG", 20, "[3]"))
+        assertEquals("40" to "3", again.infill to again.walls)
+        assertFalse(again.textured)
+        assertEquals("20", petg.converted(conversion("PETG", 20, "[3]")).infill)
+
+        val tpu = again.converted(conversion("TPU", 20, "[99]"))
+        assertEquals("20", tpu.infill)
+        assertEquals(mapOf(0 to 99), tpu.chosen)
+        assertTrue(tpu.direct && tpu.ready)
+        // Pas de bobine de cette matière : rien n'est choisi, on ne peut pas trancher.
+        assertFalse(petg.converted(conversion("ABS", 15, "[null]")).ready)
     }
 
     @Test

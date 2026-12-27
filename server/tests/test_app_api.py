@@ -86,7 +86,7 @@ def test_preset_comes_from_the_spool(phone: TestClient, fake: FakePrinter) -> No
     fake.trays[0].update(filament_name="PLA Silk")
     fake.trays[1].update(brand="Marque X", filament_name="PLA mystère")
     phone.app.state.printer._full_refresh()
-    assert presets() == ["Elegoo PLA Silk @ECC2", "Generic PLA @Elegoo Centauri", None, "Elegoo PETG @ECC2"]
+    assert presets() == ["Elegoo PLA Silk @ECC2", "Generic PLA @Elegoo Centauri", None, "Elegoo PETG @ECC2", "Elegoo TPU 95A @ECC2"]
     assert phone.put("/api/trays/1/preset", json={"preset": "Elegoo PETG @ECC2"}).status_code == 400
     phone.put("/api/trays/1/preset", json={"preset": "Elegoo PLA @ECC2"})
     assert presets()[1] == "Elegoo PLA @ECC2"
@@ -97,7 +97,7 @@ def test_preset_comes_from_the_spool(phone: TestClient, fake: FakePrinter) -> No
 def test_last_trays_when_the_printer_is_off(phone: TestClient, fake: FakePrinter) -> None:
     phone.app.state.printer.stop()
     answer = phone.get("/api/trays").json()
-    assert answer["live"] is False and len(answer["trays"]) == 4
+    assert answer["live"] is False and len(answer["trays"]) == 5
 
 
 def test_closest_spool_is_suggested(phone: TestClient, fake: FakePrinter) -> None:

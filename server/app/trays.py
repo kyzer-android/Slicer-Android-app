@@ -11,10 +11,17 @@ from typing import Any
 from . import filaments, flush
 from .errors import AppError
 from .presets import PresetStore
-from .printer import Printer
+from .printer import DIRECT_TRAY, Printer
 from .store import Store
 
 Tray = dict[str, Any]
+
+# La bobine posée à côté, reliée à la tête sans passer par le CANVAS : c'est ainsi
+# qu'on imprime le TPU. L'imprimante ne sait rien d'elle.
+DIRECT: Tray = {
+    "canvas_id": None, "tray_id": DIRECT_TRAY, "label": "Directe", "loaded": True, "active": False,
+    "material": "TPU", "name": "TPU", "brand": "", "colour": "#808080", "direct": True,
+}
 
 
 class Trays:
@@ -26,7 +33,7 @@ class Trays:
         status = self.printer.status()
         live = bool(status["online"])
         trays = status["trays"] if live else self.store.last_trays()
-        return live, [self._with_preset(tray) for tray in trays]
+        return live, [self._with_preset(tray) for tray in [*trays, DIRECT]]
 
     def _with_preset(self, tray: Tray) -> Tray:
         if not tray["loaded"]:
@@ -75,11 +82,12 @@ class Trays:
             } for m in filaments.MATERIALS],
         }
 
-    def select(self, tray_ids: list[int | None]) -> list[Tray]:
+    def select(self, tray_ids: list[int | None], materials: tuple[str, ...] = ()) -> list[Tray]:
         """Les bobines choisies, une par couleur du modèle.
 
         Une couleur déclarée mais inutilisée n'a pas de bobine : elle reçoit la
-        première choisie, et `unused` interdit de l'imprimer.
+        première choisie, et `unused` interdit de l'imprimer. `materials` : les
+        seules matières permises, pour une pièce convertie.
         """
         first = next((t for t in tray_ids if t is not None), None)
         if first is None:
@@ -93,14 +101,26 @@ class Trays:
                 raise AppError(f"L'emplacement {tray['label']} est vide", 409)
             if not tray["preset"]:
                 raise AppError(f"Choisis d'abord un profil pour la bobine {tray['label']} ({tray['material']})", 409)
+            if materials and tray["material"].upper() not in materials:
+                raise AppError(
+                    f"Cette pièce est convertie en {'/'.join(materials)}, mais {tray['label']} contient du {tray['material']}", 409)
             picked.append({
                 **{k: tray[k] for k in ("tray_id", "label", "colour", "material", "name", "preset")}, "unused": unused})
+        if len({t["tray_id"] == DIRECT_TRAY for t in picked}) > 1:
+            raise AppError("La bobine directe s'imprime seule, sans celles du CANVAS", 409)
         return picked
 
-    def suggest(self, filaments: list[dict[str, Any]]) -> list[int | None]:
-        """Pour chaque couleur du modèle, la bobine la plus ressemblante."""
+    def suggest(self, filaments: list[dict[str, Any]], materials: tuple[str, ...] = ()) -> list[int | None]:
+        """Pour chaque couleur du modèle, la bobine la plus ressemblante.
+
+        `materials` : la matière d'une pièce convertie, à la place de celle du modèle.
+        """
         _, trays = self.current()
-        usable = [t for t in trays if t["loaded"] and t["preset"]]
+        if "TPU" in materials or (filaments and all(f["material"].upper() == "TPU" for f in filaments) and not materials):
+            return [DIRECT_TRAY] * max(len(filaments), 1)
+        usable = [t for t in trays if t["loaded"] and t["preset"] and t["tray_id"] != DIRECT_TRAY]
+        if materials:
+            usable = [t for t in usable if t["material"].upper() in materials]
 
         def best(filament: dict[str, Any]) -> int | None:
             same = [t for t in usable if t["material"].upper() == filament["material"].upper()] or usable

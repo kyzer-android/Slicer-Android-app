@@ -79,6 +79,7 @@ SPEED_MODES = {"silencieux": 0, "normal": 1, "sport": 2, "extreme": 3}
 FANS = {"piece": "fan", "auxiliaire": "aux_fan", "caisson": "box_fan"}
 TEMPERATURE_LIMITS = {"nozzle": ("extruder", 320), "bed": ("heater_bed", 110)}
 LAYOUTS = {"textured": "A", "smooth": "B"}
+DIRECT_TRAY = 99  # la bobine qui alimente la tête sans passer par le CANVAS
 LOADED = (1, 2)  # 1 : filament présent, 2 : bobine active
 
 CHUNK = 1024 * 1024
@@ -452,6 +453,7 @@ class Printer:
                 "remaining_s": self._remaining(job, machine),
             } if filename else None,
             "nozzle": _heater(raw.get("extruder")),
+            "filament": _detected(raw.get("extruder")),
             "bed": _heater(raw.get("heater_bed")),
             "chamber": chamber.get("temperature"),
             "fans": {name: _percent((fans.get(key) or {}).get("speed")) for name, key in FANS.items()},
@@ -461,6 +463,7 @@ class Printer:
             "homed": head.get("homed_axes", ""),
             "auto_refill": bool(canvas.get("auto_refill")),
             "trays": _trays(canvas),
+            "canvas": _connected(canvas),
         }
 
     def _remaining(self, job: dict[str, Any], machine: dict[str, Any]) -> int | None:
@@ -573,11 +576,14 @@ class Printer:
             tools = {int(c.get("t", 0)): str(c.get("name") or "") for c in detail.get("color_map") or []}
             tools = tools or {0: ""}
             trays = {t["tray_id"]: t for t in status["trays"]}
+            direct = DIRECT_TRAY in slot_map.values()
+            if direct or any(material.upper().startswith("TPU") for material in tools.values()):
+                self._check_direct(status, tools)
             if not trays and len(tools) > 1:
                 raise AppError("Ce fichier a plusieurs couleurs, mais aucune bobine n'est détectée", 409)
             if trays:
                 self._check_trays(tools, slot_map, trays, allow_material_mismatch)
-            config = {
+            config: dict[str, Any] = {
                 "slot_map": [
                     {"t": tool, "canvas_id": trays[slot_map[tool]]["canvas_id"], "tray_id": slot_map[tool]}
                     for tool in sorted(tools)
@@ -604,6 +610,26 @@ class Printer:
                 raise codes.LevelingNeeded(plate)
             reason = " ".join(f"{f['message']} (code {f['code']})" for f in found) or "Vérifie son écran."
             raise AppError(f"Commande acceptée, mais l'imprimante n'a pas démarré. {reason}", 504)
+
+    def check_direct(self) -> None:
+        """Refuse d'envoyer une pièce en TPU tant que l'imprimante voit le CANVAS."""
+        with self.exclusive():
+            self._check_direct(self._require_idle(), {0: "TPU"})
+
+    @staticmethod
+    def _check_direct(status: dict[str, Any], tools: dict[int, str]) -> None:
+        """Le TPU ne passe pas par le CANVAS.
+
+        Relié, celui-ci serait appelé au départ : l'imprimante couperait le TPU
+        pour charger une autre bobine.
+        """
+        if status["canvas"]:
+            raise AppError(
+                "Le CANVAS est encore branché. Éteins l'imprimante, débranche son câble, puis rallume-la.", 409)
+        if status["filament"] is False:
+            raise AppError("Aucun filament dans la tête. Charge le TPU depuis l'écran de l'imprimante.", 409)
+        if len(tools) > 1:
+            raise AppError("Ce fichier a plusieurs couleurs : sans le CANVAS, il ne peut pas s'imprimer.", 409)
 
     @staticmethod
     def _check_trays(
@@ -858,6 +884,16 @@ class _Exclusive:
 def _heater(data: dict[str, Any] | None) -> dict[str, Any]:
     data = data or {}
     return {"current": data.get("temperature"), "target": data.get("target")}
+
+
+def _detected(data: dict[str, Any] | None) -> bool | None:
+    """Du filament est-il dans la tête ? Rien si l'imprimante ne le dit pas."""
+    value = (data or {}).get("filament_detected")
+    return None if value is None else bool(value)
+
+
+def _connected(canvas: dict[str, Any]) -> bool:
+    return any(box.get("connected") for box in canvas.get("canvas_list") or [])
 
 
 def _percent(speed: Any) -> int | None:

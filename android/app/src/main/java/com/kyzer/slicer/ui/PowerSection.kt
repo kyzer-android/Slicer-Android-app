@@ -61,26 +61,37 @@ fun PowerSection(plug: PowerPlug, status: Status?, ui: Ui, model: SlicerViewMode
     if (plug.error.isNotEmpty()) Warning(plug.error)
     if (plug.notice.isNotEmpty()) Muted(plug.notice)
     if (plug.stopping) {
-        Text("Refroidissement, extinction à ${plug.limit} °C", fontWeight = FontWeight.Medium)
-        Muted("Buse à ${degrees(nozzle)} °C. Tu peux fermer l'appli.")
+        Text(
+            if (plug.afterPrint) "Extinction après l'impression" else "Refroidissement avant extinction",
+            fontWeight = FontWeight.Medium,
+        )
+        Muted(waiting(plug, nozzle, status?.chamber))
         PlainButton("Annuler l'extinction", Modifier.fillMaxWidth(), ui.busy == null) { model.command("power/cancel") }
     } else {
-        val possible = status == null || status.idle
-        PlainButton("Éteindre l'imprimante", Modifier.fillMaxWidth(), possible && plug.error.isEmpty() && ui.busy == null) { asking = true }
-        if (!possible) Muted("Possible dès que l'imprimante aura fini.")
+        PlainButton("Éteindre l'imprimante", Modifier.fillMaxWidth(), plug.error.isEmpty() && ui.busy == null) { asking = true }
     }
     if (asking) {
-        ConfirmDialog("Éteindre l'imprimante ?", warning(nozzle, plug.limit, status != null), if (status == null) "Couper quand même" else "Éteindre", { asking = false }) {
+        val working = status != null && !status.idle
+        ConfirmDialog("Éteindre l'imprimante ?", warning(nozzle, plug, status != null, working), if (status == null) "Couper quand même" else "Éteindre", { asking = false }) {
             model.power(false, force = status == null)
         }
     }
 }
 
 /** Ce qui va se passer, avant de confirmer. */
-fun warning(nozzle: Double?, limit: Int, answers: Boolean): String = when {
+fun warning(nozzle: Double?, plug: PowerPlug, answers: Boolean, working: Boolean): String = when {
     !answers -> "Elle ne répond pas : la température de la buse est inconnue. Vérifie qu'aucune impression n'est en cours et que la buse " +
         "est froide. La couper chaude peut la boucher."
+    working -> "L'impression continue. L'imprimante s'éteindra toute seule après, quand la buse sera à ${plug.limit} °C et la chambre à ${plug.chamberLimit} °C."
     nozzle == null -> "L'imprimante s'éteindra dès que sa buse sera froide."
-    nozzle > limit -> "La buse est à ${degrees(nozzle)} °C. L'imprimante s'éteindra toute seule quand elle sera à $limit °C."
+    nozzle > plug.limit -> "La buse est à ${degrees(nozzle)} °C. L'imprimante s'éteindra toute seule quand elle sera à ${plug.limit} °C."
     else -> "La buse est froide : l'imprimante sera coupée tout de suite."
+}
+
+/** Ce que l'extinction demandée attend encore. */
+fun waiting(plug: PowerPlug, nozzle: Double?, chamber: Double?): String {
+    val targets = "buse à ${plug.limit} °C" + if (plug.chamber) " et chambre à ${plug.chamberLimit} °C" else ""
+    val now = "buse à ${degrees(nozzle)} °C" + if (plug.chamber && chamber != null) ", chambre à ${degrees(chamber)} °C" else ""
+    return if (plug.afterPrint) "L'imprimante finit, refroidit ($targets), puis s'éteint. Tu peux fermer l'appli."
+    else "Extinction avec $targets. Maintenant : $now. Tu peux fermer l'appli."
 }

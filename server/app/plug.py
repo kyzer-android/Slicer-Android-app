@@ -2,7 +2,8 @@
 
 Le serveur parle au MQTT de Home Assistant (l'add-on Mosquitto). Couper une buse
 chaude arrête son ventilateur et peut la boucher : l'extinction attend donc
-qu'elle ait refroidi, et n'est jamais faite pendant une impression.
+qu'elle ait refroidi. Demandée pendant une impression, elle attend aussi la fin
+de celle-ci et le refroidissement de la chambre.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import logging
 import random
 import threading
 import time
+from dataclasses import dataclass, field
 from typing import Any
 
 import paho.mqtt.client as mqtt
@@ -23,12 +25,22 @@ from .store import Store
 LOG = logging.getLogger("plug")
 
 COOL = 50  # °C : la buse ne risque plus rien sans son ventilateur
+CHAMBER_COOL = 40
 WATCH = 5
 WAIT_MAX = 90 * 60
 STARTING = 4 * 60  # au-delà, une imprimante muette est vraiment hors ligne
 REPLY = 6
 PORT = 1883
 DEVICES = "+/bridge/devices"
+
+
+@dataclass(eq=False)
+class Order:
+    """Une extinction demandée, qui attend le bon moment."""
+
+    working: bool  # l'impression en cours n'est pas finie
+    chamber: bool  # attendre aussi que la chambre ait refroidi
+    since: float = field(default_factory=time.monotonic)  # début du refroidissement
 
 
 class ForceNeeded(AppError):
@@ -73,7 +85,7 @@ class Plug:
         self._on: bool | None = None
         self._reachable = True
         self._started_at: float | None = None
-        self._stopping_since: float | None = None
+        self._order: Order | None = None
         self._notice = ""
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -105,7 +117,7 @@ class Plug:
         with self._lock:
             self._found, self._error, self._notice = {}, "", ""
             self._on, self._reachable = None, True
-            self._started_at = self._stopping_since = None
+            self._started_at = self._order = None
             self._listed.clear()
             config = self.store.plug
             if not config["host"] or self._stop.is_set():
@@ -194,7 +206,7 @@ class Plug:
             self._notice = ""
             self.printer.expect(True)
         elif not on:
-            self._started_at = self._stopping_since = None
+            self._started_at = self._order = None
             self.printer.expect(False)
 
     # ── État ────────────────────────────────────────────────────────────────
@@ -221,7 +233,9 @@ class Plug:
             return {
                 "name": (self._plug or {}).get("name", ""), "on": self._on, "error": self._problem(),
                 "starting": bool(starting and self._on and not self.printer.online),
-                "stopping": self._stopping_since is not None, "limit": COOL, "notice": self._notice,
+                "stopping": self._order is not None, "limit": COOL, "chamber_limit": CHAMBER_COOL,
+                "after_print": bool(self._order and self._order.working),
+                "chamber": bool(self._order and self._order.chamber), "notice": self._notice,
             }
 
     def choices(self) -> dict[str, Any]:
@@ -243,7 +257,7 @@ class Plug:
 
     def turn_on(self) -> None:
         with self._lock:
-            self._stopping_since, self._notice = None, ""
+            self._order, self._notice = None, ""
         self._send(True)
         if not self.printer.online:
             with self._lock:
@@ -251,9 +265,13 @@ class Plug:
             self.printer.expect(True)
 
     def turn_off(self, force: bool = False) -> None:
-        """Coupe maintenant si la buse est froide, sinon dès qu'elle l'est."""
+        """Coupe maintenant si la buse est froide, sinon dès qu'elle l'est.
+
+        Pendant une impression, attend qu'elle soit finie, puis que la buse et la
+        chambre aient refroidi.
+        """
         with self._lock:
-            self._stopping_since, self._notice = None, ""
+            self._order, self._notice = None, ""
             if problem := self._problem():
                 raise AppError(problem, 503)
         if not self.printer.online:
@@ -262,27 +280,35 @@ class Plug:
                     "L'imprimante ne répond pas : la température de la buse est inconnue.", 409)
             self._send(False)
             return
+        if not self.printer.fresh().get("idle"):
+            with self._lock:
+                self._order = Order(working=True, chamber=True)
+            LOG.info("extinction demandée pour la fin de l'impression")
+            return
         if self._cut_when_cool():
             return
-        # Sans cela, une buse préchauffée ne refroidirait jamais.
+        self._stop_heating()
+        with self._lock:
+            self._order = Order(working=False, chamber=False)
+        LOG.info("extinction demandée, la buse refroidit")
+
+    def _stop_heating(self) -> None:
+        """Sans cela, une buse préchauffée ne refroidirait jamais."""
         for part in ("nozzle", "bed"):
             self.printer.set_temperature(part, 0)
-        with self._lock:
-            self._stopping_since = time.monotonic()
-        LOG.info("extinction demandée, la buse refroidit")
 
     def cancel(self, reason: str = "") -> None:
         with self._lock:
-            if self._stopping_since is None:
+            if self._order is None:
                 return
-            self._stopping_since = None
+            self._order = None
             self._notice = f"Extinction annulée : {reason}." if reason else ""
         LOG.info("extinction annulée %s", reason)
 
-    def _cut_when_cool(self, since: float | None = None) -> bool:
+    def _cut_when_cool(self, order: Order | None = None) -> bool:
         """Vérifie et coupe sans qu'une impression puisse se glisser entre les deux."""
         with self.printer.exclusive():
-            if since != self._stopping_since:
+            if order is not self._order:
                 return False  # annulée entre-temps
             status = self.printer.fresh()
             if not status.get("idle"):
@@ -292,6 +318,9 @@ class Plug:
             if not isinstance(nozzle, (int, float)):
                 raise AppError("L'imprimante ne donne pas la température de la buse. Réessaie.", 502)
             if nozzle > COOL:
+                return False
+            # La chambre chaude ne risque rien : par forte chaleur, elle ne bloque pas l'extinction sans fin.
+            if order and order.chamber and (status["chamber"] or 0) > CHAMBER_COOL and not self._too_long(order):
                 return False
             self._send(False)
             return True
@@ -312,21 +341,40 @@ class Plug:
 
     def _run(self) -> None:
         while not self._stop.wait(WATCH):
-            since = self._stopping_since
-            if since is not None:
+            order = self._order
+            if order is not None:
                 try:
-                    self._watch(since)
+                    self._watch(order)
                 except AppError as err:
                     LOG.warning("extinction en attente : %s", err)  # on réessaie au tour suivant
 
-    def _watch(self, since: float) -> None:
-        if time.monotonic() - since > WAIT_MAX:
-            self.cancel("la buse n'a pas refroidi à temps")
-        elif self.printer.online:
+    @staticmethod
+    def _too_long(order: Order) -> bool:
+        return time.monotonic() - order.since > WAIT_MAX
+
+    def _watch(self, order: Order) -> None:
+        if order.working:
+            self._watch_print(order)
+            return
+        if self.printer.online:
             status = self.printer.fresh()
-            if not status.get("idle"):
+            # Après une impression, la machine peut encore créer le timelapse.
+            if not status.get("idle") and (status.get("printing") or not order.chamber):
                 self.cancel("l'imprimante s'est remise au travail")
-            elif (status["nozzle"]["target"] or 0) > 0:
+                return
+            if (status["nozzle"]["target"] or 0) > 0:
                 self.cancel("la buse a été remise en chauffe")
-            else:
-                self._cut_when_cool(since)
+                return
+            if status.get("idle") and self._cut_when_cool(order):
+                return
+        if self._too_long(order):
+            self.cancel("la buse n'a pas refroidi à temps")
+
+    def _watch_print(self, order: Order) -> None:
+        """Attend la fin de l'impression, même arrêtée ou longtemps en pause."""
+        if not self.printer.online or not self.printer.fresh().get("idle"):
+            return
+        self._stop_heating()
+        with self._lock:
+            order.since, order.working = time.monotonic(), False
+        LOG.info("impression finie, la chambre refroidit avant l'extinction")

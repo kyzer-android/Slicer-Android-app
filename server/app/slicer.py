@@ -25,10 +25,11 @@ import uuid
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from . import flush, project3mf, thumbnail
+from . import bambu, conversion, flush, project3mf, shape, thumbnail
 from .config import Settings
 from .errors import AppError
 from .presets import PresetStore
+from .printer import DIRECT_TRAY
 from .store import Store
 
 LOG = logging.getLogger("slicer")
@@ -168,6 +169,23 @@ class JobStore:
             raise AppError("Pas d'aperçu pour ce modèle", 404)
         return png
 
+    def conversion(
+        self, model_id: str, material: str, firmness: str = "normal", plate_index: int = 1, process: str | None = None,
+        orient: bool = False, infill: int | None = None, walls: int | None = None,
+    ) -> conversion.Plan:
+        """Les réglages à changer pour imprimer ce plateau dans une autre matière."""
+        info, path = self.model(model_id)
+        if info["kind"] == "3mf":
+            if not 1 <= plate_index <= info["plates"]:
+                raise AppError(f"Ce projet contient {info['plates']} plateau(x)")
+            before, size = project3mf.effective(path, self.presets, self.settings.printer_model, plate_index)
+        else:
+            if not process:
+                raise AppError("Choisis un profil d'impression pour ce STL")
+            before, size = self.presets.require("process", process), shape.of_stl(path, orient)
+        bed = bambu.bed(self.presets.resolve("machine", self.settings.machine))
+        return conversion.plan(material, firmness, before, size, bed, infill, walls)
+
     # ── Travaux ─────────────────────────────────────────────────────────────
 
     def create_job(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -189,6 +207,10 @@ class JobStore:
                 raise AppError("Choisis un profil d'impression pour ce STL")
             self.presets.require("process", request["process"])
             self._overrides(request.get("overrides") or {})
+        if wanted := request.get("conversion"):
+            request["settings"] = self.conversion(
+                request["model_id"], plate_index=request["plate_index"], process=request.get("process"),
+                orient=bool(request.get("orient")), **wanted).settings
         job_id = _new_id()
         job = {
             "id": job_id, "state": "queued", "created": int(time.time()),
@@ -277,6 +299,7 @@ class JobStore:
         out.mkdir(parents=True)
         (work / "datadir").mkdir()
         plate_index = request["plate_index"]
+        direct = any(tray["tray_id"] == DIRECT_TRAY for tray in request.get("trays") or [])
         filaments = [self.presets.require("filament", name) for name in request["filaments"]]
         base = [
             "--debug", "5", "--datadir", str(work / "datadir"),
@@ -287,7 +310,8 @@ class JobStore:
             expected, notes = project3mf.prepare(
                 model, project, self.presets, self.settings.printer_model, filaments, request["plate"],
                 request.get("colours"),
-                flush.load_rules(self.settings.system_profiles, self.settings.machine))
+                flush.load_rules(self.settings.system_profiles, self.settings.machine),
+                request.get("settings"), direct)
             args = [*base, str(project)]
         else:
             notes = []
@@ -309,6 +333,11 @@ class JobStore:
             LOG.warning("tour de purge oubliée par le slicer, on recommence")
         else:
             raise AppError("Le slicer oublie la tour de purge de cette pièce multicolore. Réessaie.")
+        if direct:
+            if tools != [0]:
+                raise AppError("Le slicer a gardé plusieurs couleurs dans cette pièce : elle ne peut pas s'imprimer en TPU.")
+            if not forget_canvas(result):
+                raise AppError("Départ du G-code inattendu : la bobine directe n'a pas pu être préparée")
         warnings = notes + self._verify(expected, final, len(tools))
         warnings += self._embed_preview(folder, result, info, model, plate_index, filaments[0], request)
         if not level_part_every_time(result):
@@ -324,6 +353,7 @@ class JobStore:
         machine = self.presets.resolve("machine", self.settings.machine)
         process = self.presets.require("process", request["process"])
         process.update(self._overrides(request.get("overrides") or {}))
+        process.update(request.get("settings") or {})
         for preset in (process, filament):
             preset["compatible_printers"] = [self.settings.machine]
             preset["compatible_printers_condition"] = ""
@@ -530,6 +560,31 @@ def level_part_every_time(path: Path) -> bool:
             shutil.copyfileobj(src, dst, 1024 * 1024)
     tmp.replace(path)
     return True
+
+
+def forget_canvas(path: Path) -> bool:
+    """Fait oublier à l'imprimante les bobines de la dernière impression.
+
+    Elle garde leur table en mémoire. Au premier appel de filament (M6211), elle
+    chercherait donc à reprendre une bobine du CANVAS débranché et s'arrêterait
+    en erreur 1210. Son écran envoie la même commande avant une impression
+    lancée sans le CANVAS.
+    """
+    tmp = path.with_suffix(".tmp")
+    done = False
+    with path.open("rb") as src, tmp.open("wb") as dst:
+        for line in src:
+            if line.startswith(b"M6211 "):
+                dst.write(b"CANVAS_SET_COLOR_TABLE T= CHANNEL=\n" + line)
+                done = True
+                break
+            dst.write(line)
+        shutil.copyfileobj(src, dst, 1024 * 1024)
+    if done:
+        tmp.replace(path)
+    else:
+        tmp.unlink()
+    return done
 
 
 def read_tools(path: Path) -> list[int]:

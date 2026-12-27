@@ -89,6 +89,7 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
             TraysSection(draft, ui, model)
             draft.model.creator?.let { CreatorSection(it, draft) }
             if (!draft.model.project) StlSection(draft, ui, model)
+            draft.conversion?.let { ConversionSection(it, draft, ui, model) }
             Section("Options") {
                 PlateChoice(draft.textured, !draft.slicing) { value -> model.adjust { it.copy(textured = value) } }
                 SwitchRow("Timelapse", draft.timelapse) { value -> model.setLaunch { it.copy(timelapse = value) } }
@@ -241,8 +242,15 @@ private fun TraysSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Section
             PlainButton("Choisir un profil") { model.needPresets(); preset = tray }
         }
     }
+    val conversion = draft.conversion
+    if (conversion != null) {
+        if (draft.slots.any { draft.chosen[it] == null }) Warning("Aucune bobine de ${conversion.label} dans le CANVAS.")
+    } else {
+        otherMaterial(draft)?.let { (wanted, loaded) -> Warning("Modèle prévu pour du $wanted, bobine en $loaded. « Convertir » adapte ses réglages.") }
+    }
     picking?.let { slot ->
-        TraySheet(trays.trays, draft.chosen[slot], { picking = null }) { tray ->
+        val offered = trays.trays.filter { conversion?.accepts(it) ?: true }
+        TraySheet(offered, draft.chosen[slot], { picking = null }) { tray ->
             picking = null
             // Garder la même bobine ne doit pas faire perdre le tranchage.
             if (tray.id != draft.chosen[slot]) model.adjust { it.copy(chosen = it.chosen + (slot to tray.id)) }
@@ -300,16 +308,21 @@ private fun StlSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Section("
     if (picking) {
         PickDialog("Profil d'impression", process, process.firstOrNull { it.name == draft.process }, { it.name.substringBefore(" @") }, { picking = false }) { choice ->
             picking = false
-            model.adjust { it.copy(process = choice.name) }
+            model.adjustShape { it.copy(process = choice.name) }
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        NumberField("Remplissage (%)", draft.infill, 100, Modifier.weight(1f)) { value -> model.adjust { it.copy(infill = value) } }
-        NumberField("Parois", draft.walls, 20, Modifier.weight(1f)) { value -> model.adjust { it.copy(walls = value) } }
+    if (draft.conversion == null) {
+        InfillAndWalls(draft, model)
+        Muted("Laisse vide pour garder les valeurs du profil.")
     }
-    Muted("Laisse vide pour garder les valeurs du profil.")
     SwitchRow("Supports", draft.supports, detail = "Pour les parties dans le vide") { value -> model.adjust { it.copy(supports = value) } }
-    SwitchRow("Orienter automatiquement", draft.orient) { value -> model.adjust { it.copy(orient = value) } }
+    SwitchRow("Orienter automatiquement", draft.orient) { value -> model.adjustShape { it.copy(orient = value) } }
+}
+
+@Composable
+fun InfillAndWalls(draft: Draft, model: SlicerViewModel) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    NumberField("Remplissage (%)", draft.infill, 100, Modifier.weight(1f)) { value -> model.adjust { it.copy(infill = value) } }
+    NumberField("Parois", draft.walls, 20, Modifier.weight(1f)) { value -> model.adjust { it.copy(walls = value) } }
 }
 
 @Composable
@@ -331,6 +344,7 @@ private fun Action(draft: Draft, ui: Ui, model: SlicerViewModel) {
         job == null || job.failed -> {
             if (job != null) Section { Warning(job.error) }
             if (!draft.ready) Muted("Choisis d'abord une bobine pour chaque couleur.")
+            ConvertButton(draft, ui, model)
             MainButton("Trancher", draft.ready && ui.busy == null, model::slice)
         }
         draft.slicing -> Section {
@@ -356,12 +370,17 @@ private fun Launching(draft: Draft, ui: Ui, model: SlicerViewModel) {
     if (!ready) Muted(if (status != null && present(status)) "L'imprimante est occupée : ${step(status).lowercase()}." else "Imprimante : ${absence(status).lowercase()}.")
     MainButton("Imprimer", ready && launch != null && ui.busy == null) { confirm = true }
     PlainButton("Enregistrer le G-code", Modifier.fillMaxWidth(), ui.busy == null, onClick = model::saveGcode)
-    if (confirm) LaunchDialog(draft.job?.stats?.seconds, draft.job?.stats?.grams, draft.textured, { confirm = false }) { model.launchPrint() }
+    if (confirm) LaunchDialog(draft.job?.stats?.seconds, draft.job?.stats?.grams, draft.textured, draft.direct, ui, { confirm = false }) { model.launchPrint() }
 }
 
+/** La dernière vérification avant de lancer. [direct] : le filament ne passe pas par le CANVAS, qui doit alors être débranché. */
 @Composable
-fun LaunchDialog(seconds: Int?, grams: Double?, textured: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) = ConfirmDialog(
-    "Lancer l'impression ?",
-    "Durée ${duration(seconds)}, ${grams(grams)} de filament. Vérifie que le plateau est vide, et que la face posée est ${if (textured) "la texturée" else "la lisse"}.",
-    "Imprimer", onDismiss, onConfirm,
-)
+fun LaunchDialog(seconds: Int?, grams: Double?, textured: Boolean, direct: Boolean, ui: Ui, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    if (direct && ui.status?.canvas == true) return UnplugDialog(onDismiss)
+    ConfirmDialog(
+        "Lancer l'impression ?",
+        "Durée ${duration(seconds)}, ${grams(grams)} de filament. Vérifie que le plateau est vide, et que la face posée est ${if (textured) "la texturée" else "la lisse"}." +
+            if (direct) "\n\nCANVAS débranché : c'est bon. Vérifie aussi que le TPU va droit à la tête par l'adaptateur, qu'il sort bien de la buse, et que le capot est retiré." else "",
+        "Imprimer", onDismiss, onConfirm,
+    )
+}
