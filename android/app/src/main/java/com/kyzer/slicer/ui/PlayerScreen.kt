@@ -135,7 +135,7 @@ fun PlayerScreen(video: Video, busy: String?, snackbar: SnackbarHostState, onSav
                         enabled = length > 0 && !unreadable,
                         valueRange = 0f..length.toFloat().coerceAtLeast(1f),
                         onValueChangeFinished = { dragging = false },
-                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Palette.BrightBlue, inactiveTrackColor = Color(0xFF4A4A50)),
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Palette.AccentBright, inactiveTrackColor = Color(0xFF4A4A50)),
                     )
                     Muted(clock((length + 500) / 1000))
                 }

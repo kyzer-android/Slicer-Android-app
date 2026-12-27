@@ -82,7 +82,7 @@ fun SlicerApp(model: SlicerViewModel) = SlicerTheme {
                             icon = { Icon(painterResource(icon), contentDescription = null) },
                             label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Palette.BlueText, selectedTextColor = Palette.BlueText, indicatorColor = Color.Transparent,
+                                selectedIconColor = Palette.AccentText, selectedTextColor = Palette.AccentText, indicatorColor = Color.Transparent,
                                 unselectedIconColor = Palette.Muted, unselectedTextColor = Palette.Muted,
                             ),
                         )
@@ -101,6 +101,7 @@ fun SlicerApp(model: SlicerViewModel) = SlicerTheme {
                 }
             }
         }
+        ui.details?.let { SpoolDetails(it, ui.status?.idle == true, ui.busy == null, model) }
         ui.change?.let { SpoolSheet(it, ui, model) }
         // Par-dessus le reste : en le fermant, on retrouve l'historique là où on l'avait laissé.
         ui.video?.let { PlayerScreen(it, ui.busy, snackbar, model::saveVideo, model::closeVideo) }
@@ -132,7 +133,7 @@ private fun TopStatus(ui: Ui) {
                     }
                 }
             }
-            if (ui.busy != null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.BrightBlue, trackColor = Palette.Control)
+            if (ui.busy != null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.AccentBright, trackColor = Palette.Control)
         }
     }
 }
@@ -164,7 +165,7 @@ private fun UpdateScreen(state: UpdateState, onUpdate: () -> Unit) = Surface(Mod
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp),
         Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
-        Icon(painterResource(R.drawable.ic_download), contentDescription = null, Modifier.size(48.dp), tint = Palette.BlueText)
+        Icon(painterResource(R.drawable.ic_download), contentDescription = null, Modifier.size(48.dp), tint = Palette.AccentText)
         Text("Mise à jour nécessaire", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         val (text, error) = when (state) {
             is UpdateState.Required -> "Version ${state.version.name}, à installer avant de continuer." to state.error
@@ -175,7 +176,7 @@ private fun UpdateScreen(state: UpdateState, onUpdate: () -> Unit) = Surface(Mod
         Text(text, color = Palette.Muted, textAlign = TextAlign.Center)
         if (error != null) Warning(error)
         if (state is UpdateState.Downloading) {
-            LinearProgressIndicator({ state.percent / 100f }, Modifier.fillMaxWidth(), color = Palette.BrightBlue, trackColor = Palette.Control)
+            LinearProgressIndicator({ state.percent / 100f }, Modifier.fillMaxWidth(), color = Palette.AccentBright, trackColor = Palette.Control)
         } else {
             MainButton("Installer", state is UpdateState.Required || (state is UpdateState.Ready && !state.installing), onUpdate)
         }
@@ -190,7 +191,7 @@ private fun UpdateBanner(state: UpdateState, onUpdate: () -> Unit) {
         is UpdateState.Ready -> (state.error ?: "Mise à jour prête") to if (state.installing) null else "Installer"
         else -> return
     }
-    Surface(color = Palette.BlueTint, contentColor = Palette.Text) {
+    Surface(color = Palette.AccentTint, contentColor = Palette.Text) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text(text, Modifier.weight(1f).padding(vertical = 12.dp))
             if (action != null) TextButton(onUpdate) { Text(action) }

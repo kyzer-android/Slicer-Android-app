@@ -114,5 +114,5 @@ private fun CameraLine(onShow: () -> Unit) = Row(
 ) {
     Icon(painterResource(R.drawable.ic_monitor), contentDescription = null, Modifier.size(22.dp), tint = Palette.Muted)
     Text("Caméra", Modifier.weight(1f))
-    Text("Afficher", color = Palette.BlueText, fontWeight = FontWeight.Medium)
+    Text("Afficher", color = Palette.AccentText, fontWeight = FontWeight.Medium)
 }

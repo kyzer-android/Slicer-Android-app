@@ -108,7 +108,7 @@ fun PieceSection(
 
 @Composable
 private fun Figure(value: String, label: String, modifier: Modifier) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-    Text(value, color = Palette.BlueText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    Text(value, color = Palette.AccentText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
     Muted(label)
 }
 
@@ -281,7 +281,7 @@ private fun Action(draft: Draft, ui: Ui, model: SlicerViewModel) {
         }
         draft.slicing -> Section {
             Text(if (job.state == "queued") "En attente du slicer…" else "Tranchage en cours…")
-            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.BrightBlue, trackColor = Palette.Control)
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.AccentBright, trackColor = Palette.Control)
         }
         else -> Launching(draft, ui, model)
     }

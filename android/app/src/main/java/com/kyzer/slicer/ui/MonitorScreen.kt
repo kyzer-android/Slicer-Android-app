@@ -84,10 +84,10 @@ private fun Progress(job: PrintJob, status: Status, ui: Ui, model: SlicerViewMod
             Text(job.filename.removeSuffix(".gcode"), fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 step(status),
-                Modifier.clip(MaterialTheme.shapes.small).background(Color(0xFF0C3A63)).padding(horizontal = 10.dp, vertical = 4.dp),
-                color = Color(0xFF7CC0FF), fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                Modifier.clip(MaterialTheme.shapes.small).background(Palette.AccentTint).padding(horizontal = 10.dp, vertical = 4.dp),
+                color = Color(0xFF8ADFD7), fontSize = 13.sp, fontWeight = FontWeight.Medium,
             )
-            Text("${job.progress} %", color = Palette.BlueText, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+            Text("${job.progress} %", color = Palette.AccentText, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (status.paused) {
@@ -99,7 +99,7 @@ private fun Progress(job: PrintJob, status: Status, ui: Ui, model: SlicerViewMod
         }
     }
     Box(Modifier.fillMaxWidth().height(8.dp).clip(MaterialTheme.shapes.small).background(Palette.Control)) {
-        Box(Modifier.fillMaxWidth((job.progress / 100f).coerceIn(0f, 1f)).height(8.dp).clip(MaterialTheme.shapes.small).background(Palette.BrightBlue))
+        Box(Modifier.fillMaxWidth((job.progress / 100f).coerceIn(0f, 1f)).height(8.dp).clip(MaterialTheme.shapes.small).background(Palette.AccentBright))
     }
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
         Text("Couche ${job.layer ?: "–"} / ${job.layers ?: "–"}")

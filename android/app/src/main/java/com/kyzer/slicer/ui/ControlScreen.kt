@@ -151,7 +151,7 @@ private fun FanRow(label: String, percent: Int, onChange: (Int) -> Unit) {
                 .toggleable(shown > 0, role = Role.Switch) { on -> wanted = if (on) last else 0 }
                 .semantics { contentDescription = "Ventilateur $label" },
             Alignment.Center,
-        ) { BlueSwitch(shown > 0) }
+        ) { AccentSwitch(shown > 0) }
     }
 }
 

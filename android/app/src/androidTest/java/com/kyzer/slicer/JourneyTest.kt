@@ -17,6 +17,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -145,15 +146,23 @@ class JourneyTest {
         confirm("Arrêter")
         wait("Aucune impression en cours")
 
-        // La buse contient encore du fil : il en sort avant qu'on puisse retirer une bobine.
+        // La bobine 2 est encore dans la buse : son fil en sort avant qu'on puisse la retirer.
         press("Changer de filament")
-        wait("Tu peux retirer le fil", 30)
+        wait("Quelle bobine")
+        rule.onAllNodes(hasContentDescription("Bobine 2", substring = true)).onLast().performClick()
+        wait("Tu peux retirer la bobine 2", 30)
         picture("08b-changer-filament")
-        rule.onNode(hasContentDescription("Fermer")).performClick()
-        rule.waitForIdle()
-        rule.onNode(hasContentDescription("Bobine 1", substring = true)).performClick()
-        wait("Profil de tranchage")
-        picture("08c-bobine")
+        press("Bobine insérée")
+        wait("Lire la puce RFID")
+        press("Matière")
+        press("PLA")
+        picture("08c-types")
+        press("PLA Matte")
+        press("Enregistrer")
+        rule.waitUntilDoesNotExist(hasText("Lire la puce RFID"), 20_000)
+        rule.onNode(hasContentDescription("Bobine 2", substring = true)).performScrollTo().performClick()
+        wait("PLA Matte")
+        picture("08d-details")
         rule.onNode(hasContentDescription("Fermer")).performClick()
         tab("Fichiers")
         rule.waitUntilAtLeastOneExists(hasContentDescription("Supprimer", substring = true), 20_000)

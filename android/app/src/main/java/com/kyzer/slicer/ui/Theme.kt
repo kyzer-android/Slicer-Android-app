@@ -27,10 +27,12 @@ object Palette {
     val Text = Color(0xFFF2F2F4)
     val Muted = Color(0xFFB4B4BA)
     val Disabled = Color(0xFF85858C)
-    val Blue = Color(0xFF0A78D6)
-    val BrightBlue = Color(0xFF0A84E8)
-    val BlueText = Color(0xFF4AA8FF)
-    val BlueTint = Color(0xFF1D3347)
+
+    /** Vert canard : les boutons, les traits et interrupteurs, les textes, les fonds. */
+    val Accent = Color(0xFF0B7A75)
+    val AccentBright = Color(0xFF19B0A5)
+    val AccentText = Color(0xFF3FC9BE)
+    val AccentTint = Color(0xFF14393A)
     val GreenTint = Color(0xFF17382A)
     val Green = Color(0xFF35C274)
     val GreenText = Color(0xFF5FD394)
@@ -39,11 +41,11 @@ object Palette {
 }
 
 private val Colours = darkColorScheme(
-    primary = Palette.BlueText,
-    onPrimary = Color(0xFF04213D),
-    primaryContainer = Palette.BlueTint,
+    primary = Palette.AccentText,
+    onPrimary = Color(0xFF05211F),
+    primaryContainer = Palette.AccentTint,
     onPrimaryContainer = Palette.Text,
-    secondaryContainer = Palette.BlueTint,
+    secondaryContainer = Palette.AccentTint,
     onSecondaryContainer = Palette.Text,
     background = Palette.Background,
     onBackground = Palette.Text,

@@ -88,6 +88,8 @@ data class Ui(
     val history: List<HistoryEntry>? = null,
     val reprint: Reprint? = null,
     val settings: ServerSettings? = null,
+    /** La bobine dont la fiche est ouverte. */
+    val details: Tray? = null,
     val change: SpoolChange? = null,
     val catalogue: Catalogue? = null,
     val test: PrinterTest? = null,
@@ -324,24 +326,41 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ Changement de filament
 
-    /** S'il y a du fil dans la buse, on le sort d'abord ; sinon n'importe quelle bobine peut être retirée. */
+    /** Première étape : quelle bobine ? */
     fun changeSpool() {
         act("Lecture des bobines…") { api ->
             loadCatalogue(api)
             val trays = api.followTrays()
-            val loaded = trays.any { it.active }
-            if (loaded) api.command("unload")
-            _ui.update { it.copy(change = SpoolChange(if (loaded) SpoolStep.Unloading else SpoolStep.Remove, trays)) }
+            _ui.update { it.copy(change = SpoolChange(SpoolStep.Choose, trays)) }
         }
     }
+
+    fun pickSpool(tray: Tray) {
+        act(if (tray.active) "Déchargement…" else "Préparation…") { api ->
+            if (tray.active) api.command("unload")
+            _ui.update { it.copy(change = it.change?.pick(tray)) }
+        }
+    }
+
+    fun spoolInserted() = _ui.update { it.copy(change = it.change?.inserted(it.catalogue)) }
+
+    /** La fiche d'une bobine, à lire seulement : possible aussi pendant une impression. */
+    fun showSpool(tray: Tray) {
+        act("Lecture de la bobine…") { api ->
+            val shown = api.trays().second.firstOrNull { it.id == tray.id && it.loaded } ?: throw ApiError("Cet emplacement est vide")
+            _ui.update { it.copy(details = shown) }
+        }
+    }
+
+    fun closeDetails() = _ui.update { it.copy(details = null) }
 
     /** Corrige la fiche d'une bobine déjà en place. */
     fun describeSpool(tray: Tray) {
         act("Lecture des bobines…") { api ->
             val catalogue = loadCatalogue(api)
-            val trays = api.followTrays()
-            val now = trays.firstOrNull { it.id == tray.id && it.loaded } ?: throw ApiError("Cet emplacement est vide")
-            _ui.update { it.copy(change = SpoolChange(SpoolStep.Describe, trays, form = describe(now, catalogue))) }
+            val change = SpoolChange(SpoolStep.Describe, api.followTrays(), tray.id)
+            if (change.tray?.loaded != true) throw ApiError("Cet emplacement est vide")
+            _ui.update { it.copy(details = null, change = change.inserted(catalogue)) }
         }
     }
 

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,14 +24,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,7 +68,9 @@ import com.kyzer.slicer.SpoolChange
 import com.kyzer.slicer.SpoolForm
 import com.kyzer.slicer.SpoolStep
 import com.kyzer.slicer.Ui
+import com.kyzer.slicer.colourName
 import com.kyzer.slicer.net.Catalogue
+import com.kyzer.slicer.net.Material
 import com.kyzer.slicer.net.Status
 import com.kyzer.slicer.net.Tray
 import com.kyzer.slicer.withBrand
@@ -77,11 +83,10 @@ fun FilamentSection(status: Status, ui: Ui, model: SlicerViewModel) = Section("F
         Muted("Aucun Canvas détecté.")
         return@Section
     }
-    val free = status.idle && ui.busy == null
-    SpoolDrawing(status.trays, if (free) model::describeSpool else null)
+    SpoolDrawing(status.trays, onPick = if (ui.busy == null) model::showSpool else null)
     if (status.idle) {
         MainButton("Changer de filament", ui.busy == null, model::changeSpool)
-        Muted("Touche une bobine pour corriger sa matière ou sa couleur.", Modifier.fillMaxWidth(), TextAlign.Center)
+        Muted("Touche une bobine pour voir ses détails.", Modifier.fillMaxWidth(), TextAlign.Center)
     } else {
         status.trays.firstOrNull { it.active }?.let { Muted("Bobine ${it.id + 1} en cours · ${it.title}", Modifier.fillMaxWidth(), TextAlign.Center) }
     }
@@ -99,10 +104,11 @@ private const val HEIGHT = 250f
 
 /**
  * Le dessin de la machine : le CANVAS en haut, les bobines de chaque côté, la tête à droite.
- * Le trajet du filament engagé est en bleu. [onPick] rend les bobines pleines sensibles au doigt.
+ * Le trajet du filament engagé est coloré, et [selected] entoure la bobine choisie.
+ * [onPick] rend les bobines sensibles au doigt, et les emplacements vides aussi si [pickEmpty].
  */
 @Composable
-fun SpoolDrawing(trays: List<Tray>, onPick: ((Tray) -> Unit)?) = BoxWithConstraints(Modifier.fillMaxWidth(), Alignment.Center) {
+fun SpoolDrawing(trays: List<Tray>, selected: Int? = null, pickEmpty: Boolean = false, onPick: ((Tray) -> Unit)? = null) = BoxWithConstraints(Modifier.fillMaxWidth(), Alignment.Center) {
     // Une unité du dessin : il se réduit pour tenir sur un téléphone étroit.
     val unit = min(maxWidth / WIDTH, 1.dp)
     val shown = trays.filter { it.id in Places.indices }
@@ -117,7 +123,7 @@ fun SpoolDrawing(trays: List<Tray>, onPick: ((Tray) -> Unit)?) = BoxWithConstrai
             box(82f, 243f, 22f, 6f, 2f, Palette.Control)
             box(208f, 243f, 22f, 6f, 2f, Palette.Control)
             fun tube(engaged: Boolean, draw: Path.() -> Unit) = drawPath(
-                Path().apply(draw), if (engaged) Palette.BrightBlue else Color(0xFF8A8A92),
+                Path().apply(draw), if (engaged) Palette.AccentBright else Color(0xFF8A8A92),
                 style = Stroke((if (engaged) 4f else 2.5f) * u, cap = StrokeCap.Round),
             )
             // Le tube en service est tracé en dernier, par-dessus les autres.
@@ -141,7 +147,7 @@ fun SpoolDrawing(trays: List<Tray>, onPick: ((Tray) -> Unit)?) = BoxWithConstrai
                 lineTo(292 * u, 34 * u)
             }
             box(116f, 22f, 82f, 38f, 6f, Palette.Inset)
-            val head = if (active != null) Palette.BrightBlue else Color(0xFF5B5B62)
+            val head = if (active != null) Palette.AccentBright else Color(0xFF5B5B62)
             box(276f, 34f, 32f, 44f, 6f, head)
             drawPath(
                 Path().apply {
@@ -162,29 +168,29 @@ fun SpoolDrawing(trays: List<Tray>, onPick: ((Tray) -> Unit)?) = BoxWithConstrai
         }
         shown.forEach { tray ->
             val (x, y) = Places[tray.id]
-            val engaged = tray.id == active
+            val marked = tray.id == active || tray.id == selected
             val left = tray.id < 2
             Box(
                 Modifier.offset(unit * (if (left) 23f else 263f), unit * (y - 13 + if (tray.id == 3) 14 else 0)).size(unit * 26f).clip(CircleShape)
-                    .background(if (engaged) Palette.BrightBlue else Palette.Control),
+                    .background(if (marked) Palette.Accent else Palette.Control),
                 Alignment.Center,
             ) { Text("${tray.id + 1}", color = Color.White, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium) }
             SpoolDisc(
-                tray, engaged,
+                tray, marked,
                 Modifier.offset(unit * (x - 41f), unit * (y - 41f)).size(unit * 82f),
-                onPick?.takeIf { tray.loaded },
+                onPick?.takeIf { tray.loaded || pickEmpty },
             )
         }
     }
 }
 
 @Composable
-private fun SpoolDisc(tray: Tray, engaged: Boolean, modifier: Modifier, onPick: ((Tray) -> Unit)?) {
+private fun SpoolDisc(tray: Tray, marked: Boolean, modifier: Modifier, onPick: ((Tray) -> Unit)?) {
     val colour = (if (tray.loaded) parseColour(tray.colour) else null) ?: Color(0xFF2B2B2F)
     val content = if (!tray.loaded) "Vide" else tray.material.ifBlank { "?" }
     Box(
         modifier.clip(CircleShape)
-            .then(if (engaged) Modifier.border(4.dp, Palette.BrightBlue, CircleShape) else Modifier)
+            .then(if (marked) Modifier.border(4.dp, Palette.AccentBright, CircleShape) else Modifier)
             .then(if (onPick != null) Modifier.clickable(role = Role.Button) { onPick(tray) } else Modifier)
             .semantics { contentDescription = "Bobine ${tray.id + 1}, ${if (tray.loaded) tray.title.ifBlank { "contenu inconnu" } else "vide"}" }
             .padding(4.dp),
@@ -200,63 +206,144 @@ private fun SpoolDisc(tray: Tray, engaged: Boolean, modifier: Modifier, onPick: 
     }
 }
 
-/** Le panneau du changement de filament, ouvert depuis le suivi. */
+/** Un panneau qui monte du bas, avec son titre, sa croix et, dans un sous-menu, une flèche de retour. */
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Sheet(title: String, onClose: () -> Unit, onBack: (() -> Unit)? = null, content: @Composable () -> Unit) = ModalBottomSheet(
+    onDismissRequest = onClose,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+    containerColor = Palette.Card,
+    contentColor = Palette.Text,
+    dragHandle = null,
+) {
+    Row(Modifier.fillMaxWidth().background(Palette.Band).padding(start = if (onBack == null) 16.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), contentDescription = "Retour") }
+        Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        CloseButton("Fermer", onClick = onClose)
+    }
+    content()
+}
+
+/** Ce que l'imprimante sait d'une bobine. */
+@Composable
+fun SpoolDetails(tray: Tray, idle: Boolean, free: Boolean, model: SlicerViewModel) = Sheet("Bobine ${tray.id + 1}", model::closeDetails) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+        Spool(tray.colour, 110.dp)
+        Column(Modifier.fillMaxWidth()) {
+            Detail("Marque", if (tray.brand.equals("Generic", ignoreCase = true)) "Générique" else tray.brand)
+            Detail("Matière", tray.material)
+            Detail("Type exact", tray.name)
+            Detail("Couleur", colourName(tray.colour).orEmpty(), tray.colour)
+            Detail("Profil de tranchage", tray.preset?.substringBefore(" @") ?: "Aucun")
+        }
+        // Rien ne se modifie pendant une impression.
+        if (idle) PlainButton("Modifier", Modifier.fillMaxWidth(), free) { model.describeSpool(tray) }
+    }
+}
+
+@Composable
+private fun Detail(label: String, value: String, colour: String? = null) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = Palette.Muted)
+        if (colour != null && value.isNotBlank()) Swatch(colour, 22.dp)
+        if (value.isBlank()) Text("Non renseigné", color = Palette.Disabled) else Text(value, fontWeight = FontWeight.Medium)
+    }
+    HorizontalDivider(color = Palette.Control)
+}
+
+/** Le changement de filament, étape par étape, ouvert depuis le suivi. */
 @Composable
 fun SpoolSheet(change: SpoolChange, ui: Ui, model: SlicerViewModel) {
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner) { owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.followSpools() } }
-    ModalBottomSheet(
-        onDismissRequest = model::closeSpool,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = Palette.Card,
-        contentColor = Palette.Text,
-        dragHandle = null,
-    ) {
-        val form = change.form
-        Row(Modifier.fillMaxWidth().background(Palette.Band).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (form == null) "Changer de filament" else "Bobine ${form.tray + 1}",
-                Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
-            )
-            CloseButton("Fermer", onClick = model::closeSpool)
-        }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(14.dp)) {
-            val catalogue = ui.catalogue
-            if (form != null && catalogue != null) {
-                Describe(form, change.saved(form, catalogue), catalogue, ui, model)
-            } else {
-                SpoolDrawing(change.trays, null)
-                if (change.step == SpoolStep.Unloading) Unloading(change, ui.status) else Remove(change)
+    val form = change.form
+    val catalogue = ui.catalogue
+    val number = (change.slot ?: 0) + 1
+    // Le sous-menu ouvert : les matières, puis les types exacts de l'une d'elles.
+    var choosing by remember { mutableStateOf(false) }
+    var family by remember { mutableStateOf<String?>(null) }
+    val menu = choosing && form != null
+    val title = when {
+        form != null && choosing -> "${if (form.brand == "Generic") "Générique" else form.brand} · ${family ?: "Matière"}"
+        change.step == SpoolStep.Choose -> "Changer de filament"
+        change.step == SpoolStep.Describe -> "Bobine $number"
+        else -> "Changer la bobine $number"
+    }
+    // Un seul panneau, dont le contenu change : en rouvrir un à chaque sous-menu le ferait clignoter.
+    Sheet(title, model::closeSpool, onBack = if (menu) ({ if (family != null) family = null else choosing = false }) else null) {
+        if (choosing && form != null && catalogue != null) {
+            // Chaque liste s'ouvre en haut, même si la précédente avait défilé.
+            key(family) {
+                MaterialMenu(catalogue.families(form.brand), family, form.name, { family = it }) { name ->
+                    model.editSpool { it.copy(name = name) }
+                    family = null
+                    choosing = false
+                }
+            }
+        } else Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(14.dp)) {
+            when (change.step) {
+                SpoolStep.Choose -> {
+                    Announce("Quelle bobine ?", "Touche celle que tu veux changer, ou un emplacement vide.")
+                    SpoolDrawing(change.trays, pickEmpty = true, onPick = if (ui.busy == null) model::pickSpool else null)
+                }
+                SpoolStep.Unloading -> {
+                    SpoolDrawing(change.trays, change.slot)
+                    Announce("Déchargement…", "La buse chauffe, puis le fil sort de la tête. Attends avant de tirer.")
+                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.AccentBright, trackColor = Palette.Control)
+                    ui.status?.takeIf { !it.idle }?.let { Muted(step(it), Modifier.fillMaxWidth(), TextAlign.Center) }
+                }
+                SpoolStep.Replace -> {
+                    SpoolDrawing(change.trays, change.slot)
+                    val empty = change.tray?.loaded == false
+                    Announce(
+                        if (empty) "Mets la bobine $number" else "Tu peux retirer la bobine $number",
+                        (if (empty) "Pose-la, puis glisse" else "Enlève le fil et la bobine, pose la nouvelle, puis glisse") + " son fil dans l'entrée $number du CANVAS.",
+                    )
+                    if (change.scanned) ChipNote("Puce lue par l'imprimante", change.tray?.title.orEmpty(), done = true)
+                    MainButton("Bobine insérée", onClick = model::spoolInserted)
+                }
+                SpoolStep.Describe -> if (form != null && catalogue != null) {
+                    if (change.tray?.loaded == false) Warning("Le CANVAS ne détecte pas de fil dans l'entrée $number. Enfonce-le jusqu'à ce qu'il soit entraîné.")
+                    Describe(form, change.saved(form, catalogue), catalogue, ui.busy == null, { choosing = true }, model)
+                }
             }
         }
     }
 }
 
+/** D'abord les matières, puis les types exacts. Une matière qui n'en a qu'un se choisit directement. */
 @Composable
-private fun Unloading(change: SpoolChange, status: Status?) {
-    Announce(
-        "Déchargement de la bobine ${(change.active?.id ?: 0) + 1}…",
-        "La buse chauffe, puis le fil sort de la tête. Attends avant de tirer.",
-    )
-    LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.BrightBlue, trackColor = Palette.Control)
-    if (status != null && !status.idle) Muted(step(status), Modifier.fillMaxWidth(), TextAlign.Center)
+private fun MaterialMenu(
+    families: Map<String, List<Material>>, open: String?, selected: String, onOpen: (String) -> Unit, onPick: (String) -> Unit,
+) = Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+    val types = families[open]
+    if (types != null) {
+        types.forEach { MenuRow(it.name, null, it.name == selected) { onPick(it.name) } }
+    } else {
+        families.forEach { (family, all) ->
+            val only = all.singleOrNull()
+            if (only != null) MenuRow(family, only.name.takeIf { it != family }, only.name == selected) { onPick(only.name) }
+            else MenuRow(family, "${all.size} types", null) { onOpen(family) }
+        }
+    }
 }
 
+/** [selected] null : la ligne ouvre un sous-menu. */
 @Composable
-private fun Remove(change: SpoolChange) {
-    val scanned = change.trays.firstOrNull { it.id == change.scanned }
-    if (scanned != null) {
-        Announce(
-            if (scanned.loaded) "Change le fil de la bobine ${scanned.id + 1}" else "Mets le fil de la bobine ${scanned.id + 1}",
-            (if (scanned.loaded) "Retire l'ancien, puis mets le nouveau" else "Glisse-le") + " dans l'entrée ${scanned.id + 1} du CANVAS. Il avance tout seul.",
-        )
-        ChipNote("Puce lue par l'imprimante", "${scanned.brand} ${scanned.name.ifBlank { scanned.material }}".trim(), done = true)
-    } else {
-        Announce("Tu peux retirer le fil", "De n'importe quelle bobine. Mets ensuite le nouveau fil dans la même entrée du CANVAS.")
-        ChipNote("Bobine Elegoo avec puce RFID ?", "Passe-la devant le lecteur du CANVAS, puis choisis l'emplacement sur l'écran de l'imprimante.")
+private fun MenuRow(label: String, detail: String?, selected: Boolean?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(if (selected == true) Palette.AccentTint else Color.Transparent)
+            .then(if (selected == null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick))
+            .heightIn(min = 50.dp).padding(horizontal = 16.dp),
+        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+    ) {
+        Text(label, fontWeight = FontWeight.Medium)
+        Box(Modifier.weight(1f)) { if (detail != null) Muted(detail) }
+        if (selected == null) Icon(painterResource(R.drawable.ic_next), contentDescription = null, Modifier.size(20.dp), tint = Palette.Muted)
+        else RadioButton(selected, onClick = null)
     }
+    HorizontalDivider(color = Palette.Band)
 }
 
 @Composable
@@ -267,33 +354,30 @@ private fun Announce(title: String, text: String) = Column(Modifier.fillMaxWidth
 
 @Composable
 private fun ChipNote(title: String, text: String, done: Boolean = false) = Row(
-    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(if (done) Palette.GreenTint else Palette.BlueTint)
+    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(if (done) Palette.GreenTint else Palette.AccentTint)
         .padding(horizontal = 14.dp, vertical = 12.dp),
     Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
 ) {
-    Icon(painterResource(R.drawable.ic_chip), contentDescription = null, Modifier.size(32.dp), tint = if (done) Palette.GreenText else Palette.BlueText)
+    Icon(painterResource(R.drawable.ic_chip), contentDescription = null, Modifier.size(32.dp), tint = if (done) Palette.GreenText else Palette.AccentText)
     Column(Modifier.weight(1f)) {
         Text(title, fontWeight = FontWeight.Medium)
         Muted(text)
     }
 }
 
-/** La fiche de la bobine : les mêmes choix que sur l'écran de l'imprimante. */
+/** La fiche à remplir : les mêmes choix que sur l'écran de l'imprimante. */
 @Composable
-private fun Describe(form: SpoolForm, saved: Boolean, catalogue: Catalogue, ui: Ui, model: SlicerViewModel) {
-    var picking by remember { mutableStateOf(false) }
-    val free = ui.busy == null
-    if (form.detected) Text("Nouveau fil détecté, déjà prêt : rien à charger.", color = Palette.GreenText, fontWeight = FontWeight.Medium)
+private fun Describe(form: SpoolForm, saved: Boolean, catalogue: Catalogue, free: Boolean, onMaterial: () -> Unit, model: SlicerViewModel) {
     if (form.read) {
         ChipNote("Puce lue par l'imprimante", "${form.brand} ${form.name}. Rien à remplir.", done = true)
     } else {
-        ChipNote("Lire la puce RFID", "Passe la bobine devant le CANVAS et valide sur l'imprimante, ou remplis à la main.")
+        ChipNote("Lire la puce RFID", "Passe la bobine devant le CANVAS et valide sur l'imprimante. Sinon, choisis ici :")
     }
     Choices(catalogue.brands.map { it to if (it == "Generic") "Générique" else it }, form.brand, free) { brand ->
         model.editSpool { it.withBrand(brand, catalogue) }
     }
     Box(Modifier.clip(MaterialTheme.shapes.medium).background(Palette.Inset).padding(horizontal = 14.dp)) {
-        PickRow("Matière", form.name, free) { picking = true }
+        PickRow("Matière", form.name, free, onClick = onMaterial)
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Muted("Couleur")
@@ -314,13 +398,6 @@ private fun Describe(form: SpoolForm, saved: Boolean, catalogue: Catalogue, ui: 
         Modifier.fillMaxWidth(), TextAlign.Center,
     )
     if (saved) MainButton("Terminé", free, model::closeSpool) else MainButton("Enregistrer", free, model::saveSpool)
-    if (picking) {
-        val offered = catalogue.offered(form.brand)
-        PickDialog("Matière", offered, offered.firstOrNull { it.name == form.name }, { it.name }, { picking = false }) { choice ->
-            picking = false
-            model.editSpool { it.copy(name = choice.name) }
-        }
-    }
 }
 
 @Composable
@@ -328,7 +405,7 @@ private fun ColourDot(colour: String, selected: Boolean, enabled: Boolean, modif
     modifier.height(42.dp).selectable(selected, enabled, Role.RadioButton, onClick).semantics { contentDescription = "Couleur $colour" },
     Alignment.Center,
 ) {
-    if (selected) Box(Modifier.size(38.dp).clip(CircleShape).background(Palette.BrightBlue))
+    if (selected) Box(Modifier.size(38.dp).clip(CircleShape).background(Palette.AccentBright))
     if (selected) Box(Modifier.size(33.dp).clip(CircleShape).background(Palette.Card))
     Swatch(colour, if (selected) 28.dp else 30.dp)
 }

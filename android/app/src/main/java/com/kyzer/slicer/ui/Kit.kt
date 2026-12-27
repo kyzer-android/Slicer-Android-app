@@ -114,12 +114,12 @@ fun Swatch(colour: String, size: Dp = 14.dp) = Box(
     Modifier.size(size).clip(CircleShape).background(parseColour(colour) ?: Palette.Band).border(1.dp, Color(0xFF8A8A90), CircleShape),
 )
 
-/** Une bobine vue de face, dans sa vraie couleur ; [active] l'entoure de bleu. */
+/** Une bobine vue de face, dans sa vraie couleur ; [active] l'entoure d'un anneau. */
 @Composable
 fun Spool(colour: String, size: Dp, active: Boolean = false) = Canvas(Modifier.size(size)) {
     val unit = this.size.minDimension / 64f
     val centre = Offset(this.size.width / 2, this.size.height / 2)
-    if (active) drawCircle(Palette.BrightBlue, 30 * unit, centre, style = Stroke(3 * unit))
+    if (active) drawCircle(Palette.AccentBright, 30 * unit, centre, style = Stroke(3 * unit))
     drawCircle(parseColour(colour) ?: Palette.Band, 26 * unit, centre)
     drawCircle(Color(0xFF77777D), 26 * unit, centre, style = Stroke(1 * unit))
     drawCircle(Color(0xFF6B6B70), 10 * unit, centre)
@@ -168,16 +168,16 @@ fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, detail: 
             Text(label)
             if (detail != null) Muted(detail)
         }
-        BlueSwitch(checked, enabled)
+        AccentSwitch(checked, enabled)
     }
 }
 
 /** L'interrupteur seul : c'est sa ligne, ou son bouton, qui réagit au doigt. */
 @Composable
-fun BlueSwitch(checked: Boolean, enabled: Boolean = true) = Switch(
+fun AccentSwitch(checked: Boolean, enabled: Boolean = true) = Switch(
     checked, onCheckedChange = null, enabled = enabled,
     colors = SwitchDefaults.colors(
-        checkedThumbColor = Color.White, checkedTrackColor = Palette.BrightBlue,
+        checkedThumbColor = Color.White, checkedTrackColor = Palette.AccentBright,
         uncheckedThumbColor = Color.White, uncheckedTrackColor = Color(0xFF55555B), uncheckedBorderColor = Color(0xFF55555B),
     ),
 )
@@ -205,7 +205,7 @@ fun <T> Choices(options: List<Pair<T, String>>, selected: T?, enabled: Boolean =
 @Composable
 fun Choice(label: String, selected: Boolean, enabled: Boolean, background: Color, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
     modifier.heightIn(min = 44.dp).clip(MaterialTheme.shapes.small)
-        .background(if (selected) Palette.Blue else background)
+        .background(if (selected) Palette.Accent else background)
         .selectable(selected, enabled, Role.RadioButton, onClick)
         .padding(horizontal = 4.dp),
     Alignment.Center,
@@ -221,7 +221,7 @@ fun Choice(label: String, selected: Boolean, enabled: Boolean, background: Color
 fun MainButton(text: String, enabled: Boolean = true, onClick: () -> Unit) = Button(
     onClick, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled, MaterialTheme.shapes.medium,
     ButtonDefaults.buttonColors(
-        containerColor = Palette.Blue, contentColor = Color.White,
+        containerColor = Palette.Accent, contentColor = Color.White,
         disabledContainerColor = Palette.Control, disabledContentColor = Palette.Disabled,
     ),
 ) { Text(text, fontSize = 17.sp, fontWeight = FontWeight.Medium) }
@@ -274,7 +274,7 @@ fun PickRow(
             Text(value)
             if (detail != null) Muted(detail)
         }
-        Text("Changer", color = if (enabled) Palette.BlueText else Palette.Disabled, fontWeight = FontWeight.Medium)
+        Text("Changer", color = if (enabled) Palette.AccentText else Palette.Disabled, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -334,7 +334,7 @@ fun TraySheet(trays: List<Tray>, selected: Int?, onDismiss: () -> Unit, onPick: 
             trays.forEach { tray ->
                 val chosen = tray.id == selected
                 Row(
-                    Modifier.fillMaxWidth().background(if (chosen) Palette.BlueTint else Color.Transparent)
+                    Modifier.fillMaxWidth().background(if (chosen) Palette.AccentTint else Color.Transparent)
                         .selectable(chosen, tray.loaded, Role.RadioButton) { onPick(tray) }
                         .heightIn(min = 68.dp).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,

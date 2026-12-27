@@ -26,6 +26,9 @@ data class Material(val name: String, val material: String, val elegoo: Boolean,
 /** Ce qu'on peut déclarer d'une bobine : les mêmes choix que sur l'écran de l'imprimante. */
 data class Catalogue(val brands: List<String>, val colours: List<String>, val materials: List<Material>) {
     fun offered(brand: String) = materials.filter { it.elegoo || brand != "ELEGOO" }
+
+    /** Les sous-menus : chaque matière avec ses types exacts. */
+    fun families(brand: String): Map<String, List<Material>> = offered(brand).groupBy { it.material }
 }
 
 data class Heater(val current: Double?, val target: Double?)
