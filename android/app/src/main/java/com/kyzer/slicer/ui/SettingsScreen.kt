@@ -44,7 +44,11 @@ fun SettingsScreen(ui: Ui, model: SlicerViewModel) = Page {
 private fun ServerSection(ui: Ui, model: SlicerViewModel) = Section("Serveur") {
     var address by rememberSaveable { mutableStateOf(model.server) }
     var token by rememberSaveable { mutableStateOf("") }
-    if (!ui.configured) Text("Saisis l'adresse de ton serveur et le jeton API_TOKEN du compose.")
+    when {
+        !ui.configured -> Text("Saisis l'adresse de ton serveur et le jeton API_TOKEN du compose.")
+        ui.serverError != null -> Warning(ui.serverError)
+        else -> Text("Connecté", color = MaterialTheme.colorScheme.primary)
+    }
     OutlinedTextField(
         address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Adresse") }, placeholder = { Text("192.168.1.10:8480") },
         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),

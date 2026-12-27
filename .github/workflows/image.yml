@@ -128,7 +128,9 @@ jobs:
           profile: pixel_6
           disable-animations: true
           working-directory: android
-          script: gradle connectedDebugAndroidTest --stacktrace
+          script: |
+            adb shell settings put global hide_error_dialogs 1
+            gradle connectedDebugAndroidTest --stacktrace
       - if: always()
         run: docker logs serveur 2>&1 | tail -50
       - if: always()

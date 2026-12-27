@@ -404,7 +404,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
                 prefs.server = url
                 prefs.token = token.trim()
                 api = candidate
-                _ui.update { it.copy(configured = true, settings = settings, serverError = null, presets = null, message = "Serveur connecté") }
+                _ui.update { it.copy(configured = true, settings = settings, serverError = null, presets = null) }
             } catch (e: ApiError) {
                 _ui.update { it.copy(message = e.message) }
             } finally {
