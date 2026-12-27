@@ -18,12 +18,14 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from .alerts import Alerts
 from .camera import BOUNDARY, Camera
 from .config import Settings
 from .errors import AppError
 from .plug import Plug
 from .presets import MAX_PRESET_BYTES, PresetStore
 from .printer import Printer
+from .push import Push
 from .slicer import JobStore
 from .store import Store
 from .trays import Trays
@@ -81,6 +83,10 @@ class SettingsUpdate(BaseModel):
     plug_user: str | None = Field(None, max_length=128)
     plug_password: str | None = Field(None, max_length=256)
     plug_id: str | None = Field(None, max_length=200)
+
+
+class Device(BaseModel):
+    token: str = Field(min_length=20, max_length=4096, pattern=r"^\S+$")
 
 
 class PresetChoice(BaseModel):
@@ -186,6 +192,8 @@ def create_app(settings: Settings) -> FastAPI:
     jobs = JobStore(store, presets)
     printer = Printer(store)
     plug = Plug(store, printer)
+    push = Push(store, settings.firebase_credentials)
+    alerts = Alerts(printer, push.send)
     camera = Camera(printer)
     trays = Trays(store, presets, printer)
 
@@ -193,7 +201,9 @@ def create_app(settings: Settings) -> FastAPI:
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         printer.start()
         plug.start()
+        alerts.start()
         yield
+        alerts.stop()
         plug.stop()
         printer.stop()
 
@@ -262,6 +272,12 @@ def create_app(settings: Settings) -> FastAPI:
                 break
             time.sleep(0.3)
         return {k: status.get(k) for k in ("online", "error", "name", "serial", "firmware")}
+
+    @api.post("/devices")
+    def register_device(body: Device) -> dict[str, bool]:
+        """Un téléphone à prévenir. Dit aussi si le serveur sait envoyer des notifications."""
+        store.remember_device(body.token)
+        return {"enabled": push.enabled}
 
     @api.get("/plugs")
     def plugs() -> dict[str, Any]:
@@ -488,6 +504,8 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(api)
     app.state.printer = printer
     app.state.plug = plug
+    app.state.push = push
+    app.state.alerts = alerts
     app.state.store = store
     app.state.jobs = jobs
     return app

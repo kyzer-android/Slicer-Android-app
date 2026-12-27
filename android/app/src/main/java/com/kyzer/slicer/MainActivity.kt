@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
         setContent { SlicerApp(model) }
         // Une rotation recrée l'écran avec le même fichier : on ne l'ouvre qu'une fois.
         if (savedInstanceState == null) receive(intent)
+        model.registerPhone()
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { model.follow() } }
     }
 
@@ -41,6 +42,7 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
         uri?.let(model::open)
+        if (intent.getBooleanExtra(Push.OPEN_MONITOR, false)) model.show(Tab.Monitor)
     }
 
     @Suppress("DEPRECATION")

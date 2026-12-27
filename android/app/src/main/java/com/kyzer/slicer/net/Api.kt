@@ -36,6 +36,10 @@ class Api(val base: String, private val token: String) {
     suspend fun presets() = get("presets", ::readPresets)
     suspend fun settings() = get("settings", ::readSettings)
     suspend fun saveSettings(changes: JSONObject) = send("PUT", "settings", changes, read = ::readSettings)
+    /** Ce téléphone recevra les notifications. Renvoie faux si le serveur n'a pas la clé pour en envoyer. */
+    suspend fun registerPhone(token: String): Boolean =
+        send("POST", "devices", JSONObject().put("token", token)) { it.optBoolean("enabled") }
+
     suspend fun plugs() = get("plugs", ::readPlugs)
     suspend fun testPrinter() = send("POST", "settings/test", read = ::readTest)
 

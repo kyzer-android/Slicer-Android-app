@@ -36,6 +36,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      # Secret GOOGLE_SERVICES_JSON = google-services.json encodé en base64. Sans lui, l'appli n'a pas de notifications.
+      - name: Firebase (si le secret existe)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" | base64 -di > android/app/google-services.json
+          else
+            echo "::warning::Pas de secret GOOGLE_SERVICES_JSON : l'appli n'aura pas de notifications"
+          fi
       - name: Tester et compiler
         working-directory: android
         run: |

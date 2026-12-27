@@ -11,6 +11,8 @@ services:
       - "${PORT:-8480}:8000"
     environment:
       API_TOKEN: ${API_TOKEN:?API_TOKEN est obligatoire}
+      # Notifications : clé de service Firebase, en base64. Vide : pas de notifications.
+      FIREBASE_CREDENTIALS_BASE64: ${FIREBASE_CREDENTIALS_BASE64:-}
     volumes:
       - slicer-data:/data
     security_opt:

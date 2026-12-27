@@ -1,5 +1,7 @@
 package com.kyzer.slicer.ui
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
@@ -8,12 +10,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.kyzer.slicer.Push
+import com.kyzer.slicer.PushState
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.ServerSettings
@@ -29,6 +36,7 @@ fun SettingsScreen(ui: Ui, model: SlicerViewModel) = Page {
             Muted("À changer dès que tu montes une autre buse.")
         }
         PlugSection(settings, ui, model)
+        PushSection(ui.push)
     }
 }
 
@@ -70,6 +78,36 @@ private fun PrinterSection(settings: ServerSettings, ui: Ui, model: SlicerViewMo
         if (test.online) Text("Connectée : ${test.name}, série ${test.serial}, firmware ${test.firmware}", color = Palette.GreenText)
         else Warning(test.error)
     }
+}
+
+@Composable
+private fun PushSection(state: PushState) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(Push.allowed(context)) }
+    // Au retour des réglages d'Android, où l'autorisation a pu changer.
+    LifecycleResumeEffect(Unit) {
+        allowed = Push.allowed(context)
+        onPauseOrDispose { }
+    }
+    val problem = pushProblem(state)
+    Section("Notifications", if (problem == null && allowed && state == PushState.On) "Actives" else null) {
+        Muted("Fin d'impression, bobine vide ou panne, même quand l'appli est fermée.")
+        if (problem != null) Warning(problem)
+        if (!allowed) {
+            Warning("Android bloque les notifications de l'appli.")
+            PlainButton("Les autoriser") {
+                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }
+        }
+    }
+}
+
+/** Ce qui empêche les notifications d'arriver, et où le régler. */
+fun pushProblem(state: PushState): String? = when (state) {
+    PushState.Unknown, PushState.On -> null
+    PushState.NotBuilt -> "Cette version a été compilée sans Firebase : il manque le secret GOOGLE_SERVICES_JSON sur GitHub."
+    PushState.NoToken -> "Google ne répond pas. Vérifie l'accès à internet, puis rouvre l'appli."
+    PushState.NoServerKey -> "Le serveur n'a pas la clé Firebase : renseigne FIREBASE_CREDENTIALS_BASE64 dans Portainer."
 }
 
 /** La prise passe par Zigbee2MQTT, donc par le serveur MQTT de Home Assistant. */

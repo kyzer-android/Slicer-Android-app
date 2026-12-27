@@ -19,6 +19,7 @@ from .errors import AppError
 
 HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252}[A-Za-z0-9])?")
 HOST_PORT = re.compile(HOST.pattern + r"(?::[0-9]{1,5})?")
+MAX_DEVICES = 20
 SERIAL = re.compile(r"[A-Za-z0-9_-]{4,64}")
 
 
@@ -99,6 +100,26 @@ class Store:
             self.on_printer_change()
         if self.plug != plug:
             self.on_plug_change()
+
+    # ── Téléphones à prévenir ───────────────────────────────────────────────
+
+    @property
+    def devices(self) -> list[str]:
+        """Les jetons Firebase, du plus ancien au plus récent."""
+        return list(self._data.get("devices", []))
+
+    def remember_device(self, token: str) -> None:
+        with self._lock:
+            known = self.devices
+            if token not in known:
+                self._data["devices"] = [*known, token][-MAX_DEVICES:]
+                self._save()
+
+    def forget_device(self, token: str) -> None:
+        with self._lock:
+            if token in self.devices:
+                self._data["devices"] = [t for t in self.devices if t != token]
+                self._save()
 
     # ── Bobines ─────────────────────────────────────────────────────────────
 

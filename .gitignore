@@ -19,6 +19,9 @@ local.properties
 *.keystore
 !android/debug.keystore
 
+# Configuration Firebase : passe par un secret GitHub
+google-services.json
+
 # Appli mise dans l'image par GitHub Actions
 server/app/android/
 

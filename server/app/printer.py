@@ -24,7 +24,7 @@ import re
 import socket
 import threading
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -117,6 +117,8 @@ class Printer:
     def __init__(self, store: Store):
         self.store = store
         store.on_printer_change = self.reconnect
+        self.stop_asked = False  # depuis la dernière impression commencée
+        self.on_status: Callable[[], None] = lambda: None  # après chaque nouvelle de l'imprimante
         self.serial = ""
         self.error = "Connexion en cours"
         self._status: dict[str, Any] = {}
@@ -271,6 +273,7 @@ class Printer:
             self._gaps = 0
             self._note_step()
         self.store.remember_trays(_trays(canvas))
+        self.on_status()
         # Impression lancée ailleurs, ou serveur redémarré entre-temps.
         filename = (status.get("print_status") or {}).get("filename")
         if filename and filename not in self._estimates:
@@ -366,6 +369,7 @@ class Printer:
             if self._gaps >= MAX_GAPS:
                 self._gaps = 0
                 self._refresh.set()
+        self.on_status()
 
     def _publish(self, topic: str, payload: dict[str, Any]) -> None:
         client = self._client
@@ -634,6 +638,7 @@ class Printer:
 
     def stop_print(self) -> None:
         # Envoyé sans contrôle préalable : un arrêt doit passer au plus vite.
+        self.stop_asked = True
         self.request(STOP)
 
     # ── Réglages ────────────────────────────────────────────────────────────

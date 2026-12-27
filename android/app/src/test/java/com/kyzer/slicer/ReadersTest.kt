@@ -13,6 +13,7 @@ import com.kyzer.slicer.ui.duration
 import com.kyzer.slicer.ui.fanDown
 import com.kyzer.slicer.ui.fanUp
 import com.kyzer.slicer.ui.present
+import com.kyzer.slicer.ui.pushProblem
 import com.kyzer.slicer.ui.shortStep
 import com.kyzer.slicer.ui.speedText
 import com.kyzer.slicer.ui.videoText
@@ -97,6 +98,13 @@ class ReadersTest {
         assertFalse(present(read("""{"on":false}""", online = true)))
         assertTrue(present(read("""{"on":true}""", online = true)))
         assertTrue(present(read("null", online = true)))
+    }
+
+    @Test
+    fun `les reglages disent pourquoi les notifications n'arrivent pas`() {
+        assertNull(pushProblem(PushState.On))
+        assertTrue("GOOGLE_SERVICES_JSON" in pushProblem(PushState.NotBuilt)!!)
+        assertTrue("FIREBASE_CREDENTIALS_BASE64" in pushProblem(PushState.NoServerKey)!!)
     }
 
     @Test

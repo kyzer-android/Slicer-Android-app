@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 MIN_TOKEN_LENGTH = 16
@@ -26,6 +26,7 @@ class Settings:
     printer_host: str = ""
     printer_serial: str = ""
     printer_access_code: str = "123456"
+    firebase_credentials: str = field(default="", repr=False)
     mqtt_port: int = 1883
     http_port: int = 80
     camera_port: int = 8080
@@ -61,6 +62,7 @@ class Settings:
             printer_serial=env.get("PRINTER_SERIAL", "").strip(),
             # Sans code défini sur l'écran, la machine attend « 123456 ».
             printer_access_code=env.get("PRINTER_ACCESS_CODE", "").strip() or "123456",
+            firebase_credentials=env.get("FIREBASE_CREDENTIALS_BASE64", ""),
             max_upload_mb=int(env.get("MAX_UPLOAD_MB") or 300),
             slice_timeout_s=int(env.get("SLICE_TIMEOUT_S") or 1800),
             keep_jobs=int(env.get("KEEP_JOBS") or 20),

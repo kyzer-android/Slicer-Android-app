@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,6 +7,21 @@ plugins {
 
 // Fourni par GitHub Actions (numéro du build). En local : 1.
 val buildNumber = (findProperty("buildNumber") as String?)?.toInt() ?: 1
+
+// Notifications : valeurs lues dans app/google-services.json s'il est là (jamais dans le dépôt). Sinon, pas de notification.
+val firebase: Map<String, String> = file("google-services.json").takeIf { it.exists() }?.let { f ->
+    val json = JsonSlurper().parse(f) as Map<*, *>
+    val project = json["project_info"] as Map<*, *>
+    val client = (json["client"] as List<*>).map { it as Map<*, *> }.firstOrNull {
+        ((it["client_info"] as Map<*, *>)["android_client_info"] as Map<*, *>)["package_name"] == "com.kyzer.slicer"
+    } ?: error("google-services.json ne contient pas l'app com.kyzer.slicer")
+    mapOf(
+        "FB_APP_ID" to (client["client_info"] as Map<*, *>)["mobilesdk_app_id"].toString(),
+        "FB_API_KEY" to ((client["api_key"] as List<*>).first() as Map<*, *>)["current_key"].toString(),
+        "FB_PROJECT" to project["project_id"].toString(),
+        "FB_SENDER" to project["project_number"].toString(),
+    )
+} ?: emptyMap()
 
 android {
     namespace = "com.kyzer.slicer"
@@ -16,6 +33,9 @@ android {
         targetSdk = 34
         versionCode = buildNumber
         versionName = "1.$buildNumber"
+        for (key in listOf("FB_APP_ID", "FB_API_KEY", "FB_PROJECT", "FB_SENDER")) {
+            buildConfigField("String", key, "\"${firebase[key].orEmpty()}\"")
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -62,6 +82,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.firebase:firebase-messaging:24.0.0")
 
     testImplementation("junit:junit:4.13.2")
     // Le org.json d'Android est vide dans les tests JVM : on prend le vrai.

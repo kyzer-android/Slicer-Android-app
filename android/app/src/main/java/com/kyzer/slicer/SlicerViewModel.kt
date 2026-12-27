@@ -99,6 +99,7 @@ data class Ui(
     val test: PrinterTest? = null,
     /** Les prises proposées par Home Assistant, une fois les réglages ouverts. */
     val plugs: PlugChoices? = null,
+    val push: PushState = PushState.Unknown,
     val video: Video? = null,
     /** Le site de modèles ouvert dans l'appli. */
     val site: Site? = null,
@@ -590,6 +591,25 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Sans message en cas d'échec : l'état se lit dans les réglages, et on réessaie à chaque ouverture. */
+    fun registerPhone() {
+        val api = api ?: return
+        viewModelScope.launch {
+            val state = try {
+                val token = Push.token()
+                when {
+                    !Push.built -> PushState.NotBuilt
+                    token == null -> PushState.NoToken
+                    api.registerPhone(token) -> PushState.On
+                    else -> PushState.NoServerKey
+                }
+            } catch (_: ApiError) {
+                PushState.Unknown
+            }
+            _ui.update { it.copy(push = state) }
+        }
+    }
+
     fun connect(address: String, token: String) {
         val url = Api.normalise(address)
         if (url == null || token.isBlank()) {
@@ -613,6 +633,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (api != null) {
                 refreshSettings()
+                registerPhone()
                 pending?.let(::open)
             }
         }

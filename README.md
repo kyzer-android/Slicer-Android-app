@@ -53,6 +53,16 @@ Facultatif : une prise Zigbee2MQTT permet d'allumer et d'éteindre l'imprimante 
 
 L'extinction est refusée pendant une impression. Si la buse est chaude, le serveur coupe la chauffe et attend 50 °C, car l'arrêt de son ventilateur peut la boucher. Un redémarrage du serveur oublie l'extinction en attente.
 
+### Notifications
+
+Facultatif : le serveur prévient les téléphones, même appli fermée, quand une impression se termine, manque de filament, tombe en panne ou ne répond plus depuis 5 minutes. Un arrêt demandé depuis l'appli ou l'écran ne prévient pas. Le texte, avec le nom de la pièce, passe par Google.
+
+1. Console Firebase, projet d'App-visio : *Ajouter une application* Android, package **`com.kyzer.slicer`**, puis télécharger `google-services.json`.
+2. L'encoder en base64 et le mettre dans le secret GitHub `GOOGLE_SERVICES_JSON` (*Settings* > *Secrets and variables* > *Actions*).
+   PowerShell : `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\google-services.json")) | Set-Clipboard`
+3. Dans la stack, mettre dans `FIREBASE_CREDENTIALS_BASE64` la même clé de service que pour App-visio.
+4. Compiler à nouveau. Les réglages de l'appli disent si les notifications sont actives, ou ce qui manque.
+
 ### Pannes
 
 Pendant une impression, le serveur note dans son journal chaque étape annoncée par l'imprimante (lignes « étape »).

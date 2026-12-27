@@ -1,5 +1,9 @@
 package com.kyzer.slicer.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,11 +33,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -42,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyzer.slicer.BuildConfig
+import com.kyzer.slicer.Push
 import com.kyzer.slicer.R
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Tab
@@ -62,6 +71,7 @@ fun SlicerApp(model: SlicerViewModel) = SlicerTheme {
     val update by model.updater.state.collectAsStateWithLifecycle()
     val blocked by model.updater.blocking.collectAsStateWithLifecycle()
     if (blocked) return@SlicerTheme UpdateScreen(update, model::update)
+    if (ui.configured) AskNotifications()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(ui.message) {
         ui.message?.let {
@@ -114,6 +124,21 @@ fun SlicerApp(model: SlicerViewModel) = SlicerTheme {
         ui.site?.let { BrowserScreen(it, ui.busy, snackbar, model) }
         // Par-dessus le reste : en le fermant, on retrouve l'historique là où on l'avait laissé.
         ui.video?.let { PlayerScreen(it, ui.busy, snackbar, model::saveVideo, model::closeVideo) }
+    }
+}
+
+/** Android 13 et plus : une seule question, au premier lancement une fois le serveur réglé. Android ignore les suivantes. */
+@Composable
+private fun AskNotifications() {
+    if (Build.VERSION.SDK_INT < 33) return
+    val asking = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        if (!asked && Push.built && !Push.allowed(context)) {
+            asked = true
+            asking.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 }
 
