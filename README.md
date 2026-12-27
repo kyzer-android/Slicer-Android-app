@@ -20,6 +20,12 @@ Côté imprimante : lancement avec choix des bobines, pause, reprise, arrêt, te
 
 Régler le Z offset, lancer les calibrations ou mettre à jour le firmware se fait sur l'écran de la machine.
 
+### MakerWorld et Nexprint
+
+L'appli ouvre les vrais sites dans un navigateur intégré : on s'y connecte et on y navigue soi-même, rien n'y est automatisé. Un 3MF ou un STL téléchargé arrive directement sur l'écran d'impression. Un ZIP est ouvert, avec un choix s'il contient plusieurs modèles.
+
+La connexion aux comptes reste dans l'espace privé de l'appli, sur le téléphone ; le serveur ne reçoit que le modèle. Si un site refuse le navigateur intégré, « Ouvrir dans Chrome » puis « Partager » donnent le même résultat.
+
 ### Projets Bambu
 
 Tous les choix du créateur sont repris : couches, parois, remplissage, supports, bordure, coutures, largeurs de ligne, plateaux, couleurs peintes, pauses et changements de couleur, y compris les réglages propres à une pièce.

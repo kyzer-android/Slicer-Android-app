@@ -21,12 +21,15 @@ import com.kyzer.slicer.net.PrinterTest
 import com.kyzer.slicer.net.ServerSettings
 import com.kyzer.slicer.net.Status
 import com.kyzer.slicer.net.Tray
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job as Coroutine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -94,6 +97,9 @@ data class Ui(
     val catalogue: Catalogue? = null,
     val test: PrinterTest? = null,
     val video: Video? = null,
+    /** Le site de modèles ouvert dans l'appli. */
+    val site: Site? = null,
+    val archive: Archive? = null,
 )
 
 class SlicerViewModel(app: Application) : AndroidViewModel(app) {
@@ -102,6 +108,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<Ui> = _ui
     val updater = Updater(app) { prefs.server.ifEmpty { null } }
     val pieces = Pieces(File(app.cacheDir, "pieces"))
+    private val downloads = SiteDownloads(File(app.cacheDir, "telechargement"))
     var api: Api? = null
         private set
 
@@ -183,10 +190,11 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         slicing?.cancel()
-        _ui.update { it.copy(tab = Tab.Print, draft = null, nozzleWanted = null) }
+        _ui.update { it.copy(tab = Tab.Print, draft = null, nozzleWanted = null, archive = null) }
         act("Lecture du fichier…") { api ->
             pending = uri
             val (file, name) = importFile(getApplication(), uri)
+            if (unpack(file)) return@act
             val model = api.upload(file, name) { percent -> _ui.update { it.copy(busy = if (percent < 100) "Envoi au serveur… $percent %" else "Analyse du modèle…") } }
             file.delete()
             pending = null
@@ -197,6 +205,70 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             val picture = if (model.project) api.modelPicture(model.id, 1) else null
             edit { it.copy(process = standard?.name.orEmpty(), picture = picture) }
         }
+    }
+
+    /** Un ZIP n'est pas un modèle : on ouvre celui qu'il contient, ou on laisse choisir. Renvoie vrai si c'en était un. */
+    private suspend fun unpack(file: File): Boolean {
+        val models = withContext(Dispatchers.IO) { modelsIn(file) } ?: return false
+        if (models.isEmpty()) throw ApiError("Cette archive ne contient ni STL ni 3MF")
+        val kept = File(file.parentFile, "archive")
+        if (!file.renameTo(kept)) throw ApiError("Impossible de lire cette archive")
+        if (models.size > 1) _ui.update { it.copy(archive = Archive(kept, models)) } else later { openFrom(kept, models[0]) }
+        return true
+    }
+
+    fun pickModel(model: String) {
+        val archive = _ui.value.archive ?: return
+        closeArchive()
+        openFrom(archive.file, model)
+    }
+
+    fun closeArchive() = _ui.update { it.copy(archive = null) }
+
+    private fun openFrom(archive: File, model: String) {
+        act("Lecture de l'archive…") {
+            val file = withContext(Dispatchers.IO) { extract(archive, model, File(archive.parentFile, "extrait").apply { deleteRecursively() }) }
+            later { open(Uri.fromFile(file)) }
+        }
+    }
+
+    /** Enchaîne une action une fois celle en cours terminée : il n'y en a qu'une à la fois. */
+    private fun later(next: () -> Unit) {
+        viewModelScope.launch {
+            _ui.first { it.busy == null }
+            next()
+        }
+    }
+
+    // ------------------------------------------------------------ Sites de modèles
+
+    fun openSite(site: Site) {
+        if (api == null) show(Tab.Settings) else _ui.update { it.copy(site = site) }
+    }
+
+    fun closeSite() = _ui.update { it.copy(site = null) }
+
+    fun siteLost() = _ui.update { it.copy(site = null, message = "Le site s'est arrêté, sans doute par manque de mémoire. Rouvre-le.") }
+
+    /** Le site propose un fichier : on le récupère, puis on l'ouvre comme un fichier partagé. */
+    fun download(url: String, agent: String, page: String?, disposition: String?) {
+        act("Téléchargement…") {
+            val file = downloads.fetch(url, agent, page, disposition) { percent ->
+                if (percent != null) _ui.update { it.copy(busy = "Téléchargement… $percent %") }
+            }
+            later { received(file) }
+        }
+    }
+
+    /** Pour les fichiers fabriqués par la page ; ses réponses arrivent d'un autre fil. */
+    fun siteBridge() = downloads.Bridge(
+        onFile = { file -> later { received(file) } },
+        onError = { message -> _ui.update { it.copy(message = message) } },
+    )
+
+    private fun received(file: File) {
+        closeSite()
+        open(Uri.fromFile(file))
     }
 
     fun closeDraft() {

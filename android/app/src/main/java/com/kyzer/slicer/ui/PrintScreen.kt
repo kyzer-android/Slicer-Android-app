@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyzer.slicer.Draft
+import com.kyzer.slicer.Site
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.Creator
@@ -55,6 +56,15 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
                 Text("Partage un fichier vers Slicer Centauri depuis ton navigateur, ou choisis-le ici.")
                 Muted("STL, 3MF Elegoo et 3MF Bambu (MakerWorld). Pour garder les couleurs, prends le 3MF.")
                 MainButton("Choisir un fichier", ui.busy == null) { picker.launch(arrayOf("*/*")) }
+            }
+            Section("Chercher en ligne") {
+                Muted("Connecte-toi au site, puis touche « Télécharger » : le modèle arrive ici.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Site.entries.forEach { site -> PlainButton(site.label, Modifier.weight(1f), ui.busy == null) { model.openSite(site) } }
+                }
+            }
+            ui.archive?.let { archive ->
+                PickDialog("Quel modèle ouvrir ?", archive.models, null, { it.substringAfterLast('/') }, model::closeArchive, model::pickModel)
             }
             ui.nozzleWanted?.let { wanted ->
                 Section("Buse différente") {

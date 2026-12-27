@@ -41,14 +41,18 @@ suspend fun importFile(context: Context, uri: Uri): Pair<File, String> = withCon
     }
 }
 
+private val Unreadable = listOf(".step", ".stp", ".obj", ".f3d", ".scad", ".rar", ".7z", ".pdf")
+
 /** Un 3MF est une archive zip : ses deux premiers octets sont « PK ». */
 fun modelName(name: String, head: ByteArray): String {
     val zip = head.contentEquals("PK".toByteArray())
     val clean = name.substringAfterLast('/')
     return when {
         clean.endsWith(".3mf", ignoreCase = true) || clean.endsWith(".stl", ignoreCase = true) -> clean
-        zip -> "$clean.3mf"
+        Unreadable.any { clean.endsWith(it, ignoreCase = true) } ->
+            throw ApiError("Le format .${clean.substringAfterLast('.').lowercase()} n'est pas pris en charge. Choisis le 3MF ou le STL.")
         clean.endsWith(".gcode", ignoreCase = true) -> throw ApiError("C'est un G-code déjà tranché. Il faut le STL ou le 3MF du modèle.")
+        zip -> "$clean.3mf"
         else -> "$clean.stl"
     }
 }
