@@ -14,11 +14,11 @@ import java.io.IOException
 import java.security.MessageDigest
 
 /**
- * Les images des pièces, demandées une seule fois à l'imprimante puis gardées sur le téléphone.
+ * Des images demandées une seule fois, puis gardées sur le téléphone : celles des pièces de l'imprimante, ou des favoris.
  *
  * Un fichier remplacé garde son nom mais change de date de création : c'est elle qui fait redemander l'image.
  */
-class Pieces(private val folder: File) {
+class Pieces(private val folder: File, private val ask: suspend (Api, String) -> ByteArray = { api, name -> api.filePicture(name) }) {
     private val memory = object : LruCache<String, Bitmap>(24 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
     }
@@ -42,7 +42,7 @@ class Pieces(private val folder: File) {
             val asked = fileName(name, created)
             if (asked in absent) return@withContext null
             val bytes = try {
-                api.filePicture(name)
+                ask(api, name)
             } catch (e: ApiError) {
                 if (e.code != 404) throw e
                 absent += asked

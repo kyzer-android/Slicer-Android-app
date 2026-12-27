@@ -2,6 +2,8 @@ package com.kyzer.slicer.net
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Base64
+import com.kyzer.slicer.Favourite
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -101,10 +103,25 @@ class Api(val base: String, private val token: String) {
     suspend fun modelPicture(model: String, plate: Int): Bitmap? = picture(request("models/$model/preview", query = mapOf("plate" to "$plate")).build())
     suspend fun jobPicture(job: String): Bitmap? = picture(request("jobs/$job/thumbnail").build())
 
+    suspend fun favourites() = call(request("favourites").build()) { readFavourites(JSONArray(it)) }
+
+    /** Ajoute le modèle, ou le met à jour ; renvoie la liste à jour. */
+    suspend fun addFavourite(key: String, url: String, title: String, picture: ByteArray?): List<Favourite> {
+        val body = JSONObject().put("url", url).put("title", title)
+        if (picture != null) body.put("image", Base64.encodeToString(picture, Base64.NO_WRAP))
+        return call(request("favourites", listOf(key)).put(body.toString().toRequestBody(JSON)).build(), slow) { readFavourites(JSONArray(it)) }
+    }
+
+    suspend fun removeFavourite(key: String) = call(request("favourites", listOf(key)).delete().build()) { readFavourites(JSONArray(it)) }
+
+    suspend fun favouritePicture(key: String) = bytes(request("favourites", listOf(key, "image")).build())
+
     /** L'image d'une pièce déjà sur l'imprimante. */
-    suspend fun filePicture(name: String): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun filePicture(name: String) = bytes(request("printer/files", listOf(name, "thumbnail")).build())
+
+    private suspend fun bytes(request: Request): ByteArray = withContext(Dispatchers.IO) {
         guarded {
-            http.newCall(request("printer/files", listOf(name, "thumbnail")).build()).execute().use { r ->
+            http.newCall(request).execute().use { r ->
                 if (!r.isSuccessful) throw error(r)
                 r.body!!.bytes()
             }

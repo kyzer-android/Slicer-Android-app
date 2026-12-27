@@ -3,6 +3,7 @@ package com.kyzer.slicer.ui
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -78,7 +79,8 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
             }
             Text("Trouver un modèle", Modifier.padding(top = 6.dp).semantics { heading() }, fontSize = 20.sp, fontWeight = FontWeight.Medium)
             Site.entries.forEach { site -> SiteTile(site, ui.busy == null) { model.openSite(site) } }
-            FileRow(ui.busy == null) { picker.launch(arrayOf("*/*")) }
+            HomeRow(R.drawable.ic_star, "Favoris", "Tes modèles MakerWorld et Nexprint", ui.busy == null, model::openFavourites)
+            HomeRow(R.drawable.ic_files, "Ouvrir un fichier du téléphone", "3MF ou STL, ou une archive ZIP", ui.busy == null) { picker.launch(arrayOf("*/*")) }
             ui.archive?.let { archive ->
                 PickDialog("Quel modèle ouvrir ?", archive.models, null, { it.substringAfterLast('/') }, model::closeArchive, model::pickModel)
             }
@@ -123,17 +125,17 @@ private fun SiteTile(site: Site, enabled: Boolean, onClick: () -> Unit) = Box(
     }
 }
 
-/** L'autre chemin, plus discret : un fichier déjà sur le téléphone. */
+/** Les autres chemins, plus discrets : les favoris, et un fichier déjà sur le téléphone. */
 @Composable
-private fun FileRow(enabled: Boolean, onClick: () -> Unit) = Row(
+private fun HomeRow(@DrawableRes icon: Int, label: String, detail: String, enabled: Boolean, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(Palette.Card).clickable(enabled, role = Role.Button, onClick = onClick)
         .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp),
     Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
 ) {
-    Icon(painterResource(R.drawable.ic_files), contentDescription = null, Modifier.size(24.dp), tint = Palette.Muted)
+    Icon(painterResource(icon), contentDescription = null, Modifier.size(24.dp), tint = Palette.Muted)
     Column(Modifier.weight(1f)) {
-        Text("Ouvrir un fichier du téléphone", fontWeight = FontWeight.Medium)
-        Muted("3MF ou STL, ou une archive ZIP")
+        Text(label, fontWeight = FontWeight.Medium)
+        Muted(detail)
     }
     Icon(painterResource(R.drawable.ic_next), contentDescription = null, Modifier.size(20.dp), tint = Palette.Muted)
 }

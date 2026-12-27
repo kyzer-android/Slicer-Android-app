@@ -76,6 +76,9 @@ class ReadersTest {
         assertEquals(1211, status.faults.single().code)
         assertEquals("Bobine vide.", status.faults.single().message)
         assertTrue(readStatus(JSONObject("""{"online":true}""")).faults.isEmpty())
+        // La face proposée est celle de la dernière impression, texturée si on ne sait pas.
+        assertTrue(readStatus(JSONObject("""{"online":true}""")).textured)
+        assertFalse(readStatus(JSONObject("""{"online":false,"last_plate":"smooth"}""")).textured)
     }
 
     @Test

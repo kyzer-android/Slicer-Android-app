@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, FastAPI, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, Form, Path as Segment, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -22,6 +22,7 @@ from .alerts import Alerts
 from .camera import BOUNDARY, Camera
 from .config import Settings
 from .errors import AppError
+from .favourites import Favourites
 from .plug import Plug
 from .presets import MAX_PRESET_BYTES, PresetStore
 from .printer import Printer
@@ -33,6 +34,8 @@ from .trays import Trays
 STATIC = Path(__file__).parent / "static"
 ANDROID = Path(__file__).parent / "android"
 Plate = Literal["textured", "smooth"]
+# « makerworld-2593518 » : le site et le numéro du modèle. Sert aussi de nom de fichier.
+FavouriteId = Annotated[str, Segment(pattern=r"^[a-z]{1,20}-[A-Za-z0-9]{1,40}$")]
 
 
 class Overrides(BaseModel):
@@ -87,6 +90,12 @@ class SettingsUpdate(BaseModel):
 
 class Device(BaseModel):
     token: str = Field(min_length=20, max_length=4096, pattern=r"^\S+$")
+
+
+class Favourite(BaseModel):
+    url: str = Field(max_length=1000, pattern=r"^https://\S+$")
+    title: str = Field(min_length=1, max_length=300)
+    image: str | None = Field(None, max_length=11_500_000)  # en base64, soit 8 Mo
 
 
 class PresetChoice(BaseModel):
@@ -196,6 +205,7 @@ def create_app(settings: Settings) -> FastAPI:
     alerts = Alerts(printer, push.send)
     camera = Camera(printer)
     trays = Trays(store, presets, printer)
+    favourites = Favourites(settings.data_dir / "favourites")
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -283,6 +293,30 @@ def create_app(settings: Settings) -> FastAPI:
     def plugs() -> dict[str, Any]:
         """Les prises vues par Zigbee2MQTT, pour choisir celle de l'imprimante."""
         return plug.choices()
+
+    # ── Favoris ─────────────────────────────────────────────────────────────
+
+    @api.get("/favourites")
+    def list_favourites() -> list[dict[str, Any]]:
+        return favourites.all()
+
+    @api.put("/favourites/{key}")
+    def add_favourite(key: FavouriteId, body: Favourite) -> list[dict[str, Any]]:
+        try:
+            picture = base64.b64decode(body.image, validate=True) if body.image else None
+        except binascii.Error:
+            raise AppError("Image du favori illisible") from None
+        favourites.add(key, body.url, body.title, picture)
+        return favourites.all()
+
+    @api.delete("/favourites/{key}")
+    def remove_favourite(key: FavouriteId) -> list[dict[str, Any]]:
+        favourites.remove(key)
+        return favourites.all()
+
+    @api.get("/favourites/{key}/image")
+    def favourite_picture(key: FavouriteId) -> FileResponse:
+        return FileResponse(favourites.picture(key), media_type="image/jpeg")
 
     # ── Bobines ─────────────────────────────────────────────────────────────
 
@@ -395,7 +429,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     @api.get("/printer/status")
     def printer_status() -> dict[str, Any]:
-        return {**printer.status(), "plug": plug.status()}
+        return {**printer.status(), "plug": plug.status(), "last_plate": store.plate}
 
     @api.post("/printer/power", status_code=204)
     def power(body: Power) -> None:

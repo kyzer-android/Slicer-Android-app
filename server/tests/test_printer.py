@@ -270,7 +270,7 @@ def test_connection_errors_are_explained(settings, fake: FakePrinter, code, regi
 
 
 def test_offline_printer(client: TestClient) -> None:
-    assert client.get("/api/printer/status").json() == {"online": False, "error": "L'adresse de l'imprimante n'est pas réglée", "plug": None}
+    assert client.get("/api/printer/status").json() == {"online": False, "error": "L'adresse de l'imprimante n'est pas réglée", "plug": None, "last_plate": "textured"}
     assert client.post("/api/printer/home").status_code == 503
 
 
@@ -303,7 +303,10 @@ def test_smooth_side_never_leveled(linked: TestClient, fake: FakePrinter) -> Non
     refused = linked.post("/api/printer/print", json=body)
     assert (refused.status_code, refused.json()["leveling_needed"]) == (409, True)
     assert "face lisse" in refused.json()["error"] and "1026" in refused.json()["error"]
+    # La face n'est retenue pour la fois suivante que si l'impression est vraiment partie.
+    assert linked.get("/api/printer/status").json()["last_plate"] == "textured"
     assert linked.post("/api/printer/print", json={**body, "level": True}).json()["started"]
+    assert linked.get("/api/printer/status").json()["last_plate"] == "smooth"
     forced = [p["config"]["bedlevel_force"] for p in sent(fake, 1020)]
     assert forced == [False, True]
 

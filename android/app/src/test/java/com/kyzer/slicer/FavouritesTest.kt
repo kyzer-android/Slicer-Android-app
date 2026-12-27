@@ -1,0 +1,74 @@
+package com.kyzer.slicer
+
+import com.kyzer.slicer.net.readFavourites
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class FavouritesTest {
+    private val vase = "https://makerworld.com/fr/models/2593518-modern-ribbed-planter-vase?from=search#profileId-1"
+    private val support = "https://www.nexprint.com/models/G7901686"
+
+    private fun answer(address: String, title: String, picture: String = "", tab: String = title, headings: List<String> = emptyList(), shown: String = "") =
+        JSONObject().put("address", address).put("title", title).put("picture", picture).put("tab", tab)
+            .put("headings", JSONArray(headings)).put("shown", shown).toString()
+
+    @Test
+    fun `une page de modele se reconnait dans toutes les langues`() {
+        assertEquals("makerworld-2593518", modelKey(vase))
+        assertEquals("makerworld-2593518", modelKey("https://makerworld.com/models/2593518"))
+        assertEquals("makerworld-12", modelKey("https://www.makerworld.com/zh-CN/models/12"))
+        assertEquals("nexprint-G7901686", modelKey(support))
+        assertEquals("nexprint-C1361962", modelKey("https://www.nexprint.com/en/models/C1361962?x=1"))
+        for (other in listOf(null, "about:blank", "https://makerworld.com/fr", "https://makerworld.com/fr/models", "https://makerworld.com/fr/@moi/upload",
+            "https://faux.com/makerworld.com/models/12", "https://makerworld.com.faux.com/models/12", "https://www.nexprint.com/models/search")) assertNull(other, modelKey(other))
+    }
+
+    @Test
+    fun `chaque adresse retrouve son site`() {
+        assertEquals(Site.MakerWorld, siteOf(vase))
+        assertEquals(Site.Nexprint, siteOf(support))
+        assertNull(siteOf("https://accounts.google.com/x"))
+        assertNull(siteOf("https://fauxnexprint.com/"))
+        assertEquals("https://makerworld.com/fr/models/2593518-modern-ribbed-planter-vase", plainAddress(vase))
+    }
+
+    @Test
+    fun `le titre perd ce que le site ajoute`() {
+        fun title(url: String, title: String, vararg headings: String) = readPage(url, answer(url, title, headings = headings.toList())).title
+        assertEquals("Modern Ribbed Planter / Vase", title(vase, "Modern Ribbed Planter / Vase - Free 3D Print Model - MakerWorld"))
+        assertEquals("Vase - grand", title(vase, "Vase - grand - Free 3D Print Model - MakerWorld"))
+        assertEquals("Support Canvas_ CC2", title(support, "Support Canvas_ CC2 - Khimizoo | Nexprint: Free 3D Model Downloads"))
+        // Le titre écrit dans la page tranche, même si l'auteur a un tiret dans son nom.
+        assertEquals("Crochet", title(support, "Crochet - Jean - Marc | Nexprint: Free 3D Model Downloads", "Commentaires", "Crochet"))
+        // Une page qui ne parle que du site.
+        assertEquals("Crochet", title(support, "Nexprint - Free 3D Model Hub | Upload", "Crochet", "Commentaires"))
+        assertEquals("Modèle Nexprint", title(support, ""))
+    }
+
+    @Test
+    fun `l'annonce du modele precedent n'est pas crue`() {
+        val stale = answer(
+            "https://makerworld.com/en/models/1-ancien", "Ancien - Free 3D Print Model - MakerWorld", "https://a.com/ancien.png",
+            tab = "Vase - Free 3D Print Model - MakerWorld", shown = "https://a.com/vase.png",
+        )
+        assertEquals(PageModel("Vase", "https://a.com/vase.png"), readPage(vase, stale))
+        val current = answer("https://makerworld.com/en/models/2593518-x", "Vase - Free 3D Print Model - MakerWorld", "https://a.com/vase.png", shown = "https://a.com/autre.png")
+        assertEquals(PageModel("Vase", "https://a.com/vase.png"), readPage(vase, current))
+    }
+
+    @Test
+    fun `une page muette ne bloque pas l'ajout`() {
+        for (answer in listOf(null, "null", "", "{}")) assertEquals(PageModel("Modèle MakerWorld", null), readPage(vase, answer))
+        assertNull(readPage(vase, answer("", "x", shown = "data:image/png;base64,AA")).picture)
+    }
+
+    @Test
+    fun `la liste du serveur se lit`() {
+        val list = readFavourites(JSONArray("""[{"id":"makerworld-1","url":"https://makerworld.com/models/1","title":"Vase","added":1798000000,"image":true}]"""))
+        assertEquals(listOf(Favourite("makerworld-1", "https://makerworld.com/models/1", "Vase", true, 1798000000)), list)
+        assertEquals(Site.MakerWorld, list[0].site)
+    }
+}

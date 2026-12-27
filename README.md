@@ -25,7 +25,11 @@ Régler le Z offset, lancer les calibrations ou mettre à jour le firmware se fa
 
 L'appli ouvre les vrais sites dans un navigateur intégré : on s'y connecte et on y navigue soi-même, rien n'y est automatisé. Un 3MF ou un STL téléchargé arrive directement sur l'écran d'impression. Un ZIP est ouvert, avec un choix s'il contient plusieurs modèles.
 
-La connexion aux comptes reste dans l'espace privé de l'appli, sur le téléphone ; le serveur ne reçoit que le modèle. Si un site refuse le navigateur intégré, « Ouvrir dans Chrome » puis « Partager » donnent le même résultat.
+La connexion aux comptes reste dans l'espace privé de l'appli, sur le téléphone ; le serveur ne reçoit que le modèle. Si un site refuse le navigateur intégré, « Ouvrir dans le navigateur » puis « Partager » donnent le même résultat.
+
+Pendant qu'on prépare la pièce, la page du site reste ouverte en arrière-plan : la croix de la pièce y ramène, au même endroit.
+
+**Favoris** : sur la page d'un modèle, l'étoile en haut l'ajoute à la liste, avec le titre et l'image de la page affichée. La liste s'ouvre depuis l'accueil ou depuis le navigateur. Elle est gardée sur le serveur, dans `/data/favourites`.
 
 Les images et les logos des tuiles de l'accueil sont dans l'appli : rien n'est demandé aux sites. Nexprint porte le logo d'Elegoo.
 
@@ -71,7 +75,7 @@ Les codes d'erreur de l'imprimante sont traduits en messages clairs (`server/app
 
 ### Nivellement
 
-La zone de la pièce, tour de purge comprise, est mesurée à chaque impression. L'imprimante exige en plus un nivellement complet, une seule fois pour chaque face du plateau : s'il manque, l'appli propose de le faire puis d'imprimer.
+La zone de la pièce, tour de purge comprise, est mesurée à chaque impression. L'imprimante exige en plus un nivellement complet, une seule fois pour chaque face du plateau : s'il manque, l'appli propose de le faire puis d'imprimer. La face proposée est celle de la dernière impression lancée par l'appli.
 
 Pour cela, le serveur retire `FROM_SLICER=1` de la mesure dans le G-code et recharge la carte de la pièce après la ligne de purge. Avec cette mention, le firmware d'Elegoo ignore les deux quand ce nivellement complet n'est pas demandé ([signalé à Elegoo](https://github.com/elegooofficial/CentauriCarbon2/issues/14)).
 
@@ -108,6 +112,7 @@ Toutes les routes `/api` demandent l'en-tête `Authorization: Bearer API_TOKEN`.
 | `GET` ou `PUT /api/settings`, `POST /api/settings/test` | Imprimante et buse |
 | `GET /api/trays` (`follow=true` : relues à l'instant), `PUT /api/trays/{id}/preset` | Bobines et profil de chacune |
 | `GET /api/filaments`, `PUT /api/trays/{id}/filament` (`brand`, `name`, `colour`) | Matières connues de l'imprimante, et description d'une bobine |
+| `GET /api/favourites`, `PUT` (`url`, `title`, `image` en base64) ou `DELETE /api/favourites/{site-numéro}`, `GET …/image` | Modèles mis en favori |
 | `GET /api/presets` | Profils d'impression et de filament compatibles |
 | `POST /api/presets` | Ajoute un profil exporté d'ElegooSlicer (`kind`, `file`) |
 | `POST /api/models` | Dépose un STL ou un 3MF (`file`) et décrit son contenu |

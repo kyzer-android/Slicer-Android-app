@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -81,7 +82,7 @@ fun SlicerApp(model: SlicerViewModel) = SlicerTheme {
     }
     Box(Modifier.fillMaxSize()) {
         Scaffold(
-            snackbarHost = { if (ui.video == null && ui.site == null) SnackbarHost(snackbar) },
+            snackbarHost = { if (ui.video == null && !ui.browsing && !ui.favouritesOpen) SnackbarHost(snackbar) },
             topBar = { TopStatus(ui) },
             bottomBar = {
                 NavigationBar(containerColor = Palette.Bar) {
@@ -121,7 +122,9 @@ fun SlicerApp(model: SlicerViewModel) = SlicerTheme {
                 "Niveler et imprimer", model::closeLeveling, model::levelAndPrint,
             )
         }
-        ui.site?.let { BrowserScreen(it, ui.busy, snackbar, model) }
+        ui.browser?.let { key(it.id) { BrowserScreen(it, ui, snackbar, model) } }
+        // Par-dessus le navigateur : en les fermant, on y retrouve sa page.
+        if (ui.favouritesOpen) FavouritesScreen(ui, snackbar, model)
         // Par-dessus le reste : en le fermant, on retrouve l'historique là où on l'avait laissé.
         ui.video?.let { PlayerScreen(it, ui.busy, snackbar, model::saveVideo, model::closeVideo) }
     }

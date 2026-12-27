@@ -1,5 +1,6 @@
 package com.kyzer.slicer.net
 
+import com.kyzer.slicer.Favourite
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -76,6 +77,8 @@ data class Status(
     val homed: String,
     val autoRefill: Boolean,
     val trays: List<Tray>,
+    /** La face de la dernière impression lancée par l'appli : celle qu'on propose. */
+    val textured: Boolean,
     /** Null si aucune prise n'est réglée. */
     val plug: PowerPlug?,
 )
@@ -225,6 +228,7 @@ fun readStatus(j: JSONObject): Status {
         homed = j.text("homed"),
         autoRefill = j.optBoolean("auto_refill"),
         trays = j.optJSONArray("trays").items(::readTray),
+        textured = j.text("last_plate") != "smooth",
         plug = j.optJSONObject("plug")?.let {
             PowerPlug(
                 on = if (it.isNull("on")) null else it.optBoolean("on"),
@@ -344,6 +348,10 @@ fun readSettings(j: JSONObject) = ServerSettings(
     plugPasswordSet = j.optBoolean("plug_password_set"),
     plugId = j.text("plug_id"),
 )
+
+fun readFavourites(a: JSONArray) = a.items {
+    Favourite(it.getString("id"), it.getString("url"), it.text("title"), it.optBoolean("image"), it.number("added")?.toLong() ?: 0)
+}
 
 fun readPlugs(j: JSONObject) = PlugChoices(j.text("error"), j.optJSONArray("plugs").items { PlugChoice(it.text("id"), it.text("name")) })
 

@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -64,6 +65,24 @@ class SiteDownloads(private val folder: File) {
             throw ApiError("Le site n'a pas donné le fichier")
         } catch (_: IOException) {
             throw ApiError("Le téléchargement a échoué. Vérifie la connexion, puis réessaie.")
+        }
+    }
+
+    /** L'image d'un modèle, telle que le site la donne ; null s'il la refuse. */
+    suspend fun picture(url: String, agent: String, page: String): ByteArray? = withContext(Dispatchers.IO) {
+        val target = url.toHttpUrlOrNull()?.takeIf { it.isHttps } ?: return@withContext null
+        val request = Request.Builder().url(target).header("User-Agent", agent)
+        referer(page, url)?.let { request.header("Referer", it) }
+        try {
+            http.newCall(request.build()).execute().use { r ->
+                val body = r.body
+                if (!r.isSuccessful || body == null || body.contentType()?.type != "image") return@withContext null
+                ByteArrayOutputStream().also { out -> body.byteStream().use { copyLimited(it::read, out, MAX_PICTURE) } }.toByteArray()
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: ApiError) {
+            null
         }
     }
 
@@ -127,7 +146,7 @@ class SiteDownloads(private val folder: File) {
         @JavascriptInterface
         @Synchronized
         fun fail(given: String) {
-            if (given == token) stop("Le site n'a pas donné le fichier. Réessaie, ou ouvre la page dans Chrome.")
+            if (given == token) stop("Le site n'a pas donné le fichier. Réessaie, ou ouvre la page dans le navigateur.")
         }
 
         private fun stop(message: String) {
@@ -150,6 +169,7 @@ class SiteDownloads(private val folder: File) {
 
     private companion object {
         const val MAX_REDIRECTS = 8
+        const val MAX_PICTURE = 8L * 1024 * 1024
     }
 }
 

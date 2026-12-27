@@ -73,6 +73,25 @@ data class Reprint(
 /** Un timelapse ouvert dans le lecteur. */
 data class Video(val name: String, val file: File)
 
+/** Une page demandée au navigateur ouvert. Chaque demande est unique, même pour une même adresse. */
+class Jump(val url: String)
+
+/**
+ * Le navigateur intégré. Pendant qu'on prépare une pièce qui en vient, il est seulement caché :
+ * la page reste telle quelle, et la croix de la pièce y ramène.
+ */
+data class Browser(
+    /** Change quand il faut repartir d'une page neuve. */
+    val id: Int,
+    val site: Site,
+    /** La page affichée, suivie au fil de la navigation. */
+    val address: String,
+    val shown: Boolean = true,
+    /** Ouvert depuis les favoris de l'accueil : la flèche retour y ramène. */
+    val fromFavourites: Boolean = false,
+    val jump: Jump? = null,
+)
+
 data class Ui(
     val tab: Tab = Tab.Print,
     /** Affichée tant qu'on ne la masque pas ; elle revient au prochain lancement. */
@@ -101,10 +120,14 @@ data class Ui(
     val plugs: PlugChoices? = null,
     val push: PushState = PushState.Unknown,
     val video: Video? = null,
-    /** Le site de modèles ouvert dans l'appli. */
-    val site: Site? = null,
+    val browser: Browser? = null,
+    /** Null tant que le serveur ne les a pas donnés. */
+    val favourites: List<Favourite>? = null,
+    val favouritesOpen: Boolean = false,
     val archive: Archive? = null,
-)
+) {
+    val browsing get() = browser?.shown == true
+}
 
 class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
@@ -112,6 +135,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<Ui> = _ui
     val updater = Updater(app) { prefs.server.ifEmpty { null } }
     val pieces = Pieces(File(app.cacheDir, "pieces"))
+    val favouritePictures = Pieces(File(app.cacheDir, "favoris")) { api, key -> api.favouritePicture(key) }
     private val downloads = SiteDownloads(File(app.cacheDir, "telechargement"))
     var api: Api? = null
         private set
@@ -119,6 +143,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     val server get() = prefs.server
     private var slicing: Coroutine? = null
     private var pending: Uri? = null
+    private var browsers = 0
     private var afterLeveling: () -> Unit = {}
 
     init {
@@ -190,7 +215,13 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ Imprimer
 
+    /** Un fichier du téléphone, ou partagé par une autre appli. */
     fun open(uri: Uri) {
+        _ui.update { it.copy(browser = null, favouritesOpen = false) }
+        load(uri)
+    }
+
+    private fun load(uri: Uri) {
         if (api == null) {
             pending = uri
             _ui.update { it.copy(tab = Tab.Settings, message = "Règle d'abord l'adresse du serveur, le fichier s'ouvrira ensuite.") }
@@ -202,10 +233,11 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             pending = uri
             val (file, name) = importFile(getApplication(), uri)
             if (unpack(file)) return@act
+            val textured = api.status().textured
             val model = api.upload(file, name) { percent -> _ui.update { it.copy(busy = if (percent < 100) "Envoi au serveur… $percent %" else "Analyse du modèle…") } }
             file.delete()
             pending = null
-            _ui.update { it.copy(draft = Draft(model)) }
+            _ui.update { it.copy(draft = Draft(model, textured = textured)) }
             loadTrays(api)
             if (_ui.value.presets == null) api.presets().let { new -> _ui.update { it.copy(presets = new) } }
             val standard = _ui.value.presets?.process.orEmpty().let { all -> all.firstOrNull { "Standard" in it.name } ?: all.firstOrNull() }
@@ -226,16 +258,16 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pickModel(model: String) {
         val archive = _ui.value.archive ?: return
-        closeArchive()
+        _ui.update { it.copy(archive = null) }
         openFrom(archive.file, model)
     }
 
-    fun closeArchive() = _ui.update { it.copy(archive = null) }
+    fun closeArchive() = _ui.update { it.copy(archive = null, browser = it.browser?.copy(shown = true)) }
 
     private fun openFrom(archive: File, model: String) {
         act("Lecture de l'archive…") {
             val file = withContext(Dispatchers.IO) { extract(archive, model, File(archive.parentFile, "extrait").apply { deleteRecursively() }) }
-            later { open(Uri.fromFile(file)) }
+            later { load(Uri.fromFile(file)) }
         }
     }
 
@@ -250,12 +282,36 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ Sites de modèles
 
     fun openSite(site: Site) {
-        if (api == null) show(Tab.Settings) else _ui.update { it.copy(site = site) }
+        if (api == null) return show(Tab.Settings)
+        val fresh = Browser(++browsers, site, site.home)
+        // Encore là si la pièce qu'on en a tirée n'a pas pu s'ouvrir : on le retrouve où il était.
+        _ui.update { ui -> ui.copy(browser = ui.browser?.takeIf { it.site == site }?.copy(shown = true) ?: fresh) }
+        refreshFavourites()
     }
 
-    fun closeSite() = _ui.update { it.copy(site = null) }
+    /** La croix : retour à l'accueil. */
+    fun closeSite() = _ui.update { it.copy(browser = null) }
 
-    fun siteLost() = _ui.update { it.copy(site = null, message = "Le site s'est arrêté, sans doute par manque de mémoire. Rouvre-le.") }
+    /** La flèche retour, sur la première page. */
+    fun leaveSite() = _ui.update { it.copy(browser = null, favouritesOpen = it.browser?.fromFavourites == true) }
+
+    private fun browser(id: Int, change: (Browser) -> Browser) = _ui.update { ui -> ui.copy(browser = ui.browser?.let { if (it.id == id) change(it) else it }) }
+
+    fun visited(id: Int, url: String) {
+        if (url.startsWith("https://")) browser(id) { it.copy(address = url, site = siteOf(url) ?: it.site) }
+    }
+
+    fun jumped(id: Int) = browser(id) { it.copy(jump = null) }
+
+    /** Android a arrêté la page pour récupérer de la mémoire. Cachée, elle se rouvrira à la même adresse quand on y reviendra. */
+    fun siteLost(id: Int) {
+        if (_ui.value.browsing) {
+            _ui.update { it.copy(browser = null, message = "Le site s'est arrêté, sans doute par manque de mémoire. Rouvre-le.") }
+        } else {
+            val next = ++browsers
+            browser(id) { it.copy(id = next, jump = null) }
+        }
+    }
 
     /** Le site propose un fichier : on le récupère, puis on l'ouvre comme un fichier partagé. */
     fun download(url: String, agent: String, page: String?, disposition: String?) {
@@ -274,13 +330,55 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     private fun received(file: File) {
-        closeSite()
-        open(Uri.fromFile(file))
+        _ui.update { it.copy(browser = it.browser?.copy(shown = false), favouritesOpen = false) }
+        load(Uri.fromFile(file))
     }
 
+    // ------------------------------------------------------------ Favoris
+
+    private fun refreshFavourites() {
+        act { api -> api.favourites().let { new -> _ui.update { it.copy(favourites = new) } } }
+    }
+
+    fun openFavourites() {
+        if (api == null) return show(Tab.Settings)
+        _ui.update { it.copy(favouritesOpen = true) }
+        refreshFavourites()
+    }
+
+    fun closeFavourites() = _ui.update { it.copy(favouritesOpen = false) }
+
+    /** Dans le navigateur déjà ouvert s'il y en a un : sa flèche retour ramène alors à la page quittée. */
+    fun openFavourite(favourite: Favourite) {
+        val site = favourite.site ?: return
+        val fresh = Browser(++browsers, site, favourite.url, fromFavourites = true)
+        _ui.update { ui -> ui.copy(favouritesOpen = false, browser = ui.browser?.takeIf { it.shown }?.copy(jump = Jump(favourite.url)) ?: fresh) }
+    }
+
+    /** [answer] : ce que la page affichée à [url] a répondu à [ModelScript]. */
+    fun addFavourite(url: String, agent: String, answer: String?) {
+        val key = modelKey(url) ?: return
+        act("Ajout aux favoris…") { api ->
+            val page = readPage(url, answer)
+            val picture = page.picture?.let { downloads.picture(it, agent, url) }
+            val new = api.addFavourite(key, plainAddress(url), page.title, picture)
+            _ui.update { it.copy(favourites = new, message = if (picture == null) "Ajouté aux favoris, mais le site n'a pas donné d'image." else it.message) }
+        }
+    }
+
+    fun removeFavourite(key: String) {
+        act("Retrait du favori…") { api ->
+            api.removeFavourite(key).let { new -> _ui.update { it.copy(favourites = new) } }
+            favouritePictures.forget(key)
+        }
+    }
+
+    // ------------------------------------------------------------ Tranchage
+
+    /** La croix de la pièce : retour au site d'où elle vient, là où on l'a quitté, sinon à l'accueil. */
     fun closeDraft() {
         slicing?.cancel()
-        _ui.update { it.copy(draft = null, nozzleWanted = null) }
+        _ui.update { it.copy(draft = null, nozzleWanted = null, browser = it.browser?.copy(shown = true)) }
     }
 
     private suspend fun loadTrays(api: Api) {
@@ -369,7 +467,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 pieces.forget(job.gcodeName)
                 api.launch(job.id, draft.timelapse, level)
-                _ui.update { it.copy(tab = Tab.Monitor, draft = null) }
+                _ui.update { it.copy(tab = Tab.Monitor, draft = null, browser = null) }
             } catch (e: ApiError) {
                 loadLaunch(api, job.id)
                 if (!e.levelingNeeded) throw e
@@ -391,7 +489,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         act("Changement de buse…") { api ->
             val settings = api.saveSettings(JSONObject().put("nozzle", nozzle))
             _ui.update { it.copy(settings = settings, presets = null, nozzleWanted = null, message = null) }
-        }?.invokeOnCompletion { if (_ui.value.nozzleWanted == null) pending?.let(::open) }
+        }?.invokeOnCompletion { if (_ui.value.nozzleWanted == null) pending?.let(::load) }
     }
 
     // ------------------------------------------------------------ Bobines
@@ -535,7 +633,8 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     fun prepareReprint(file: PrinterFile) {
         act("Préparation…") { api ->
             val (_, trays) = api.trays()
-            _ui.update { it.copy(reprint = Reprint(file, trays, emptyMap())) }
+            val textured = api.status().textured
+            _ui.update { it.copy(reprint = Reprint(file, trays, emptyMap(), textured = textured)) }
         }
     }
 

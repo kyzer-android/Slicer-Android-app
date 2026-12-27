@@ -61,6 +61,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyzer.slicer.Favourite
+import com.kyzer.slicer.Pieces
 import com.kyzer.slicer.R
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.net.ApiError
@@ -140,14 +142,21 @@ fun Piece(picture: Bitmap?, modifier: Modifier, description: String? = null) {
 
 /** L'image d'un fichier de l'imprimante : gardée sur le téléphone, demandée une seule fois. */
 @Composable
-fun filePicture(model: SlicerViewModel, name: String, created: Long?): Bitmap? {
-    val picture by produceState(model.pieces.ready(name), name, created) {
-        value = model.pieces.ready(name)
+fun filePicture(model: SlicerViewModel, name: String, created: Long?): Bitmap? = picture(model, model.pieces, name, created)
+
+@Composable
+fun favouritePicture(model: SlicerViewModel, favourite: Favourite): Bitmap? =
+    if (favourite.hasPicture) picture(model, model.favouritePictures, favourite.key, favourite.added) else null
+
+@Composable
+private fun picture(model: SlicerViewModel, pieces: Pieces, name: String, created: Long?): Bitmap? {
+    val picture by produceState(pieces.ready(name), name, created) {
+        value = pieces.ready(name)
         val api = model.api ?: return@produceState
         // L'imprimante est parfois occupée au lancement d'une impression : on lui laisse le temps de répondre.
         for (attempt in 1..4) {
             try {
-                value = model.pieces.get(api, name, created)
+                value = pieces.get(api, name, created)
                 break
             } catch (_: ApiError) {
                 delay(8_000)

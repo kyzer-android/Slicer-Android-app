@@ -121,6 +121,19 @@ class Store:
                 self._data["devices"] = [t for t in self.devices if t != token]
                 self._save()
 
+    # ── Plateau ─────────────────────────────────────────────────────────────
+
+    @property
+    def plate(self) -> str:
+        """La face de la dernière impression lancée d'ici, proposée pour la suivante."""
+        return self._data.get("plate") or "textured"
+
+    def remember_plate(self, plate: str) -> None:
+        with self._lock:
+            if plate != self._data.get("plate"):
+                self._data["plate"] = plate
+                self._save()
+
     # ── Bobines ─────────────────────────────────────────────────────────────
 
     @staticmethod

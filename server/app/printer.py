@@ -597,6 +597,7 @@ class Printer:
             while time.monotonic() < deadline:
                 time.sleep(1)
                 if not self.fresh().get("idle"):
+                    self.store.remember_plate(plate)
                     return {"started": True, "filename": name}
             found = self.status().get("faults") or []
             if any(fault["code"] == codes.NO_BED_MESH for fault in found):
