@@ -32,6 +32,7 @@ import com.kyzer.slicer.R
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Tab
 import com.kyzer.slicer.Ui
+import com.kyzer.slicer.net.Fault
 import com.kyzer.slicer.net.Heater
 import com.kyzer.slicer.net.PrintJob
 import com.kyzer.slicer.net.Status
@@ -50,6 +51,7 @@ fun MonitorScreen(ui: Ui, model: SlicerViewModel) = Page {
         OfflineSection(ui, model)
         return@Page
     }
+    if (status.faults.isNotEmpty()) FaultSection(status.faults)
     CameraTile(model.api, ui.camera, model::showCamera)
     val job = status.job
     Section {
@@ -66,6 +68,17 @@ fun MonitorScreen(ui: Ui, model: SlicerViewModel) = Page {
         Temperature("Caisson", Heater(status.chamber, null))
     }
     FilamentSection(status, ui, model)
+}
+
+/** En premier : c'est ce qui empêche l'impression d'avancer. */
+@Composable
+private fun FaultSection(faults: List<Fault>) = Section(if (faults.size > 1) "Problèmes signalés" else "Problème signalé") {
+    faults.forEach { fault ->
+        Column {
+            Text(fault.message, color = Palette.RedText, fontWeight = FontWeight.Medium)
+            Text("Code ${fault.code}", color = Palette.Muted, fontSize = 12.sp)
+        }
+    }
 }
 
 @Composable

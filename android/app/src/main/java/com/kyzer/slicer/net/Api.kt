@@ -72,20 +72,20 @@ class Api(val base: String, private val token: String) {
     suspend fun job(id: String) = get("jobs/$id", ::readJob)
     suspend fun launchAdvice(job: String) = get("jobs/$job/launch", ::readLaunch)
 
-    suspend fun launch(job: String, timelapse: Boolean) {
-        send("POST", "jobs/$job/launch", JSONObject().put("timelapse", timelapse).put("confirm", true), slow) { }
+    suspend fun launch(job: String, timelapse: Boolean, level: Boolean) {
+        send("POST", "jobs/$job/launch", JSONObject().put("timelapse", timelapse).put("level", level).put("confirm", true), slow) { }
     }
 
     suspend fun files() = call(request("printer/files").build()) { readFiles(JSONArray(it)) }
     suspend fun history() = call(request("printer/history").build()) { readHistory(JSONArray(it)) }
     suspend fun deleteFile(name: String) = call(request("printer/files", listOf(name)).delete().build()) { }
 
-    suspend fun printFile(name: String, slots: Map<Int, Int>, plate: String, timelapse: Boolean) {
+    suspend fun printFile(name: String, slots: Map<Int, Int>, plate: String, timelapse: Boolean, level: Boolean) {
         val map = JSONObject().apply { slots.forEach { (tool, tray) -> put(tool.toString(), tray) } }
         send(
             "POST", "printer/print",
             JSONObject().put("filename", name).put("slot_map", map).put("plate", plate)
-                .put("timelapse", timelapse).put("confirm", true),
+                .put("timelapse", timelapse).put("level", level).put("confirm", true),
             slow,
         ) { }
     }
@@ -196,7 +196,9 @@ class Api(val base: String, private val token: String) {
     private fun error(r: Response): ApiError {
         val j = try { JSONObject(r.body?.string().orEmpty()) } catch (_: JSONException) { JSONObject() }
         val fallback = if (r.code == 422) "Valeur refusée par le serveur" else "Erreur ${r.code} du serveur"
-        return ApiError(j.optString("error").ifEmpty { fallback }, r.code, j.optString("nozzle_wanted").ifEmpty { null })
+        return ApiError(
+            j.optString("error").ifEmpty { fallback }, r.code, j.optString("nozzle_wanted").ifEmpty { null }, j.optBoolean("leveling_needed"),
+        )
     }
 
     private class FileBody(private val file: File, private val onProgress: (Int) -> Unit) : RequestBody() {

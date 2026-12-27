@@ -66,6 +66,14 @@ class ReadersTest {
     }
 
     @Test
+    fun `un probleme de l'imprimante est lu avec son code`() {
+        val status = readStatus(JSONObject("""{"online":true,"faults":[{"code":1211,"message":"Bobine vide."}]}"""))
+        assertEquals(1211, status.faults.single().code)
+        assertEquals("Bobine vide.", status.faults.single().message)
+        assertTrue(readStatus(JSONObject("""{"online":true}""")).faults.isEmpty())
+    }
+
+    @Test
     fun `seules les couleurs du plateau demandent une bobine`() {
         val project = readModel(JSONObject("""{"id":"a","kind":"3mf","filename":"x.3mf","converted":true,"plates":2,"used_filaments":[[0,2],[1]],
             "filaments":[{"slot":0,"colour":"#FFFFFF","material":"PLA"},{"slot":1,"colour":"#000000","material":"PLA"},{"slot":2,"colour":"#FF0000","material":"PLA"}]}"""))

@@ -354,7 +354,7 @@ private fun Launching(draft: Draft, ui: Ui, model: SlicerViewModel) {
     if (!ready) Muted(if (status?.online == true) "L'imprimante est occupée : ${step(status).lowercase()}." else "L'imprimante est hors ligne.")
     MainButton("Imprimer", ready && launch != null && ui.busy == null) { confirm = true }
     PlainButton("Enregistrer le G-code", Modifier.fillMaxWidth(), ui.busy == null, onClick = model::saveGcode)
-    if (confirm) LaunchDialog(draft.job?.stats?.seconds, draft.job?.stats?.grams, draft.textured, { confirm = false }, model::launchPrint)
+    if (confirm) LaunchDialog(draft.job?.stats?.seconds, draft.job?.stats?.grams, draft.textured, { confirm = false }) { model.launchPrint() }
 }
 
 @Composable

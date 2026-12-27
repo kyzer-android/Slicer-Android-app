@@ -8,6 +8,7 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
+from app import codes
 from app.main import create_app
 from tests.conftest import TOKEN, wait_until
 from tests.fake_printer import CODE, JPEG, SERIAL, FakePrinter
@@ -265,3 +266,40 @@ def test_camera_closes_when_the_phone_leaves(settings, fake: FakePrinter, monkey
     wait_until(lambda: fake.camera_viewers == 0 and sent(fake, 1042)[-1] == {"enable": 0})
     server.should_exit = True
     thread.join(10)
+
+
+def test_smooth_side_never_leveled(linked: TestClient, fake: FakePrinter) -> None:
+    """Vu sur la vraie Carbon 2 : refus 1026 à la première impression sur la face lisse."""
+    fake.leveled = {"A"}
+    upload(linked, b"T0\n")
+    body = {**START, "filename": "a.gcode", "slot_map": {"0": 0}, "plate": "smooth"}
+    refused = linked.post("/api/printer/print", json=body)
+    assert (refused.status_code, refused.json()["leveling_needed"]) == (409, True)
+    assert "face lisse" in refused.json()["error"] and "1026" in refused.json()["error"]
+    assert linked.post("/api/printer/print", json={**body, "level": True}).json()["started"]
+    forced = [p["config"]["bedlevel_force"] for p in sent(fake, 1020)]
+    assert forced == [False, True]
+
+
+def test_refusal_is_explained(linked: TestClient, fake: FakePrinter) -> None:
+    upload(linked, b"T0\n")
+    body = {**START, "filename": "a.gcode", "slot_map": {"0": 0}}
+    for code, expected, status in ((1009, "occupée", 409), (1014, "Tranche à nouveau", 502), (4242, "Regarde son écran", 502)):
+        fake.start_refusal = code
+        refused = linked.post("/api/printer/print", json=body)
+        assert refused.status_code == status and "leveling_needed" not in refused.json()
+        assert expected in refused.json()["error"] and f"(code {code})" in refused.json()["error"]
+
+
+def test_faults_are_explained(linked: TestClient, fake: FakePrinter) -> None:
+    def faults() -> list[dict]:
+        return linked.get("/api/printer/status").json()["faults"]
+
+    assert faults() == []
+    fake.push(1, {"machine_status": {"exception_status": [1211, 1211, 4242, 0]}})
+    wait_until(lambda: len(faults()) == 2)
+    assert [f["code"] for f in faults()] == [1211, 4242]
+    assert "Reprendre" in faults()[0]["message"] and "écran" in faults()[1]["message"]
+    fake.push(1, {"machine_status": {"exception_status": []}})
+    wait_until(lambda: faults() == [])
+    assert codes.faults(None) == codes.faults("109") == []

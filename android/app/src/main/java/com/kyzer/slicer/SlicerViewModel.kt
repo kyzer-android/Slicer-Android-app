@@ -88,6 +88,8 @@ data class Ui(
     val files: List<PrinterFile>? = null,
     val history: List<HistoryEntry>? = null,
     val reprint: Reprint? = null,
+    /** Pourquoi l'imprimante veut être nivelée avant ce lancement ; l'appli le propose. */
+    val leveling: String? = null,
     val settings: ServerSettings? = null,
     /** La bobine dont la fiche est ouverte. */
     val details: Tray? = null,
@@ -113,6 +115,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     val server get() = prefs.server
     private var slicing: Coroutine? = null
     private var pending: Uri? = null
+    private var afterLeveling: () -> Unit = {}
 
     init {
         InstallReceiver.onEnd = updater::installEnded
@@ -345,17 +348,28 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun launchPrint() {
+    /** Propose de niveler, puis de refaire le même lancement. */
+    private fun askLeveling(error: ApiError, retry: () -> Unit) {
+        afterLeveling = retry
+        _ui.update { it.copy(leveling = error.message) }
+    }
+
+    fun closeLeveling() = _ui.update { it.copy(leveling = null) }
+
+    fun levelAndPrint() = afterLeveling()
+
+    fun launchPrint(level: Boolean = false) {
         val draft = _ui.value.draft ?: return
         val job = draft.job ?: return
         act("Envoi à l'imprimante…") { api ->
             try {
                 pieces.forget(job.gcodeName)
-                api.launch(job.id, draft.timelapse)
+                api.launch(job.id, draft.timelapse, level)
                 _ui.update { it.copy(tab = Tab.Monitor, draft = null) }
             } catch (e: ApiError) {
                 loadLaunch(api, job.id)
-                throw e
+                if (!e.levelingNeeded) throw e
+                askLeveling(e) { launchPrint(level = true) }
             }
         }
     }
@@ -523,11 +537,16 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun editReprint(change: (Reprint) -> Reprint?) = _ui.update { ui -> ui.copy(reprint = ui.reprint?.let(change)) }
 
-    fun startReprint() {
+    fun startReprint(level: Boolean = false) {
         val r = _ui.value.reprint ?: return
         act("Lancement…") { api ->
-            api.printFile(r.file.name, r.chosen, if (r.textured) "textured" else "smooth", r.timelapse)
-            _ui.update { it.copy(reprint = null, tab = Tab.Monitor) }
+            try {
+                api.printFile(r.file.name, r.chosen, if (r.textured) "textured" else "smooth", r.timelapse, level)
+                _ui.update { it.copy(reprint = null, tab = Tab.Monitor) }
+            } catch (e: ApiError) {
+                if (!e.levelingNeeded) throw e
+                askLeveling(e) { startReprint(level = true) }
+            }
         }
     }
 

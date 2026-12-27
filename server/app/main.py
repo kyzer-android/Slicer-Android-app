@@ -59,12 +59,14 @@ class StartRequest(BaseModel):
     slot_map: dict[int, int] = {}
     plate: Plate
     timelapse: bool = False
+    level: bool = False  # après un refus : niveler toute la face, puis imprimer
     allow_material_mismatch: bool = False
     confirm: Literal[True]
 
 
 class Launch(BaseModel):
     timelapse: bool = False
+    level: bool = False  # après un refus : niveler toute la face, puis imprimer
     confirm: Literal[True]
 
 
@@ -350,7 +352,7 @@ def create_app(settings: Settings) -> FastAPI:
         printer.upload(path, job["gcode_name"], job["stats"]["print_time_s"])
         return printer.start_print(
             job["gcode_name"], {tool: job["request"]["trays"][tool]["tray_id"] for tool in job["tools"]},
-            plate=job["request"]["plate"], timelapse=body.timelapse)
+            plate=job["request"]["plate"], timelapse=body.timelapse, level=body.level)
 
     # ── Imprimante ──────────────────────────────────────────────────────────
 
@@ -361,7 +363,7 @@ def create_app(settings: Settings) -> FastAPI:
     @api.post("/printer/print")
     def start(body: StartRequest) -> dict[str, Any]:
         return printer.start_print(
-            body.filename, body.slot_map, plate=body.plate, timelapse=body.timelapse,
+            body.filename, body.slot_map, plate=body.plate, timelapse=body.timelapse, level=body.level,
             allow_material_mismatch=body.allow_material_mismatch)
 
     @api.get("/printer/leveling")

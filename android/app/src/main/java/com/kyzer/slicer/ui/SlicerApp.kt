@@ -103,6 +103,14 @@ fun SlicerApp(model: SlicerViewModel) = SlicerTheme {
         }
         ui.details?.let { SpoolDetails(it, ui.status?.idle == true, ui.busy == null, model) }
         ui.change?.let { SpoolSheet(it, ui, model) }
+        ui.leveling?.let { reason ->
+            ConfirmDialog(
+                "Niveler puis imprimer ?",
+                "$reason\n\nVérifie que c'est bien elle qui est posée, et que le plateau est vide. Le nivellement prend quelques minutes, " +
+                    "une seule fois pour cette face, puis l'impression démarre.",
+                "Niveler et imprimer", model::closeLeveling, model::levelAndPrint,
+            )
+        }
         ui.site?.let { BrowserScreen(it, ui.busy, snackbar, model) }
         // Par-dessus le reste : en le fermant, on retrouve l'historique là où on l'avait laissé.
         ui.video?.let { PlayerScreen(it, ui.busy, snackbar, model::saveVideo, model::closeVideo) }

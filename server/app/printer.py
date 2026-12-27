@@ -33,6 +33,7 @@ import httpx
 import paho.mqtt.client as mqtt
 
 from .config import Settings
+from . import codes
 from .errors import AppError
 from .filaments import Material
 from .store import Store
@@ -67,11 +68,6 @@ STEPS = {
     2802: "Retour à l'origine", 2901: "Nivellement", 2902: "Nivellement",
 }
 PAUSED_STEPS = (2502, 2505)
-ERRORS = {
-    1000: "code d'accès refusé", 1003: "paramètre refusé", 1009: "imprimante occupée",
-    1010: "aucune impression en cours", 1012: "tâche introuvable", 9000: "envoi décalé",
-    9004: "fichier abîmé pendant l'envoi",
-}
 # Images prises mais vidéo pas encore créée, vidéo prête, création échouée.
 TIMELAPSE_STATES = {0: "none", 1: "to_render", 2: "ready", 3: "failed"}
 SPEED_MODES = {"silencieux": 0, "normal": 1, "sport": 2, "extreme": 3}
@@ -388,9 +384,7 @@ class Printer:
         result = result if isinstance(result, dict) else {}
         code = result.get("error_code", 0)
         if check and code:
-            raise AppError(
-                f"Refusé par l'imprimante : {ERRORS.get(code, 'erreur')} (code {code})",
-                409 if code in (1009, 1010) else 502)
+            raise codes.Refused(code)
         return result
 
     # ── État ────────────────────────────────────────────────────────────────
@@ -421,7 +415,7 @@ class Printer:
             "idle": code == IDLE,
             "printing": code == PRINTING,
             "paused": code == PRINTING and step in PAUSED_STEPS,
-            "alerts": machine.get("exception_status") or [],
+            "faults": codes.faults(machine.get("exception_status")),
             "job": {
                 "filename": filename,
                 "progress": job.get("progress", machine.get("progress")),
@@ -517,8 +511,7 @@ class Printer:
         except ValueError:
             code = 0
         if response.status != 200 or code:
-            reason = ERRORS.get(code, f"HTTP {response.status}, code {code}")
-            raise AppError(f"Envoi refusé par l'imprimante : {reason}", 502)
+            raise codes.Refused(code) if code else AppError(f"Envoi refusé par l'imprimante (HTTP {response.status})", 502)
 
     def _detail(self, name: str) -> dict[str, Any]:
         try:
@@ -536,13 +529,16 @@ class Printer:
         return detail
 
     def start_print(
-        self, name: str, slot_map: dict[int, int], *, plate: str, timelapse: bool,
+        self, name: str, slot_map: dict[int, int], *, plate: str, timelapse: bool, level: bool = False,
         allow_material_mismatch: bool = False,
     ) -> dict[str, Any]:
         """Lance un fichier déjà présent, après avoir vérifié qu'il peut l'être.
 
         L'imprimante accepte sans broncher une association incomplète et
         imprime alors avec la première bobine : tout est donc contrôlé ici.
+
+        `level` fait d'abord niveler toute la face posée. L'imprimante l'exige une
+        fois par face : sans carte enregistrée, elle refuse de démarrer.
         """
         with self._exclusive():
             status = self._require_idle()
@@ -563,16 +559,23 @@ class Printer:
                 # Toujours envoyés : l'imprimante garde sinon la dernière valeur reçue.
                 # Le nivellement de tout le plateau : le G-code mesure déjà la zone de la pièce.
                 "printer_check": False,
-                "bedlevel_force": False,
+                "bedlevel_force": level,
                 "delay_video": timelapse,
             }
-            self.request(START, {"storage_media": "local", "filename": name, "config": config})
+            try:
+                self.request(START, {"storage_media": "local", "filename": name, "config": config})
+            except codes.Refused as err:
+                raise codes.LevelingNeeded(plate) if err.code == codes.NO_BED_MESH else err from None
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 time.sleep(1)
                 if not self._fresh().get("idle"):
                     return {"started": True, "filename": name}
-            raise AppError("Commande acceptée, mais l'imprimante n'a pas démarré. Vérifie son écran.", 504)
+            found = self.status().get("faults") or []
+            if any(fault["code"] == codes.NO_BED_MESH for fault in found):
+                raise codes.LevelingNeeded(plate)
+            reason = " ".join(f"{f['message']} (code {f['code']})" for f in found) or "Vérifie son écran."
+            raise AppError(f"Commande acceptée, mais l'imprimante n'a pas démarré. {reason}", 504)
 
     @staticmethod
     def _check_trays(

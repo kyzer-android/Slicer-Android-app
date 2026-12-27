@@ -47,9 +47,13 @@ Une bobine se décrit comme sur l'écran de l'imprimante (marque, matière, coul
 
 Pendant un changement de filament, le serveur note dans son journal les messages de l'imprimante (lignes « filament »), pour savoir si la lecture d'une puce s'annonce sur le réseau.
 
+### Pannes
+
+Les codes d'erreur de l'imprimante sont traduits en messages clairs (`server/app/codes.py`), d'après la liste fournie avec ElegooSlicer. Une panne en cours s'affiche en haut de l'onglet Suivi.
+
 ### Nivellement
 
-La zone de la pièce, tour de purge comprise, est mesurée à chaque impression. Le nivellement de tout le plateau n'est jamais lancé par l'appli : il se fait depuis l'écran de la machine.
+La zone de la pièce, tour de purge comprise, est mesurée à chaque impression. L'imprimante exige en plus un nivellement complet, une seule fois pour chaque face du plateau : s'il manque, l'appli propose de le faire puis d'imprimer.
 
 Pour cela, le serveur retire `FROM_SLICER=1` de la mesure dans le G-code et recharge la carte de la pièce après la ligne de purge. Avec cette mention, le firmware d'Elegoo ignore les deux quand ce nivellement complet n'est pas demandé ([signalé à Elegoo](https://github.com/elegooofficial/CentauriCarbon2/issues/14)).
 

@@ -33,6 +33,8 @@ class FakePrinter:
         self.start_works = True
         self.keep_deleted = False
         self.refuse_filament = False
+        self.leveled = {"A", "B"}
+        self.start_refusal = 0
         self.unload_time = 0.3
         self.camera_viewers = 0
         self.camera_peak = 0
@@ -163,6 +165,12 @@ class FakePrinter:
         if method == 2005:
             boxes = [{"canvas_id": 0, "connected": 1, "tray_list": self.trays}] if self.trays else []
             return {**ok, "canvas_info": {"auto_refill": True, "canvas_list": boxes}}
+        if method == 1020 and self.start_refusal:
+            return {"error_code": self.start_refusal}
+        if method == 1020 and params["config"]["bedlevel_force"]:
+            self.leveled.add(params["config"]["print_layout"])
+        if method == 1020 and params["config"]["print_layout"] not in self.leveled:
+            return {"error_code": 1026}
         if method == 1020 and self.start_works:
             self.status["machine_status"] = {"status": 2, "sub_status": 2901, "progress": 0}
             self.status["print_status"] = {"filename": params["filename"], "current_layer": 0}

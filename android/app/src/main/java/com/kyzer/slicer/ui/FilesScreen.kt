@@ -180,7 +180,7 @@ private fun ReprintPage(r: Reprint, ui: Ui, model: SlicerViewModel) = Page {
         SwitchRow("Timelapse", r.timelapse) { value -> model.editReprint { it.copy(timelapse = value) } }
     }
     MainButton("Imprimer", complete && ui.busy == null) { confirm = true }
-    if (confirm) LaunchDialog(r.file.seconds, r.file.grams, r.textured, { confirm = false }, model::startReprint)
+    if (confirm) LaunchDialog(r.file.seconds, r.file.grams, r.textured, { confirm = false }) { model.startReprint() }
     picking?.let { slot ->
         TraySheet(r.trays, r.chosen[slot], { picking = null }) { tray ->
             picking = null

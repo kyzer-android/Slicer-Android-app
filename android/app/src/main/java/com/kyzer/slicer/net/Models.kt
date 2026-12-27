@@ -35,6 +35,9 @@ data class Heater(val current: Double?, val target: Double?)
 
 data class PrintJob(val filename: String, val progress: Int, val layer: Int?, val layers: Int?, val remaining: Int?, val elapsed: Int?)
 
+/** Un problème signalé par l'imprimante, expliqué par le serveur. */
+data class Fault(val code: Int, val message: String)
+
 data class Status(
     val online: Boolean,
     val error: String,
@@ -45,6 +48,7 @@ data class Status(
     val idle: Boolean,
     val printing: Boolean,
     val paused: Boolean,
+    val faults: List<Fault>,
     val job: PrintJob?,
     val nozzle: Heater,
     val bed: Heater,
@@ -141,7 +145,11 @@ data class ServerSettings(
 data class PrinterTest(val online: Boolean, val error: String, val name: String, val serial: String, val firmware: String)
 
 /** Erreur du serveur, déjà rédigée pour être affichée. */
-class ApiError(message: String, val code: Int = 0, val nozzleWanted: String? = null) : Exception(message)
+class ApiError(
+    message: String, val code: Int = 0, val nozzleWanted: String? = null,
+    /** La face posée n'a jamais été nivelée : l'imprimante refuse de démarrer. */
+    val levelingNeeded: Boolean = false,
+) : Exception(message)
 
 // ---------------------------------------------------------------- Lecture du JSON
 
@@ -180,6 +188,7 @@ fun readStatus(j: JSONObject): Status {
         idle = j.optBoolean("idle"),
         printing = j.optBoolean("printing"),
         paused = j.optBoolean("paused"),
+        faults = j.optJSONArray("faults").items { Fault(it.getInt("code"), it.text("message")) },
         job = job?.let {
             PrintJob(it.text("filename"), it.whole("progress") ?: 0, it.whole("layer"), it.whole("layers"), it.whole("remaining_s"), it.whole("elapsed_s"))
         },
