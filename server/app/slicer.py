@@ -38,8 +38,8 @@ LOG = logging.getLogger("slicer")
 
 ID_RE = re.compile(r"[0-9a-f]{12}")
 THUMBNAIL_SIZE = 144
-# Le rendu d'aperçu est en Python pur : au-delà, il prendrait trop longtemps.
-MAX_PREVIEW_STL = 20 * 1024**2
+PREVIEW_SIZE = 512  # l'image montrée par l'appli
+DRAWN = 60_000  # triangles : au-delà, l'image demande plus de temps sans être plus nette
 
 # Réglages modifiables pour un STL, avec leur format. Un 3MF garde les siens.
 OVERRIDES = {
@@ -164,12 +164,27 @@ class JobStore:
         info = self._load(self.models, model_id, "Modèle", "info.json")
         return info, self.models / model_id / f"model.{info['kind']}"
 
-    def model_preview(self, model_id: str, plate_index: int) -> bytes:
+    def model_preview(self, model_id: str, plate_index: int, colour: str = "") -> bytes:
+        """L'image du modèle, dessinée dans cette couleur si le fichier n'en contient pas."""
         info, path = self.model(model_id)
-        png = project3mf.preview(path, plate_index, 512) if info["kind"] == "3mf" else None
-        if png is None:
-            raise AppError("Pas d'aperçu pour ce modèle", 404)
-        return png
+        try:
+            return self._picture(info, path, plate_index, colour, PREVIEW_SIZE)
+        except (AppError, ValueError):
+            raise AppError("Pas d'aperçu pour ce modèle", 404) from None
+
+    def _picture(self, info: dict[str, Any], path: Path, plate_index: int, colour: str, size: int) -> bytes:
+        """Celle du projet, faite par son créateur. Un STL n'en a jamais, un 3MF parfois pas."""
+        if info["kind"] == "3mf" and (png := project3mf.preview(path, plate_index, size)) is not None:
+            return png
+        found = mesh.lighter(self._mesh(info, path, plate_index), DRAWN)
+        return thumbnail.render(found.corners(), colour or next((f["colour"] for f in info["filaments"]), ""), size)
+
+    def _mesh(self, info: dict[str, Any], path: Path, plate_index: int) -> mesh.Mesh:
+        try:
+            return mesh.from_project(path, plate_index) if info["kind"] == "3mf" else mesh.from_stl(path)
+        except (ValueError, KeyError, zipfile.BadZipFile, ElementTree.ParseError):
+            LOG.warning("forme illisible : %s", path, exc_info=True)
+            raise AppError("Cette pièce ne peut pas être affichée en 3D", 422) from None
 
     def conversion(
         self, model_id: str, material: str, firmness: str = "normal", plate_index: int = 1, process: str | None = None,
@@ -282,12 +297,7 @@ class JobStore:
     def shape(self, model_id: str, plate_index: int, colours: list[str] | None = None, limit: int = mesh.FULL) -> bytes:
         """La pièce d'origine, pour la vue 3D de l'appli."""
         info, path = self.model(model_id)
-        try:
-            found = mesh.from_project(path, plate_index) if info["kind"] == "3mf" else mesh.from_stl(path)
-        except (ValueError, KeyError, zipfile.BadZipFile, ElementTree.ParseError):
-            LOG.warning("vue 3D impossible pour %s", model_id, exc_info=True)
-            raise AppError("Cette pièce ne peut pas être affichée en 3D", 422) from None
-        return mesh.pack(found, colours or [f["colour"] for f in info["filaments"]], limit)
+        return mesh.pack(self._mesh(info, path, plate_index), colours or [f["colour"] for f in info["filaments"]], limit)
 
     def _keep_shape(self, folder: Path, info: dict[str, Any], model: Path, plate_index: int, request: dict[str, Any]) -> None:
         """La version légère, gardée quand le modèle est jeté."""
@@ -495,22 +505,14 @@ class JobStore:
             if isinstance(expected.get(key), str) and key in final and final[key] != expected[key]
         ]
 
-    @staticmethod
     def _embed_preview(
-        folder: Path, gcode: Path, info: dict[str, Any], model: Path, plate_index: int,
+        self, folder: Path, gcode: Path, info: dict[str, Any], model: Path, plate_index: int,
         filament: dict[str, Any], request: dict[str, Any],
     ) -> list[str]:
         """Le slicer n'écrit pas d'aperçu en ligne de commande, l'écran en attend un."""
         try:
-            png = project3mf.preview(model, plate_index, THUMBNAIL_SIZE) if info["kind"] == "3mf" else None
-            if png is not None:
-                pass
-            elif info["plates"] == 1 and model.stat().st_size <= MAX_PREVIEW_STL:
-                colour = request.get("colours") or filament.get("default_filament_colour") or []
-                png = thumbnail.render(
-                    thumbnail.load_triangles(model), str(colour[0]) if colour and colour[0] else "#808080")
-            if png is None:
-                return ["Pas d'aperçu dans le G-code"]
+            colour = request.get("colours") or filament.get("default_filament_colour") or []
+            png = self._picture(info, model, plate_index, str(colour[0]) if colour and colour[0] else "", THUMBNAIL_SIZE)
             (folder / "thumbnail.png").write_bytes(png)
             thumbnail.embed(gcode, png)
         except Exception:  # un aperçu ne doit jamais faire échouer un tranchage

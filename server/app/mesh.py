@@ -48,6 +48,14 @@ class Mesh:
     def count(self) -> int:
         return sum(len(t) for t in self.triangles.values()) // 3
 
+    def corners(self) -> list[tuple[Point, Point, Point]]:
+        """Les trois points de chaque triangle, toutes couleurs confondues."""
+        p = self.points
+        points = list(zip(p[0::3], p[1::3], p[2::3], strict=True))
+        return [
+            (points[a], points[b], points[c]) for t in self.triangles.values()
+            for a, b, c in zip(t[0::3], t[1::3], t[2::3], strict=True)]
+
 
 def from_stl(path: Path) -> Mesh:
     if path.stat().st_size > shape.MAX_GEOMETRY:

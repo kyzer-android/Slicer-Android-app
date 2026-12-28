@@ -106,7 +106,9 @@ class Api(val base: String, private val token: String) {
     /** Commande simple : pause, lumière, déplacement... */
     suspend fun command(path: String, body: JSONObject = JSONObject()) = send("POST", "printer/$path", body) { }
 
-    suspend fun modelPicture(model: String, plate: Int): Bitmap? = picture(request("models/$model/preview", query = mapOf("plate" to "$plate")).build())
+    /** L'image du modèle ; le serveur la dessine dans cette couleur si le fichier n'en a pas. */
+    suspend fun modelPicture(model: String, plate: Int, colour: String): Bitmap? =
+        picture(request("models/$model/preview", query = mapOf("plate" to "$plate", "colour" to colour)).build())
     suspend fun jobPicture(job: String): Bitmap? = picture(request("jobs/$job/thumbnail").build())
 
     suspend fun favourites() = call(request("favourites").build()) { readFavourites(JSONArray(it)) }

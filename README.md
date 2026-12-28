@@ -160,7 +160,7 @@ Toutes les routes `/api` demandent l'en-tête `Authorization: Bearer API_TOKEN`.
 | `GET /api/presets` | Profils d'impression et de filament compatibles |
 | `POST /api/presets` | Ajoute un profil exporté d'ElegooSlicer (`kind`, `file`) |
 | `POST /api/models` | Dépose un STL ou un 3MF (`file`) et décrit son contenu |
-| `GET /api/models/{id}/preview` | Aperçu du projet |
+| `GET /api/models/{id}/preview` | Image du modèle ; dessinée dans la couleur demandée (`colour`) si le fichier n'en contient pas, comme un STL |
 | `GET /api/models/{id}/trays` | Bobines proposées pour ce modèle |
 | `POST /api/jobs` | Lance un tranchage (`model_id`, `trays`, `plate`) |
 | `GET /api/jobs`, `GET` ou `DELETE /api/jobs/{id}` | Suivi des tranchages |

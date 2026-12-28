@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app import mesh
 from app.errors import AppError
@@ -153,6 +154,25 @@ def shape(client: TestClient, name: str = "piece1.gcode") -> Any:
 
 def add(client: TestClient, data: bytes, name: str = "a.3mf") -> dict:
     return client.post("/api/models", files={"file": (name, data)}).json()
+
+
+def test_picture_of_a_piece_without_one(linked: TestClient) -> None:
+    def red(url: str, **params: object) -> tuple[int, bool]:
+        """Largeur de l'image, et si la pièce y est rouge."""
+        reply = linked.get(url, params=params)
+        assert reply.status_code == 200 and reply.headers["content-type"] == "image/png"
+        with Image.open(io.BytesIO(reply.content)) as image:
+            r, g, b, a = image.convert("RGBA").getpixel((image.width // 2, image.height // 2))
+            assert a == 255
+            return image.width, r > 1.5 * max(g, b)
+
+    stl = f"/api/models/{add(linked, box(30, 30, 30), 'a.stl')['id']}/preview"
+    assert red(stl, colour="#FF0000") == (512, True)
+    assert red(stl, colour="#0000FF") == red(stl) == red(stl, colour="n'importe quoi") == (512, False)
+    # Un projet sans image est dessiné aussi, plateau par plateau.
+    project = f"/api/models/{add(linked, bambu_project(plates=2))['id']}/preview"
+    assert red(project, plate=2, colour="#FF0000") == (512, True)
+    assert linked.get(project, params={"plate": 5}).status_code == 404
 
 
 def test_original_then_light(linked: TestClient, fake: FakePrinter) -> None:

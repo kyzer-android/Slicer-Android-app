@@ -412,8 +412,8 @@ def create_app(settings: Settings) -> FastAPI:
         return jobs.add_model(file.filename or "", file.file)
 
     @api.get("/models/{model_id}/preview")
-    def model_preview(model_id: str, plate: int = 1) -> Response:
-        return Response(jobs.model_preview(model_id, plate), media_type="image/png")
+    def model_preview(model_id: str, plate: int = 1, colour: str = "") -> Response:
+        return Response(jobs.model_preview(model_id, plate, colour), media_type="image/png")
 
     @api.get("/jobs")
     def list_jobs() -> list[dict[str, Any]]:

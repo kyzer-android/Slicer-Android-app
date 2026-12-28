@@ -178,8 +178,8 @@ def test_project_of_another_printer(real: TestClient, slicer_dir: Path, printer:
     settings = other_printer(slicer_dir, printer)
     data = family_project(printer, bed, zero, paint=[1, 2, 3, 4, 2, 3], plates=2, **settings, wall_loops="4")
     job, config = run(real, "autre.3mf", data, plate="textured", plate_index=2)
-    # Le projet fabriqué ne contient pas d'image de son deuxième plateau.
-    assert job["warnings"] == ["Pas d'aperçu dans le G-code"] and job["tools"] == [0, 1, 2, 3]
+    # Le projet fabriqué ne contient pas d'image de son deuxième plateau : le serveur la dessine.
+    assert job["warnings"] == [] and job["tools"] == [0, 1, 2, 3]
     assert (config["wall_loops"], config["sparse_infill_pattern"], config["infill_anchor"]) == ("4", "gyroid", "300%")
     assert config["printer_settings_id"].startswith("Elegoo Centauri Carbon 2 ")
     assert set(config["filament_settings_id"].replace('"', "").split(";")) == {PLA}

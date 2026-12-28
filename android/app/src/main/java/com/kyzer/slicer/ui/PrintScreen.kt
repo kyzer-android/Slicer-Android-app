@@ -67,6 +67,7 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
     LaunchedEffect(draft?.launch, draft?.launchError) {
         if (draft?.launch != null || draft?.launchError != null) scroll.animateScrollTo(scroll.maxValue)
     }
+    if (draft != null) LaunchedEffect(draft.model.id, draft.look, draft.trays == null, draft.job == null) { model.drawPiece() }
     Page(scroll) {
         if (draft == null) {
             // En premier : c'est la réponse au fichier qu'on vient d'ouvrir.

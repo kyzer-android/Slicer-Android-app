@@ -188,6 +188,9 @@ class ReadersTest {
         val before = Draft(model).withTrays(ModelTrays(true, grey, listOf(1, 3)))
         assertEquals(listOf("#808080", "#000000"), before.colours)
         assertEquals(mapOf(0 to 1, 1 to 3), before.chosen)
+        // Un projet a sa propre image ; celle d'un STL suit la couleur de la bobine.
+        assertEquals("1 ", before.look)
+        assertEquals("1 #808080", Draft(readModel(JSONObject("""{"id":"b","kind":"stl"}"""))).withTrays(ModelTrays(true, grey, listOf(1))).look)
         // La bobine 2 devient rouge : la couleur rouge du modèle y passe toute seule.
         val after = ModelTrays(true, red, listOf(2, 3))
         assertEquals(mapOf(0 to 2, 1 to 3), before.withTrays(after).chosen)

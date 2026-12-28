@@ -49,6 +49,8 @@ data class Draft(
     /** Couleurs dont la bobine a été choisie à la main ; les autres suivent la plus ressemblante. */
     val picked: Set<Int> = emptySet(),
     val picture: Bitmap? = null,
+    /** Le [look] que montre [picture]. */
+    val pictured: String = "",
     val plateIndex: Int = 1,
     val textured: Boolean = true,
     val process: String = "",
@@ -76,6 +78,9 @@ data class Draft(
     val colours: List<String> get() = (0 until model.filaments.size.coerceAtLeast(1)).map { slot ->
         trays?.trays?.firstOrNull { it.id == chosen[slot] && !it.direct }?.colour?.ifEmpty { null } ?: model.filaments.getOrNull(slot)?.colour.orEmpty()
     }
+
+    /** Ce que l'image doit montrer : un STL est dessiné dans la couleur de sa bobine, un projet a sa propre image. */
+    val look: String get() = "$plateIndex " + if (model.project) "" else colours[0]
 
     fun accepts(slot: Int, tray: Tray): Boolean = conversion?.accepts(tray) ?: suits(model.filaments.getOrNull(slot)?.material.orEmpty(), tray)
 
@@ -317,8 +322,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             loadTrays(api)
             if (_ui.value.presets == null) api.presets().let { new -> _ui.update { it.copy(presets = new) } }
             val standard = _ui.value.presets?.process.orEmpty().let { all -> all.firstOrNull { "Standard" in it.name } ?: all.firstOrNull() }
-            val picture = if (model.project) api.modelPicture(model.id, 1) else null
-            edit { it.copy(process = standard?.name.orEmpty(), picture = picture) }
+            edit { it.copy(process = standard?.name.orEmpty()) }
         }
     }
 
@@ -565,12 +569,25 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         edit { change(it).copy(job = null, launch = null, launchError = null).rechosen() }
     }
 
+    /** Demande l'image de la pièce sans bloquer l'écran : dessiner un gros STL prend quelques secondes. */
+    suspend fun drawPiece() {
+        val api = api ?: return
+        val draft = _ui.value.draft ?: return
+        // Une fois tranchée, la pièce a l'image de son G-code. Avant de lire les bobines, sa couleur n'est pas connue.
+        if (draft.job != null || draft.pictured == draft.look || (!draft.model.project && draft.trays == null)) return
+        val picture = api.modelPicture(draft.model.id, draft.plateIndex, draft.colours.getOrNull(draft.slots.firstOrNull() ?: 0).orEmpty())
+        edit {
+            if (it.model.id == draft.model.id && it.look == draft.look && it.job == null) {
+                it.copy(picture = picture, pictured = if (picture == null) "" else draft.look)
+            } else it
+        }
+    }
+
     fun setLaunch(change: (Draft) -> Draft) = edit(change)
 
     fun choosePlate(index: Int) {
         adjust { it.copy(plateIndex = index) }
         act { api ->
-            _ui.value.draft?.let { d -> val picture = api.modelPicture(d.model.id, index); edit { it.copy(picture = picture) } }
             _ui.value.draft?.conversion?.let { was -> advice(api, was.material, was.firmness)?.let { new -> edit { it.converted(new) } } }
         }
     }
