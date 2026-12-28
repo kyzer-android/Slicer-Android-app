@@ -148,6 +148,9 @@ data class Ui(
     val favourites: List<Favourite>? = null,
     val favouritesOpen: Boolean = false,
     val archive: Archive? = null,
+    /** Les modèles du téléphone ; null tant qu'ils ne sont pas lus. */
+    val phoneFiles: List<PhoneFile>? = null,
+    val phoneOpen: Boolean = false,
 ) {
     val browsing get() = browser?.shown == true
 }
@@ -240,9 +243,22 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Un fichier du téléphone, ou partagé par une autre appli. */
     fun open(uri: Uri) {
-        _ui.update { it.copy(browser = null, favouritesOpen = false) }
+        _ui.update { it.copy(browser = null, favouritesOpen = false, phoneOpen = false) }
         load(uri)
     }
+
+    /** La liste des modèles du téléphone, relue à chaque ouverture. */
+    fun openPhone() {
+        if (api == null) return show(Tab.Settings)
+        _ui.update { it.copy(phoneOpen = true) }
+        if (!PhoneFiles.allowed()) return
+        viewModelScope.launch {
+            val found = PhoneFiles.list(getApplication())
+            _ui.update { it.copy(phoneFiles = found) }
+        }
+    }
+
+    fun closePhone() = _ui.update { it.copy(phoneOpen = false) }
 
     private fun load(uri: Uri) {
         if (api == null) {

@@ -14,6 +14,7 @@ import com.kyzer.slicer.ui.absence
 import com.kyzer.slicer.ui.changeText
 import com.kyzer.slicer.ui.clock
 import com.kyzer.slicer.ui.duration
+import com.kyzer.slicer.ui.expected
 import com.kyzer.slicer.ui.fanDown
 import com.kyzer.slicer.ui.fanUp
 import com.kyzer.slicer.ui.otherMaterial
@@ -134,6 +135,16 @@ class ReadersTest {
     private fun conversion(material: String, infill: Int, suggested: String) = readConversion(JSONObject(
         "{\"material\":\"$material\",\"label\":\"$material\",\"firmness\":\"normal\",\"materials\":[\"$material\"],\"infill\":$infill,\"infill_before\":15," +
             "\"walls\":3,\"walls_before\":2,\"changes\":[{\"label\":\"Motif\",\"before\":\"grille\",\"after\":\"gyroïde\"}],\"notes\":[],\"suggested\":$suggested}"))
+
+    @Test
+    fun `la matiere prevue par le createur est toujours dite`() {
+        fun of(material: String, name: String) = expected(readModel(JSONObject(
+            "{\"id\":\"a\",\"kind\":\"3mf\",\"filaments\":[{\"slot\":0,\"colour\":\"#FFFFFF\",\"material\":\"$material\",\"name\":\"$name\"}]}")).filaments[0])
+        assertEquals("Prévu pour : PLA (Bambu PLA Basic)", of("PLA", "Bambu PLA Basic"))
+        assertEquals("Prévu pour : PETG", of("PETG", ""))
+        assertEquals("Matière non précisée dans le projet", of("", ""))
+        assertEquals("Matière non précisée dans le projet", expected(null))
+    }
 
     @Test
     fun `convertir change la bobine et garde ce qui a ete corrige`() {

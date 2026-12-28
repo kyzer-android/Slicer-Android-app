@@ -102,7 +102,8 @@ data class CreatorCooling(val slot: Int, val min: Double?, val max: Double?, val
 
 data class Creator(val speeds: List<CreatorSpeed>, val cooling: List<CreatorCooling>)
 
-data class ModelFilament(val slot: Int, val colour: String, val material: String)
+/** [material] est vide si le projet ne la donne pas, [name] si le filament du créateur est inconnu. */
+data class ModelFilament(val slot: Int, val colour: String, val material: String, val name: String = "")
 
 data class Model(
     val id: String,
@@ -289,7 +290,7 @@ fun readCatalogue(j: JSONObject): Catalogue {
     )
 }
 
-private fun readFilament(j: JSONObject) = ModelFilament(j.getInt("slot"), j.text("colour"), j.text("material"))
+private fun readFilament(j: JSONObject) = ModelFilament(j.getInt("slot"), j.text("colour"), j.text("material"), j.text("name"))
 
 fun readModel(j: JSONObject): Model {
     val used = j.optJSONArray("used_filaments")

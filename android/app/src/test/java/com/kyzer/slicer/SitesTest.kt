@@ -76,6 +76,18 @@ class SitesTest {
     }
 
     @Test
+    fun `la liste du telephone ne montre que des modeles, les plus recents d'abord`() {
+        fun plain(name: String, day: Long) = File(temporary.root, name).apply { writeText("x"); setLastModified(day * 86_400_000) }
+        val files = listOf(
+            plain("ancien.stl", 1), plain("Recent.STL", 9), plain("piece.3mf", 5), plain("photo.jpg", 8), plain(".cache.stl", 8), plain("casse.zip", 8),
+            zip("photos.zip", "a.jpg"), zip("lot.zip", "a.stl").apply { setLastModified(3 * 86_400_000L) }, File(temporary.root, "disparu.stl"),
+        )
+        val found = phoneModels(files + files[0])
+        assertEquals(listOf("Recent.STL", "piece.3mf", "lot.zip", "ancien.stl"), found.map { it.file.name })
+        assertEquals("STL" to temporary.root.name, found[0].kind to found[0].folder)
+    }
+
+    @Test
     fun `un fichier trop gros s'arrete en route`() {
         val out = ByteArrayOutputStream()
         copyLimited(ByteArrayInputStream(ByteArray(10))::read, out, 10)

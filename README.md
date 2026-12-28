@@ -33,6 +33,10 @@ Pendant qu'on prépare la pièce, la page du site reste ouverte en arrière-plan
 
 Les images et les logos des tuiles de l'accueil sont dans l'appli : rien n'est demandé aux sites. Nexprint porte le logo d'Elegoo.
 
+### Fichiers du téléphone
+
+« Ouvrir un fichier du téléphone » liste les STL, les 3MF et les ZIP qui en contiennent, les plus récents d'abord. Android ne sait pas trier par extension : l'appli demande donc une fois « Accès à tous les fichiers », et ne s'en sert que pour cette liste. « Chercher ailleurs » ouvre le sélecteur d'Android (Drive, autres applis). Avant Android 11, seul ce sélecteur existe.
+
 ### Projets faits pour une autre imprimante
 
 Vaut pour Bambu Studio, ElegooSlicer (Centauri, Neptune...) et OrcaSlicer.

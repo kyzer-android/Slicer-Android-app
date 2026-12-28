@@ -216,16 +216,17 @@ def inspect(path: Path, presets: PresetStore, model: str, nozzle: str) -> dict[s
     ids = config.get("filament_settings_id") or []
     slots = []
     for i, colour in enumerate(colours):
-        material = materials[i] if i < len(materials) else "PLA"
+        material = (materials[i] if i < len(materials) else "") or ""  # vide : le projet ne le dit pas
         current = ids[i] if i < len(ids) else ""
         native = current in compatible
         slots.append({
             "slot": i,
             "colour": colour,
             "material": material,
+            "name": _filament_name(current, material),
             "project_preset": current,
             "native": native,
-            "suggested": current if native else presets.suggest_filament(material),
+            "suggested": current if native else presets.suggest_filament(material or "PLA"),
         })
     return {
         "kind": "3mf",
@@ -244,6 +245,12 @@ def inspect(path: Path, presets: PresetStore, model: str, nozzle: str) -> dict[s
         "plate": "textured" if config.get("curr_bed_type") == PLATES["textured"] else "smooth",
         "filaments": slots,
     }
+
+
+def _filament_name(preset: str, material: str) -> str:
+    """Le filament choisi par le créateur : « Bambu PLA Basic @BBL A1(piece.3mf) » devient « Bambu PLA Basic »."""
+    name = re.sub(r"\([^()]*\.3mf\)\s*$", "", preset, flags=re.IGNORECASE).split("@")[0].strip()
+    return "" if name.lower() == material.lower() else name
 
 
 def effective(path: Path, presets: PresetStore, model: str, plate: int) -> tuple[dict[str, Any], shape.Shape | None]:

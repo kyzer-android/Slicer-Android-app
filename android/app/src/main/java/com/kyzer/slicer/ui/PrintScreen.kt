@@ -1,8 +1,6 @@
 package com.kyzer.slicer.ui
 
 import android.graphics.Bitmap
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyzer.slicer.Draft
+import com.kyzer.slicer.PhoneFiles
 import com.kyzer.slicer.R
 import com.kyzer.slicer.Site
 import com.kyzer.slicer.SlicerViewModel
@@ -56,12 +55,12 @@ import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.Creator
 import com.kyzer.slicer.net.CreatorSpeed
 import com.kyzer.slicer.net.Model
+import com.kyzer.slicer.net.ModelFilament
 import com.kyzer.slicer.net.Tray
 
 @Composable
 fun PrintScreen(ui: Ui, model: SlicerViewModel) {
-    // Les gestionnaires de fichiers ne connaissent pas les types STL et 3MF : on accepte tout.
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(model::open) }
+    val picker = rememberPicker(model)
     val draft = ui.draft
     val scroll = rememberScrollState()
     // Une fois tranché, on amène à l'écran le bouton Imprimer et les avertissements éventuels.
@@ -80,7 +79,7 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
             Text("Trouver un modèle", Modifier.padding(top = 6.dp).semantics { heading() }, fontSize = 20.sp, fontWeight = FontWeight.Medium)
             Site.entries.forEach { site -> SiteTile(site, ui.busy == null) { model.openSite(site) } }
             HomeRow(R.drawable.ic_star, "Favoris", "Tes modèles MakerWorld et Nexprint", ui.busy == null, model::openFavourites)
-            HomeRow(R.drawable.ic_files, "Ouvrir un fichier du téléphone", "3MF ou STL, ou une archive ZIP", ui.busy == null) { picker.launch(arrayOf("*/*")) }
+            HomeRow(R.drawable.ic_files, "Ouvrir un fichier du téléphone", "3MF ou STL, ou une archive ZIP", ui.busy == null) { if (PhoneFiles.supported) model.openPhone() else picker() }
             ui.archive?.let { archive ->
                 PickDialog("Quel modèle ouvrir ?", archive.models, null, { it.substringAfterLast('/') }, model::closeArchive, model::pickModel)
             }
@@ -230,10 +229,11 @@ private fun TraysSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Section
     }
     if (!trays.live) Warning("Imprimante hors ligne : ce sont les dernières bobines connues.")
     val several = draft.model.project && draft.slots.size > 1
+    if (draft.model.project && !several) Muted(expected(draft.slots.firstOrNull()?.let(draft.model.filaments::getOrNull)))
     draft.slots.forEach { slot ->
         val tray = trays.trays.firstOrNull { it.id == draft.chosen[slot] }
         TrayRow(
-            if (several) "Couleur ${slot + 1} du modèle" else null,
+            if (several) "Couleur ${slot + 1} du modèle · ${draft.model.filaments.getOrNull(slot)?.material.orEmpty().ifEmpty { "matière non précisée" }}" else null,
             if (several) draft.model.filaments.getOrNull(slot)?.colour else null,
             tray, !draft.slicing,
         ) { picking = slot }
@@ -259,6 +259,17 @@ private fun TraysSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Section
     preset?.let { PresetDialog(it, ui, { preset = null }) { name -> model.choosePreset(it, name) } }
 }
 
+/** La matière choisie par le créateur, et son filament exact s'il est connu. */
+fun expected(filament: ModelFilament?): String {
+    val name = filament?.name.orEmpty()
+    return when {
+        filament == null || (filament.material.isEmpty() && name.isEmpty()) -> "Matière non précisée dans le projet"
+        filament.material.isEmpty() -> "Prévu pour : $name"
+        name.isEmpty() -> "Prévu pour : ${filament.material}"
+        else -> "Prévu pour : ${filament.material} ($name)"
+    }
+}
+
 /** Ce qui est repris d'un projet converti, montré avant de trancher. */
 @Composable
 private fun CreatorSection(creator: Creator, draft: Draft) = Section("Réglages du créateur") {
@@ -282,7 +293,8 @@ private fun cooling(creator: Creator, draft: Draft, slot: Int): List<Pair<String
     val material = draft.model.filaments.getOrNull(slot)?.material.orEmpty()
     return when {
         wanted?.max == null -> listOf("Ventilation" to "profil Elegoo")
-        tray != null && !tray.material.equals(material, ignoreCase = true) -> listOf("Ventilation" to "profil Elegoo, car projet en $material")
+        tray != null && !tray.material.equals(material, ignoreCase = true) -> 
+            listOf("Ventilation" to if (material.isEmpty()) "profil Elegoo, car matière du projet inconnue" else "profil Elegoo, car projet en $material")
         else -> listOf(
             "Ventilateur pièce" to "${Math.round(wanted.min ?: 0.0)} à ${Math.round(wanted.max)} %",
             "Ventilateur auxiliaire" to "${Math.round(wanted.auxiliary ?: 0.0)} %",

@@ -82,7 +82,7 @@ fun SlicerApp(model: SlicerViewModel) = SlicerTheme {
     }
     Box(Modifier.fillMaxSize()) {
         Scaffold(
-            snackbarHost = { if (ui.video == null && !ui.browsing && !ui.favouritesOpen) SnackbarHost(snackbar) },
+            snackbarHost = { if (ui.video == null && !ui.browsing && !ui.favouritesOpen && !ui.phoneOpen) SnackbarHost(snackbar) },
             topBar = { TopStatus(ui) },
             bottomBar = {
                 NavigationBar(containerColor = Palette.Bar) {
@@ -125,6 +125,7 @@ fun SlicerApp(model: SlicerViewModel) = SlicerTheme {
         ui.browser?.let { key(it.id) { BrowserScreen(it, ui, snackbar, model) } }
         // Par-dessus le navigateur : en les fermant, on y retrouve sa page.
         if (ui.favouritesOpen) FavouritesScreen(ui, snackbar, model)
+        if (ui.phoneOpen) PhoneScreen(ui, snackbar, model)
         // Par-dessus le reste : en le fermant, on retrouve l'historique là où on l'avait laissé.
         ui.video?.let { PlayerScreen(it, ui.busy, snackbar, model::saveVideo, model::closeVideo) }
     }

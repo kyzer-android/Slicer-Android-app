@@ -259,3 +259,24 @@ def test_direct_spool_is_not_proposed_for_other_materials(phone: TestClient, fak
 def test_unknown_material_is_refused() -> None:
     with pytest.raises(AppError):
         plan("BOIS", "normal", PROJECT, SMALL, BED)
+
+
+# ── Matière prévue par le créateur ──────────────────────────────────────────
+
+
+def test_expected_material(phone: TestClient) -> None:
+    def filaments(*changes: tuple[str, object]) -> list[dict]:
+        whole = bambu_project()
+        with zipfile.ZipFile(io.BytesIO(whole)) as archive:
+            text = archive.read(project3mf.SETTINGS).decode()
+        config = {**json.loads(text), **dict(changes)}
+        data = edit(whole, project3mf.SETTINGS, (text, json.dumps(config)))
+        reply = phone.post("/api/models", files={"file": ("a.3mf", data)})
+        assert reply.status_code == 200, reply.text
+        return reply.json()["filaments"]
+
+    names = ["Bambu PLA Basic @BBL A1(ma piece (v2).3mf)", "PETG", "Mon PLA(x.3mf)", ""]
+    found = filaments(("filament_type", ["PLA", "PETG", "PLA"]), ("filament_settings_id", names))
+    # La quatrième couleur n'a pas de matière : on ne prétend plus que c'est du PLA.
+    assert [(f["material"], f["name"]) for f in found] == [("PLA", "Bambu PLA Basic"), ("PETG", ""), ("PLA", "Mon PLA"), ("", "")]
+    assert found[3]["suggested"] == found[0]["suggested"]
