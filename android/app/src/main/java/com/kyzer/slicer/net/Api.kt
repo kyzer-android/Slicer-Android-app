@@ -143,6 +143,12 @@ class Api(val base: String, private val token: String) {
         }
     }
 
+    /** La pièce à voir en 3D : celle qu'on prépare, ou une qui est sur l'imprimante. */
+    suspend fun modelShape(model: String, plate: Int, out: OutputStream) =
+        download(request("models/$model/shape", query = mapOf("plate" to "$plate")).build(), out)
+
+    suspend fun fileShape(name: String, out: OutputStream) = download(request("printer/files", listOf(name, "shape")).build(), out)
+
     suspend fun saveGcode(job: String, out: OutputStream) = download(request("jobs/$job/gcode").build(), out)
 
     suspend fun saveVideo(url: String, out: OutputStream) =

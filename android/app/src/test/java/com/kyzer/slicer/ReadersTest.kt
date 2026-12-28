@@ -184,7 +184,9 @@ class ReadersTest {
         assertFalse(sameSpools(grey, red))
         assertTrue(sameSpools(red, red.map { it.copy(colour = it.colour.uppercase()) }))
 
+        assertEquals(listOf("#FF0000", "#000000"), Draft(model).colours)
         val before = Draft(model).withTrays(ModelTrays(true, grey, listOf(1, 3)))
+        assertEquals(listOf("#808080", "#000000"), before.colours)
         assertEquals(mapOf(0 to 1, 1 to 3), before.chosen)
         // La bobine 2 devient rouge : la couleur rouge du modèle y passe toute seule.
         val after = ModelTrays(true, red, listOf(2, 3))

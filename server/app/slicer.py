@@ -22,10 +22,12 @@ import threading
 import time
 import unicodedata
 import uuid
+import zipfile
 from pathlib import Path
 from typing import Any, BinaryIO
+from xml.etree import ElementTree
 
-from . import bambu, conversion, flush, project3mf, shape, thumbnail
+from . import bambu, conversion, flush, mesh, project3mf, shape, thumbnail
 from .config import Settings
 from .errors import AppError
 from .presets import PresetStore
@@ -275,6 +277,70 @@ class JobStore:
             raise AppError("Ce tranchage est en cours", 409)
         shutil.rmtree(self.jobs / job_id, ignore_errors=True)
 
+    # ── Vue 3D ──────────────────────────────────────────────────────────────
+
+    def shape(self, model_id: str, plate_index: int, colours: list[str] | None = None, limit: int = mesh.FULL) -> bytes:
+        """La pièce d'origine, pour la vue 3D de l'appli."""
+        info, path = self.model(model_id)
+        try:
+            found = mesh.from_project(path, plate_index) if info["kind"] == "3mf" else mesh.from_stl(path)
+        except (ValueError, KeyError, zipfile.BadZipFile, ElementTree.ParseError):
+            LOG.warning("vue 3D impossible pour %s", model_id, exc_info=True)
+            raise AppError("Cette pièce ne peut pas être affichée en 3D", 422) from None
+        return mesh.pack(found, colours or [f["colour"] for f in info["filaments"]], limit)
+
+    def _keep_shape(self, folder: Path, info: dict[str, Any], model: Path, plate_index: int, request: dict[str, Any]) -> None:
+        """La version légère, gardée quand le modèle est jeté."""
+        try:
+            (folder / "shape.gz").write_bytes(
+                self.shape(info["id"], plate_index, request.get("colours"), mesh.LIGHT))
+        except Exception as err:  # la vue 3D ne doit jamais faire échouer un tranchage
+            LOG.warning("version légère de %s : %s", model, err)
+
+    def light_shape(self, job_id: str) -> Path:
+        return self.jobs / job_id / "shape.gz"
+
+    def sent(self, job_id: str) -> None:
+        """Ce tranchage est maintenant sur l'imprimante."""
+        self._update(job_id, sent=int(time.time()))
+
+    def _printed_as(self, name: str) -> dict[str, Any] | None:
+        """Le dernier tranchage envoyé à l'imprimante sous ce nom."""
+        sent = [j for j in self.list_jobs() if j["gcode_name"] == name and j.get("sent")]
+        return max(sent, key=lambda j: j["sent"], default=None)
+
+    def original_shape(self, name: str) -> bytes | None:
+        """La pièce complète, tant que son modèle est encore là."""
+        job = self._printed_as(name)
+        if job is None or not (self.models / job["request"]["model_id"]).is_dir():
+            return None
+        try:
+            return self.shape(job["request"]["model_id"], job["request"]["plate_index"], job["request"].get("colours"))
+        except AppError:
+            return None
+
+    def finished(self, name: str) -> None:
+        """La pièce est imprimée : le modèle et la copie du G-code ne servent plus.
+
+        Un projet à plusieurs plateaux est gardé, pour imprimer les suivants. Un
+        modèle tranché de nouveau depuis aussi.
+        """
+        job = self._printed_as(name)
+        if job is None:
+            return
+        model_id = job["request"]["model_id"]
+        others = [j for j in self.list_jobs() if j["request"]["model_id"] == model_id and j["id"] != job["id"]]
+        shutil.rmtree(self.jobs / job["id"], ignore_errors=True)
+        try:
+            info, _ = self.model(model_id)
+        except AppError:
+            return
+        if info["plates"] == 1 and all(j["created"] <= job["created"] for j in others):
+            shutil.rmtree(self.models / model_id, ignore_errors=True)
+            for old in others:
+                shutil.rmtree(self.jobs / old["id"], ignore_errors=True)
+        LOG.info("pièce imprimée, original effacé : %s", name)
+
     # ── Exécution ───────────────────────────────────────────────────────────
 
     def _work(self) -> None:
@@ -346,6 +412,7 @@ class JobStore:
         warnings += self._embed_preview(folder, result, info, model, plate_index, filaments[0], request)
         if not level_part_every_time(result):
             warnings.append("La zone de la pièce ne sera pas nivelée : lignes de nivellement introuvables dans le G-code")
+        self._keep_shape(folder, info, model, plate_index, request)
         stats = read_stats(result, len(filaments))
         shutil.rmtree(work, ignore_errors=True)
         area = read_leveling_area(result)

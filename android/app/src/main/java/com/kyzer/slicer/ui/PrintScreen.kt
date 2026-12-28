@@ -144,11 +144,11 @@ private fun HomeRow(@DrawableRes icon: Int, label: String, detail: String, enabl
 @Composable
 fun PieceSection(
     picture: Bitmap?, title: String, subtitle: String?, seconds: Int?, grams: Double?, layers: Int?,
-    onClose: () -> Unit, content: (@Composable ColumnScope.() -> Unit)? = null,
+    onClose: () -> Unit, onView: () -> Unit, content: (@Composable ColumnScope.() -> Unit)? = null,
 ) = Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = Palette.Card, contentColor = Palette.Text) {
     Column {
         Box {
-            Piece(picture, Modifier.fillMaxWidth().height(196.dp), "Aperçu de la pièce")
+            Piece(picture, Modifier.fillMaxWidth().height(196.dp), "Aperçu de la pièce", onView)
             CloseButton("Choisir un autre fichier", Modifier.align(Alignment.TopEnd), onClose)
         }
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(6.dp)) {
@@ -176,7 +176,7 @@ private fun Figure(value: String, label: String, modifier: Modifier) = Column(mo
 @Composable
 private fun ModelSection(draft: Draft, ui: Ui, model: SlicerViewModel) {
     val stats = draft.job?.stats
-    PieceSection(draft.picture, draft.model.title, origin(draft.model), stats?.seconds, stats?.grams, stats?.layers, model::closeDraft) {
+    PieceSection(draft.picture, draft.model.title, origin(draft.model), stats?.seconds, stats?.grams, stats?.layers, model::closeDraft, model::viewDraft) {
         if (draft.model.project) Muted(summary(draft.model))
         if (stats != null && stats.changes > 0) Muted("${stats.changes} changements de filament")
         if (draft.model.plates > 1) {

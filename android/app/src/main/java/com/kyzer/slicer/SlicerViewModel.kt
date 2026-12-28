@@ -36,6 +36,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.OutputStream
 
 enum class Tab { Print, Monitor, Control, Files, Settings }
 
@@ -70,6 +71,11 @@ data class Draft(
 
     /** La matière que cette couleur attend, vide si le modèle ne la dit pas. */
     fun wanted(slot: Int): String = conversion?.label ?: model.filaments.getOrNull(slot)?.material.orEmpty()
+
+    /** La couleur de chaque bobine choisie, sinon celle du modèle. */
+    val colours: List<String> get() = (0 until model.filaments.size.coerceAtLeast(1)).map { slot ->
+        trays?.trays?.firstOrNull { it.id == chosen[slot] && !it.direct }?.colour?.ifEmpty { null } ?: model.filaments.getOrNull(slot)?.colour.orEmpty()
+    }
 
     fun accepts(slot: Int, tray: Tray): Boolean = conversion?.accepts(tray) ?: suits(model.filaments.getOrNull(slot)?.material.orEmpty(), tray)
 
@@ -122,6 +128,9 @@ data class Reprint(
 /** Un timelapse ouvert dans le lecteur. */
 data class Video(val name: String, val file: File)
 
+/** Une pièce ouverte en grand : en 3D, ou seulement son image s'il n'y a pas de [shape]. */
+data class Viewer(val title: String, val picture: Bitmap?, val shape: File?, val colours: List<String> = emptyList(), val reason: String = "")
+
 /** Une page demandée au navigateur ouvert. Chaque demande est unique, même pour une même adresse. */
 class Jump(val url: String)
 
@@ -169,6 +178,7 @@ data class Ui(
     val plugs: PlugChoices? = null,
     val push: PushState = PushState.Unknown,
     val video: Video? = null,
+    val viewer: Viewer? = null,
     val browser: Browser? = null,
     /** Null tant que le serveur ne les a pas donnés. */
     val favourites: List<Favourite>? = null,
@@ -462,6 +472,39 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             favouritePictures.forget(key)
         }
     }
+
+    // ------------------------------------------------------------ Vue 3D
+
+    /** La pièce en préparation, dans les couleurs des bobines choisies. */
+    fun viewDraft() {
+        val draft = _ui.value.draft ?: return
+        view(draft.model.title, draft.picture, draft.colours) { api, out -> api.modelShape(draft.model.id, draft.plateIndex, out) }
+    }
+
+    /** Une pièce qui est sur l'imprimante, ou en cours d'impression. */
+    fun viewFile(name: String, picture: Bitmap?) = view(name.removeSuffix(".gcode"), picture, emptyList()) { api, out -> api.fileShape(name, out) }
+
+    private fun view(title: String, picture: Bitmap?, colours: List<String>, load: suspend (Api, OutputStream) -> Unit) {
+        act("Préparation de la vue 3D…") { api ->
+            val file = File(getApplication<Application>().cacheDir, "vue3d")
+            val viewer = try {
+                withContext(Dispatchers.IO) { file.outputStream() }.use { load(api, it) }
+                Viewer(title, picture, file, colours)
+            } catch (e: ApiError) {
+                // Le serveur répond, mais n'a pas cette pièce : on montre au moins son image.
+                if (e.code !in listOf(404, 413, 422)) throw e
+                Viewer(title, picture, null, reason = e.message.orEmpty())
+            }
+            _ui.update { it.copy(viewer = viewer) }
+        }
+    }
+
+    /** Le téléphone n'a pas pu dessiner la pièce. Appelé depuis le fil de la page. */
+    fun viewFailed() = _ui.update { ui ->
+        ui.copy(viewer = ui.viewer?.copy(shape = null, reason = "Ce téléphone n'a pas pu afficher la pièce en 3D."))
+    }
+
+    fun closeViewer() = _ui.update { it.copy(viewer = null) }
 
     // ------------------------------------------------------------ Tranchage
 

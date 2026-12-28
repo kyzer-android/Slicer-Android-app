@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
+import re
 import struct
 import zipfile
 from dataclasses import replace
@@ -16,7 +18,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app import bambu
+from app import bambu, mesh
 from app.main import create_app
 from app.presets import PresetStore
 from app.slicer import read_config
@@ -232,3 +234,54 @@ def test_project(real: TestClient) -> None:
         and config[key] not in (sep.join([reference[key]] * count) for sep in (",", ";"))
     }
     assert not different, json.dumps(different, indent=1)
+
+
+@pytest.mark.parametrize("code", ["085", "80003", "8006", "0806", "0086"])
+def test_painted_zone_is_drawn_where_it_is_printed(real: TestClient, tmp_path: Path, code: str) -> None:
+    """La vue 3D découpe les triangles peints comme le slicer : on compare au dessus de la pièce imprimée."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(bambu_project(size=40))) as src, zipfile.ZipFile(out, "w") as dst:
+        for name in src.namelist():
+            text = src.read(name)
+            if name == "3D/3dmodel.model":
+                text = text.replace(b'v1="1" v2="5" v3="7"/>', f'v1="1" v2="5" v3="7" paint_color="{code}"/>'.encode())
+            dst.writestr(name, text)
+    path = tmp_path / "peint.3mf"
+    path.write_bytes(out.getvalue())
+    found = mesh.from_project(path, 1)
+    corners = [(found.points[3 * i] + 128, found.points[3 * i + 1] + 128) for i in found.triangles[1]]
+    zone = [corners[i:i + 3] for i in range(0, len(corners), 3)]
+
+    def inside(x: float, y: float) -> bool:
+        for a, b, c in zone:
+            sides = [(q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]) for p, q in ((a, b), (b, c), (c, a))]
+            if min(sides) >= 0 or max(sides) <= 0:
+                return True
+        return False
+
+    model = real.post("/api/models", files={"file": ("peint.3mf", out.getvalue())}).json()
+    real.app.state.trays.store.remember_trays([{
+        "canvas_id": 0, "tray_id": i, "label": f"A{i + 1}", "loaded": True, "active": False,
+        "material": "PLA", "name": "PLA", "brand": "ELEGOO", "colour": c} for i, c in enumerate(("#FFFFFF", "#FF0000"))])
+    job = real.post("/api/jobs", json={"model_id": model["id"], "plate": "textured", "trays": [0, 1, 0, 0]}).json()
+    wait_until(lambda: real.get(f"/api/jobs/{job['id']}").json()["state"] in ("done", "failed"), 300)
+    jobs = real.app.state.jobs
+    lengths = {(tool, there): 0.0 for tool in (0, 1) for there in (True, False)}
+    tool, kind, x, y, z = 0, "", 0.0, 0.0, 0.0
+    for line in jobs.gcode(job["id"])[0].read_text(errors="replace").splitlines():
+        if re.fullmatch(r"T\d", line):
+            tool = int(line[1:])
+        elif line.startswith(";TYPE:"):
+            kind = line[6:]
+        elif line.startswith("G1 "):
+            v = {k: float(n) for k, n in re.findall(r"([XYZE])(-?[\d.]+)", line)}
+            nx, ny, z = v.get("X", x), v.get("Y", y), v.get("Z", z)
+            if v.get("E", 0) > 0 and kind == "Top surface" and z > 39.9:
+                for k in range(20):
+                    f = (k + 0.5) / 20
+                    lengths[(tool, inside(x + (nx - x) * f, y + (ny - y) * f))] += math.dist((x, y), (nx, ny)) / 20
+            x, y = nx, ny
+    assert lengths[(1, True)] > 100
+    assert lengths[(1, False)] < 0.25 * lengths[(1, True)] and lengths[(0, True)] < 0.25 * lengths[(1, True)]
+    # Le tranchage a laissé la version légère, avec ses deux couleurs.
+    assert jobs.light_shape(job["id"]).stat().st_size < 5000

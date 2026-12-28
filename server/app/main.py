@@ -29,6 +29,7 @@ from .presets import MAX_PRESET_BYTES, PresetStore
 from .printer import DIRECT_TRAY, Printer
 from .push import Push
 from .slicer import JobStore
+from .shapes import Shapes
 from .store import Store
 from .timelapse import Timelapse
 from .trays import Trays
@@ -206,18 +207,28 @@ class UploadGuard:
             raise AppError(f"Fichier trop gros ({self.limit_mb} Mo maximum)", 413)
 
 
+def packed(shape: bytes) -> Response:
+    return Response(shape, media_type="application/octet-stream", headers={"Content-Encoding": "gzip"})
+
+
 def create_app(settings: Settings) -> FastAPI:
     store = Store(settings)
     presets = PresetStore(settings.system_profiles, settings.data_dir / "profiles", store.current.machine)
     if not presets.compatible("process"):
         raise SystemExit(f"Aucun profil trouvé pour {store.current.machine} dans {settings.system_profiles}")
     jobs = JobStore(store, presets)
+    shapes = Shapes(settings.data_dir)
     printer = Printer(store)
     plug = Plug(store, printer)
     push = Push(store, settings.firebase_credentials)
     alerts = Alerts(printer, push.send)
     timelapse_maker = Timelapse(printer)
-    alerts.on_complete = timelapse_maker.finished
+
+    def print_completed(filename: str) -> None:
+        timelapse_maker.finished(filename)
+        jobs.finished(filename)
+
+    alerts.on_complete = print_completed
     plug.hold = lambda: timelapse_maker.pending
     camera = Camera(printer)
     trays = Trays(store, presets, printer)
@@ -377,6 +388,11 @@ def create_app(settings: Settings) -> FastAPI:
             "suggested": trays.suggest(jobs.model(model_id)[0]["filaments"], materials),
         }
 
+    @api.get("/models/{model_id}/shape")
+    def model_shape(model_id: str, plate: int = 1) -> Response:
+        """La pièce en 3D, telle que l'appli sait la dessiner."""
+        return packed(jobs.shape(model_id, plate))
+
     # ── Tranchage ───────────────────────────────────────────────────────────
 
     @api.get("/presets")
@@ -433,11 +449,18 @@ def create_app(settings: Settings) -> FastAPI:
         path, job = jobs.gcode(job_id)
         return FileResponse(path, media_type="text/x-gcode", filename=job["gcode_name"])
 
+    def send(path: Path, job: dict[str, Any]) -> dict[str, Any]:
+        """Envoie le G-code, et garde de quoi revoir la pièce sous ce nom."""
+        reply = printer.upload(path, job["gcode_name"], job["stats"]["print_time_s"])
+        shapes.keep(job["gcode_name"], jobs.light_shape(job["id"]))
+        jobs.sent(job["id"])
+        return reply
+
     @api.post("/jobs/{job_id}/upload")
     def upload_job(job_id: str) -> dict[str, Any]:
         path, job = jobs.gcode(job_id)
         plug.cancel(NEW_PRINT)
-        return printer.upload(path, job["gcode_name"], job["stats"]["print_time_s"])
+        return send(path, job)
 
     @api.get("/jobs/{job_id}/launch")
     def prepare_launch(job_id: str) -> dict[str, Any]:
@@ -456,7 +479,7 @@ def create_app(settings: Settings) -> FastAPI:
         if any(tray["tray_id"] == DIRECT_TRAY for tray in job["request"]["trays"]):
             printer.check_direct()  # avant d'envoyer le fichier
         plug.cancel(NEW_PRINT)
-        printer.upload(path, job["gcode_name"], job["stats"]["print_time_s"])
+        send(path, job)
         return printer.start_print(
             job["gcode_name"], {tool: job["request"]["trays"][tool]["tray_id"] for tool in job["tools"]},
             plate=job["request"]["plate"], timelapse=body.timelapse, level=body.level)
@@ -545,9 +568,18 @@ def create_app(settings: Settings) -> FastAPI:
             raise AppError("Aperçu illisible", 502) from None
         return Response(data, media_type="image/png")
 
+    @api.get("/printer/files/{name}/shape")
+    def file_shape(name: str) -> Response:
+        """La pièce complète tant que son modèle est là, sinon sa version légère."""
+        found = jobs.original_shape(name) or shapes.get(name)
+        if found is None:
+            raise AppError("Pas de vue 3D pour cette pièce : elle a été tranchée avant cette version, ou ailleurs que dans l'appli.", 404)
+        return packed(found)
+
     @api.delete("/printer/files/{name}", status_code=204)
     def delete_file(name: str) -> None:
         printer.delete_file(name)
+        shapes.forget(name)
 
     @api.get("/printer/history")
     def history() -> list[dict[str, Any]]:
@@ -579,6 +611,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.store = store
     app.state.jobs = jobs
     app.state.trays = trays
+    app.state.shapes = shapes
     return app
 
 

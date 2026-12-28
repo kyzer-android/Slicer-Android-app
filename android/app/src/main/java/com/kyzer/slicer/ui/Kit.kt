@@ -128,10 +128,11 @@ fun Spool(colour: String, size: Dp, active: Boolean = false) = Canvas(Modifier.s
     drawCircle(Palette.Card, 10 * unit, centre, style = Stroke(2 * unit))
 }
 
-/** L'image d'une pièce, ou un cube si l'imprimante n'en a pas. */
+/** L'image d'une pièce, ou un cube si l'imprimante n'en a pas. [onClick] l'ouvre en 3D. */
 @Composable
-fun Piece(picture: Bitmap?, modifier: Modifier, description: String? = null) {
-    Box(modifier.background(if (picture == null) Palette.Control else Palette.Piece), Alignment.Center) {
+fun Piece(picture: Bitmap?, modifier: Modifier, description: String? = null, onClick: (() -> Unit)? = null) {
+    val touch = if (onClick == null) Modifier else Modifier.clickable(onClickLabel = "Voir en 3D", role = Role.Button, onClick = onClick)
+    Box(modifier.background(if (picture == null) Palette.Control else Palette.Piece).then(touch), Alignment.Center) {
         if (picture == null) {
             Icon(painterResource(R.drawable.ic_print), contentDescription = null, Modifier.size(38.dp), tint = Color(0xFFA9A9B0))
         } else {

@@ -89,7 +89,7 @@ private fun Progress(job: PrintJob, status: Status, ui: Ui, model: SlicerViewMod
     var stopping by remember { mutableStateOf(false) }
     val picture = filePicture(model, job.filename, ui.files?.firstOrNull { it.name == job.filename }?.created)
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Piece(picture, Modifier.size(92.dp).clip(MaterialTheme.shapes.medium))
+        Piece(picture, Modifier.size(92.dp).clip(MaterialTheme.shapes.medium)) { model.viewFile(job.filename, picture) }
         Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
             Text(job.filename.removeSuffix(".gcode"), fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(

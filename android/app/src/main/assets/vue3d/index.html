@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Vue 3D</title>
+<style>
+  :root { --fond: #5c5c60; --texte: #f2f2f4; --marge: 16px; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--fond); }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  p { position: fixed; left: 0; right: 0; bottom: var(--marge); margin: 0; padding: 0 var(--marge); text-align: center;
+      color: var(--texte); font: 14px/20px sans-serif; opacity: .85; pointer-events: none; transition: opacity .4s; }
+  p.passe { opacity: 0; }
+</style>
+<canvas></canvas>
+<p>Un doigt pour tourner, deux pour zoomer et déplacer.<br>Deux appuis rapides pour recentrer.</p>
+<script>
+'use strict';
+// La pièce préparée par le serveur (server/app/mesh.py). Les couleurs des bobines choisies sont après le « # » de l'adresse.
+const canvas = document.querySelector('canvas');
+const report = (error) => { if (window.Appli) window.Appli.echec(String(error)); else console.error(error); };
+
+const VERTEX = `#version 300 es
+in vec3 point;
+uniform mat4 view, projection;
+uniform vec3 centre;
+uniform float unit;
+out vec3 seen;
+void main() {
+  vec4 p = view * vec4(point * unit - centre, 1.0);
+  seen = p.xyz;
+  gl_Position = projection * p;
+}`;
+
+// Une lumière près de l'œil, une autre de côté. Le noir est un peu éclairci : sinon on n'en verrait aucun relief.
+const FRAGMENT = `#version 300 es
+precision highp float;
+in vec3 seen;
+uniform vec3 colour;
+out vec4 pixel;
+void main() {
+  vec3 normal = normalize(cross(dFdx(seen), dFdy(seen)));
+  if (normal.z < 0.0) normal = -normal;
+  float front = max(dot(normal, normalize(vec3(-0.35, 0.55, 0.75))), 0.0);
+  float side = max(dot(normal, normalize(vec3(0.8, 0.1, 0.35))), 0.0);
+  float light = 0.34 + 0.62 * front + 0.16 * side;
+  vec3 base = mix(vec3(0.17), vec3(0.97), colour);
+  pixel = vec4(base * light, 1.0);
+}`;
+
+const parseColour = (text) => {
+  const found = /^#?([0-9a-f]{6})/i.exec(text || '');
+  const n = found ? parseInt(found[1], 16) : 0x9a9aa0;
+  return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255];
+};
+
+const read = (buffer) => {
+  const magic = String.fromCharCode(...new Uint8Array(buffer, 0, 4));
+  if (magic !== 'P3D1') throw new Error('fichier inattendu');
+  const length = new DataView(buffer).getUint32(4, true);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 8, length)));
+  const start = 8 + length;
+  const points = new Uint16Array(buffer, start, head.points * 3);
+  const corners = new Uint32Array(buffer, start + Math.ceil(points.byteLength / 4) * 4, head.corners);
+  return { head, points, corners };
+};
+
+const program = (gl) => {
+  const made = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(made, shader);
+  }
+  gl.bindAttribLocation(made, 0, 'point');
+  gl.linkProgram(made);
+  if (!gl.getProgramParameter(made, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(made));
+  return made;
+};
+
+const show = ({ head, points, corners }, chosen) => {
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
+  if (!gl) throw new Error('3D indisponible sur ce téléphone');
+  const used = program(gl);
+  gl.useProgram(used);
+  const at = (name) => gl.getUniformLocation(used, name);
+  const places = { view: at('view'), projection: at('projection'), colour: at('colour') };
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, corners, gl.STATIC_DRAW);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0x5c / 255, 0x5c / 255, 0x60 / 255, 1);
+  gl.uniform3f(at('centre'), ...head.size.map((side) => side / 2));
+  gl.uniform1f(at('unit'), head.step);
+  const parts = head.parts.map((part) => ({ ...part, colour: parseColour(chosen[part.slot] || head.colours[part.slot]) }));
+
+  const radius = Math.max(Math.hypot(...head.size) / 2, 0.1);
+  const FIELD = 0.6; // angle de vue, en radians
+  const start = { turn: -0.7, tilt: 0.5, zoom: 1, x: 0, y: 0 };
+  let eye = { ...start };
+  const distance = () => {
+    // La pièce entière tient dans le petit côté de l'écran.
+    const narrow = Math.min(1, canvas.width / canvas.height);
+    return radius * 1.08 / Math.sin(Math.atan(Math.tan(FIELD / 2) * narrow)) / eye.zoom;
+  };
+
+  let waiting = false;
+  const draw = () => {
+    waiting = false;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const width = Math.round(canvas.clientWidth * ratio), height = Math.round(canvas.clientHeight * ratio);
+    if (!width || !height) return;
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    gl.viewport(0, 0, width, height);
+    const far = distance(), near = Math.max(far - radius * 1.5, radius / 200), end = far + radius * 1.5;
+    const f = 1 / Math.tan(FIELD / 2);
+    gl.uniformMatrix4fv(places.projection, false, [
+      f * height / width, 0, 0, 0, 0, f, 0, 0, 0, 0, (end + near) / (near - end), -1, 0, 0, 2 * end * near / (near - end), 0]);
+    const ct = Math.cos(eye.turn), st = Math.sin(eye.turn), ci = Math.cos(eye.tilt), si = Math.sin(eye.tilt);
+    // La hauteur de la pièce (z) est vers le haut de l'écran.
+    gl.uniformMatrix4fv(places.view, false, [ct, st * si, -st * ci, 0, -st, ct * si, -ct * ci, 0, 0, ci, si, 0, eye.x, eye.y, -far, 1]);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    for (const part of parts) {
+      gl.uniform3f(places.colour, ...part.colour);
+      gl.drawElements(gl.TRIANGLES, part.count, gl.UNSIGNED_INT, part.start * 4);
+    }
+  };
+  const redraw = () => { if (!waiting) { waiting = true; requestAnimationFrame(draw); } };
+
+  // ---------------------------------------------------------------- Gestes
+  const fingers = new Map();
+  const hint = document.querySelector('p');
+  let lastTap = 0, moved = 0;
+  const middle = () => {
+    const [a, b] = [...fingers.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, gap: Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1) };
+  };
+  const perPixel = () => 2 * distance() * Math.tan(FIELD / 2) / canvas.clientHeight;
+  canvas.addEventListener('pointerdown', (event) => {
+    if (fingers.size < 2) fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (fingers.size === 1) moved = 0; else moved = 99;
+    hint.className = 'passe';
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    const finger = fingers.get(event.pointerId);
+    if (!finger) return;
+    const before = fingers.size === 2 ? middle() : null;
+    const dx = event.clientX - finger.x, dy = event.clientY - finger.y;
+    finger.x = event.clientX;
+    finger.y = event.clientY;
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (before) {
+      const now = middle();
+      eye.zoom = Math.min(Math.max(eye.zoom * now.gap / before.gap, 0.4), 12);
+      eye.x += (now.x - before.x) * perPixel();
+      eye.y -= (now.y - before.y) * perPixel();
+    } else {
+      eye.turn += dx * 0.01;
+      eye.tilt = Math.min(Math.max(eye.tilt + dy * 0.01, -Math.PI / 2), Math.PI / 2);
+    }
+    redraw();
+  });
+  const lift = (event) => {
+    if (!fingers.delete(event.pointerId) || fingers.size || event.type === 'pointercancel' || moved > 12) return;
+    if (event.timeStamp - lastTap < 350) { eye = { ...start }; lastTap = 0; redraw(); } else lastTap = event.timeStamp;
+  };
+  canvas.addEventListener('pointerup', lift);
+  canvas.addEventListener('pointercancel', lift);
+  canvas.addEventListener('webglcontextlost', () => report('contexte 3D perdu'));
+  new ResizeObserver(redraw).observe(canvas);
+  setTimeout(() => { hint.className = 'passe'; }, 6000);
+  draw();
+  window.vue = () => ({ ...eye });
+};
+
+(async () => {
+  try {
+    const chosen = location.hash.length > 1 ? JSON.parse(decodeURIComponent(location.hash.slice(1))) : [];
+    const answer = await fetch('piece');
+    if (!answer.ok) throw new Error('pièce absente');
+    show(read(await answer.arrayBuffer()), chosen);
+    if (window.Appli) window.Appli.pret();
+  } catch (error) {
+    report(error);
+  }
+})();
+</script>
+</html>

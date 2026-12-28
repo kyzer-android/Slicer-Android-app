@@ -9,13 +9,15 @@ from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from xml.etree import ElementTree
 
 from . import bambu
 from .thumbnail import IDENTITY, Matrix, _compose, _load_stl, _matrix
 
 MODEL = "3D/3dmodel.model"
+CONFIG = "Metadata/project_settings.config"
+OBJECTS = "Metadata/model_settings.config"
 CHUNK = 4 * 1024 * 1024
 # Au-delà, la lecture en Python serait trop longue pour l'appli qui attend.
 MAX_GEOMETRY = 400 * 1024**2
@@ -72,37 +74,50 @@ def of_stl(path: Path, orient: bool) -> Shape | None:
     return Shape(((-width / 2, -depth / 2, width / 2, depth / 2),))
 
 
-def of_project(archive: zipfile.ZipFile, config: dict[str, Any], settings: bytes | None, plate: int) -> Shape | None:
-    """Les pièces posées sur ce plateau, ou rien si elles ne peuvent pas être mesurées."""
+class Use(NamedTuple):
+    """Un maillage posé sur le plateau : dans quel objet, à quel rang, et où."""
+
+    rank: int
+    item: str
+    matrix: Matrix
+
+
+def placed(archive: zipfile.ZipFile, config: dict[str, Any], settings: bytes | None, plate: int) -> dict[Part, list[Use]]:
+    """Les maillages de ce plateau, autour de son centre. Vide si le projet est trop lourd ou illisible."""
     models = [i for i in archive.infolist() if i.filename.endswith(".model")]
     if sum(i.file_size for i in models) > MAX_GEOMETRY or not any(i.filename == MODEL for i in models):
-        return None
+        return {}
     plates, helpers = _layout(settings)
     components, items = _structure(archive, [i.filename for i in models])
-    bed = bambu.bed(config)
+    bed = bambu.bed(config) if config.get("printable_area") else bambu.Bed(256, 256, (128, 128))
     x, y = bambu.origin(plate - 1, max(len(plates), 1), bed)
     here: Matrix = (*IDENTITY[:9], -x - bed.centre[0], -y - bed.centre[1], 0)
 
     where = {instance: index for index, content in enumerate(plates) for instance in content}
     seen: dict[str, int] = defaultdict(int)
-    uses: dict[Part, list[tuple[int, Matrix]]] = defaultdict(list)
+    uses: dict[Part, list[Use]] = defaultdict(list)
 
-    def place(part: Part, matrix: Matrix, item: int, depth: int = 0) -> None:
-        uses[part].append((item, matrix))
+    def place(part: Part, matrix: Matrix, rank: int, item: str, depth: int = 0) -> None:
+        uses[part].append(Use(rank, item, matrix))
         for child, inner in components.get(part, []) if depth < 16 else []:
             if (part[1], child[1]) not in helpers:
-                place(child, _compose(matrix, inner), item, depth + 1)
+                place(child, _compose(matrix, inner), rank, item, depth + 1)
 
     for index, (object_id, matrix, printable) in enumerate(items):
         instance = (object_id, str(seen[object_id]))
         seen[object_id] += 1
         if printable and where.get(instance, 0) == plate - 1:
-            place((MODEL, object_id), _compose(here, matrix), index)
+            place((MODEL, object_id), _compose(here, matrix), index, object_id)
+    return uses
 
+
+def of_project(archive: zipfile.ZipFile, config: dict[str, Any], settings: bytes | None, plate: int) -> Shape | None:
+    """Les pièces posées sur ce plateau, ou rien si elles ne peuvent pas être mesurées."""
+    uses = placed(archive, config, settings, plate)
     boxes: dict[int, list[float]] = {}
     for name in {part[0] for part in uses}:
         for object_id, points in _vertices(archive, name):
-            for item, matrix in uses.get((name, object_id), []):
+            for item, _, matrix in uses.get((name, object_id), []):
                 xs, ys = _spread(points, matrix, 0), _spread(points, matrix, 1)
                 box = boxes.setdefault(item, [xs[0], ys[0], xs[1], ys[1]])
                 box[:] = min(box[0], xs[0]), min(box[1], ys[0]), max(box[2], xs[1]), max(box[3], ys[1])
@@ -131,7 +146,7 @@ def _structure(
     items = []
     for name in names:
         current = ""
-        for tag in (m.group(0).decode("utf-8", "replace") for m in _stream(archive, name, _STRUCTURE)):
+        for tag in (m.group(0).decode("utf-8", "replace") for m in stream(archive, name, _STRUCTURE)):
             values = dict(re.findall(r'([\w:]+)="([^"]*)"', tag))
             matrix = _matrix(values.get("transform"))
             target = values.get("objectid", "")
@@ -145,7 +160,7 @@ def _structure(
     return components, items
 
 
-def _stream(archive: zipfile.ZipFile, name: str, pattern: re.Pattern[bytes]) -> Iterator[re.Match[bytes]]:
+def stream(archive: zipfile.ZipFile, name: str, pattern: re.Pattern[bytes]) -> Iterator[re.Match[bytes]]:
     """Cherche dans un fichier sans le charger en entier. Une balise coupée est relue au morceau suivant."""
     with archive.open(name) as handle:
         tail = b""
@@ -160,7 +175,7 @@ def _stream(archive: zipfile.ZipFile, name: str, pattern: re.Pattern[bytes]) -> 
 def _vertices(archive: zipfile.ZipFile, name: str) -> Iterator[tuple[str, tuple[list[float], list[float], list[float]]]]:
     """Les points de chaque objet, par paquets."""
     current, points = "", ([], [], [])  # type: tuple[str, Any]
-    for match in _stream(archive, name, _POINTS):
+    for match in stream(archive, name, _POINTS):
         if found := match.group(1):
             if points[0]:
                 yield current, points

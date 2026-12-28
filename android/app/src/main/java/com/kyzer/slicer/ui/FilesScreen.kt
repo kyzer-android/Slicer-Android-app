@@ -80,7 +80,8 @@ private fun FileTile(file: PrinterFile, ui: Ui, model: SlicerViewModel) =
     Surface(shape = MaterialTheme.shapes.medium, color = Palette.Card, contentColor = Palette.Text) {
         var deleting by remember { mutableStateOf(false) }
         Column {
-            Piece(filePicture(model, file.name, file.created), Modifier.fillMaxWidth().height(132.dp))
+            val picture = filePicture(model, file.name, file.created)
+            Piece(picture, Modifier.fillMaxWidth().height(132.dp)) { model.viewFile(file.name, picture) }
             Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), Arrangement.spacedBy(5.dp)) {
                 Text(file.name.removeSuffix(".gcode"), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -163,9 +164,10 @@ private fun ReprintPage(r: Reprint, ui: Ui, model: SlicerViewModel) = Page {
     var picking by remember { mutableStateOf<Int?>(null) }
     var confirm by remember { mutableStateOf(false) }
     val complete = r.trays.isEmpty() || r.file.colours.all { c -> r.trays.any { it.id == r.chosen[c.slot] && it.loaded } }
+    val picture = filePicture(model, r.file.name, r.file.created)
     PieceSection(
-        filePicture(model, r.file.name, r.file.created), r.file.name.removeSuffix(".gcode"), "Déjà tranché, sur l'imprimante",
-        r.file.seconds, r.file.grams, r.file.layers, onClose = { model.editReprint { null } },
+        picture, r.file.name.removeSuffix(".gcode"), "Déjà tranché, sur l'imprimante",
+        r.file.seconds, r.file.grams, r.file.layers, onClose = { model.editReprint { null } }, onView = { model.viewFile(r.file.name, picture) },
     )
     Section(if (r.file.colours.size > 1) "Bobines" else "Bobine") {
         r.file.colours.forEach { colour ->

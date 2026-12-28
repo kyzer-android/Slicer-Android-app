@@ -87,6 +87,16 @@ Facultatif : une prise Zigbee2MQTT permet d'allumer et d'éteindre l'imprimante 
 
 Si la buse est chaude, le serveur coupe la chauffe et attend 50 °C, car l'arrêt de son ventilateur peut la boucher. Demandée pendant une impression, l'extinction attend la fin, puis que la buse soit à 50 °C et la chambre à 40 °C (90 minutes au plus pour la chambre). Lancer une autre impression l'annule. Un redémarrage du serveur oublie l'extinction en attente.
 
+### Vue 3D
+
+Toucher l'image d'une pièce, dans « Imprimer », dans le suivi ou dans les fichiers de l'imprimante, l'ouvre en 3D. Le serveur prépare un petit fichier (`server/app/mesh.py`) que la page `android/app/src/main/assets/vue3d` dessine sur le téléphone, sans Internet.
+
+- Tant que le modèle est sur le serveur, donc pendant l'impression, la pièce est complète.
+- Quand l'impression va au bout, le modèle et la copie du G-code sont effacés. Il reste une version légère, d'environ 1 Mo au plus, dans `/data/shapes` (les 100 dernières). Supprimer le fichier de l'imprimante depuis l'appli l'efface aussi.
+- Le modèle est gardé, parmi les 20 derniers, si l'impression est arrêtée, si le projet a plusieurs plateaux ou s'il a été tranché de nouveau depuis.
+
+Les pièces tranchées ailleurs que dans l'appli n'ont que leur image.
+
 ### Timelapse
 
 Pendant l'impression, la machine ne garde que des images. Quand une impression va au bout, le serveur lui demande aussitôt d'en faire une vidéo, ce qui l'occupe plusieurs minutes. Une extinction demandée attend la fin de la vidéo. Pour une impression arrêtée, « Créer la vidéo » reste dans l'historique.
