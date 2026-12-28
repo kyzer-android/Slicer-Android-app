@@ -71,6 +71,35 @@ def test_special_pieces_and_hand_made_values() -> None:
     assert plan("PLA", "normal", PROJECT, BIG, BED).settings == {}
 
 
+STANDARD = {"support_top_z_distance": "0.2", "support_bottom_z_distance": "0.2", "outer_wall_speed": "160", "bridge_speed": "50"}
+
+
+def test_what_was_meant_for_the_old_material_is_forgotten() -> None:
+    def to(material: str, source: str, **project: str) -> tuple[dict[str, str], list[str]]:
+        found = plan(material, "normal", {**PROJECT, **project}, BIG, BED, source=source, standard=STANDARD)
+        return found.settings, [f"{c['label']} {c['before']} {c['after']}" for c in found.changes]
+
+    settings, changes = to("PLA", "ASA", brim_type="outer_only", brim_width="10", draft_shield="enabled")
+    assert settings == {"brim_type": "auto_brim", "draft_shield": "disabled"}
+    assert changes == ["Bordure anti-décollement 10 mm automatique", "Paroi de protection oui non"]
+    # Rien à oublier quand la matière ne change pas, est inconnue, ou que le projet n'avait rien réglé.
+    assert to("ABS", "ASA", brim_type="outer_only", brim_width="10")[0].get("brim_type") is None
+    assert to("PLA", "", brim_type="outer_only")[0] == to("PLA", "PLA-CF", brim_type="outer_only")[0] == to("PLA", "ABS")[0] == {}
+
+    settings, changes = to("PLA", "PETG", support_top_z_distance="0.35", reduce_crossing_wall="1")
+    assert settings == {"support_top_z_distance": "0.2", "reduce_crossing_wall": "0"}
+    assert changes[0] == "Écart des supports 0,35 mm 0,2 mm"
+
+    settings, _ = to("PLA", "TPU", sparse_infill_density="8%", wall_loops="1")
+    assert (settings["sparse_infill_density"], settings["wall_loops"], settings["outer_wall_speed"]) == ("15%", "2", "160")
+    assert settings["small_perimeter_speed"] == "50%"
+    assert to("PLA", "TPU", sparse_infill_density="0%")[0].get("sparse_infill_density") is None
+    # Puis viennent les règles de la nouvelle matière.
+    settings, _ = to("PETG", "TPU", sparse_infill_density="8%", wall_loops="1")
+    assert (settings["sparse_infill_density"], settings["wall_loops"], settings["sparse_infill_pattern"]) == ("15%", "3", "gyroid")
+    assert to("ABS", "PETG", support_top_z_distance="0.35")[0]["brim_width"] == "8"
+
+
 def test_size_of_an_stl(tmp_path: Path) -> None:
     path = tmp_path / "a.stl"
     path.write_bytes(box(120, 30, 200))
@@ -156,6 +185,33 @@ def test_advice_for_an_stl(phone: TestClient) -> None:
     params = {"material": "TPU", "firmness": "soft", "process": "0.20mm Standard"}
     advice = phone.get(f"/api/models/{model['id']}/conversion", params=params).json()
     assert (advice["infill"], advice["walls"], advice["suggested"]) == (10, 2, [99])
+
+
+def project(client: TestClient, *materials: str) -> dict:
+    whole = bambu_project()
+    with zipfile.ZipFile(io.BytesIO(whole)) as archive:
+        text = archive.read(project3mf.SETTINGS).decode()
+    data = edit(whole, project3mf.SETTINGS, (text, json.dumps({**json.loads(text), "filament_type": list(materials)})))
+    return client.post("/api/models", files={"file": ("a.3mf", data)}).json()
+
+
+def test_only_spools_of_the_right_material_are_chosen(phone: TestClient) -> None:
+    """Le CANVAS simulé contient du PLA (0 et 1), un emplacement vide et du PETG (3)."""
+    def suggested(*materials: str) -> list:
+        return phone.get(f"/api/models/{project(phone, *materials)['id']}/trays").json()["suggested"]
+
+    assert set(suggested("PLA", "PLA", "PLA", "PLA")) <= {0, 1}
+    assert suggested("PETG", "PETG", "PETG", "PETG") == [3] * 4
+    assert suggested("ABS", "TPU", "PLA-CF", "PETG") == [None, 99, None, 3]
+    assert None not in suggested("", "", "", "")  # matière inconnue : la couleur seule décide
+
+
+def test_old_material_is_read_from_the_project(phone: TestClient) -> None:
+    def advice(*materials: str) -> dict:
+        return phone.get(f"/api/models/{project(phone, *materials)['id']}/conversion", params={"material": "PLA"}).json()
+
+    assert advice("TPU", "TPU", "TPU", "TPU")["speeds_reset"] is True
+    assert advice("PLA", "PLA", "PLA", "PLA")["speeds_reset"] is False
 
 
 def test_job_must_use_the_right_spool(phone: TestClient) -> None:

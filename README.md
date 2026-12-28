@@ -62,6 +62,8 @@ L'appli montre les vitesses et la ventilation retenues avant de trancher. Les pi
 | ABS/ASA | Gyroïde, 50 % et 6 parois au plus. Au-delà de 10 cm : 25 % au plus et bordure de 8 mm |
 | TPU | Gyroïde. Souple : 2 parois et 10 %. Normal : 3 et 20 %. Ferme : 4 et 30 % |
 
+Avant cela, ce que le créateur avait réglé pour l'ancienne matière revient aux valeurs Elegoo : bordure et paroi de protection d'un projet ABS/ASA, écart des supports et déplacements d'un projet PETG, vitesses d'un projet TPU (avec 2 parois et 15 % au moins).
+
 Le reste, dont les renforts propres à une partie de la pièce, ne change pas. Le remplissage et les parois restent modifiables avant de trancher.
 
 ### TPU
@@ -71,6 +73,9 @@ Le TPU ne passe pas par le CANVAS : il va droit à la tête, avec l'adaptateur d
 L'imprimante garde en mémoire les bobines de la dernière impression et chercherait à les reprendre. Le serveur ajoute donc au G-code la commande que son écran envoie avant une impression sans CANVAS (`CANVAS_SET_COLOR_TABLE T= CHANNEL=`).
 
 ### Bobines
+
+La pièce en préparation suit les bobines de l'imprimante, toutes les 2 secondes. Seules celles de la bonne matière sont proposées, l'ABS et l'ASA ensemble ; toutes le sont pour un STL ou un projet qui ne dit pas sa matière. Pour chaque couleur, la plus ressemblante est choisie, et ce choix est refait quand les bobines changent, sauf s'il a été fait à la main ou si la pièce est déjà tranchée.
+
 
 Une bobine se décrit comme sur l'écran de l'imprimante (marque, matière, couleur), et c'est dans l'imprimante que c'est enregistré. Le profil de tranchage en est déduit. Une puce RFID se lit avec le lecteur du CANVAS, puis se valide sur l'écran de la machine : l'appli reprend ce qu'elle a retenu.
 

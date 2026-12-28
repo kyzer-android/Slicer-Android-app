@@ -373,7 +373,7 @@ def create_app(settings: Settings) -> FastAPI:
         return {
             "material": material, "label": conversion.LABELS[material], "firmness": firmness, "materials": materials,
             "infill": plan.infill, "infill_before": plan.infill_before, "walls": plan.walls, "walls_before": plan.walls_before,
-            "changes": plan.changes, "notes": plan.notes,
+            "changes": plan.changes, "notes": plan.notes, "speeds_reset": plan.speeds_reset,
             "suggested": trays.suggest(jobs.model(model_id)[0]["filaments"], materials),
         }
 

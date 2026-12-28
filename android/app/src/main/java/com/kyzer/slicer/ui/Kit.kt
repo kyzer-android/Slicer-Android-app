@@ -323,10 +323,12 @@ fun ConfirmDialog(title: String, text: String, action: String, onDismiss: () -> 
 /** Le profil d'une bobine, sans le nom de la machine qui le suit. */
 fun profileName(preset: String?): String = preset?.let { "Profil ${it.substringBefore(" @")}" } ?: "Profil à choisir"
 
+fun missingSpool(material: String) = "Aucune bobine${if (material.isEmpty()) "" else " de $material"} dans le CANVAS."
+
 /** Choix d'une bobine, dans un panneau qui monte du bas : sa vraie couleur, son emplacement et ce qu'elle contient. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TraySheet(trays: List<Tray>, selected: Int?, onDismiss: () -> Unit, onPick: (Tray) -> Unit) {
+fun TraySheet(trays: List<Tray>, selected: Int?, material: String, onDismiss: () -> Unit, onPick: (Tray) -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -357,7 +359,7 @@ fun TraySheet(trays: List<Tray>, selected: Int?, onDismiss: () -> Unit, onPick: 
                     if (tray.loaded) RadioButton(chosen, onClick = null)
                 }
             }
-            if (trays.isEmpty()) Text("Aucune bobine connue. Allume l'imprimante et vérifie les réglages.", Modifier.padding(16.dp))
+            if (trays.isEmpty()) Text("${missingSpool(material)} Charge-en une : elle apparaîtra ici toute seule.", Modifier.padding(16.dp))
         }
     }
 }

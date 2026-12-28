@@ -5,6 +5,7 @@ PROJECT_3MF peut désigner un projet multicolore à ajouter au contrôle.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import struct
@@ -87,7 +88,7 @@ def convert(client: TestClient, model: dict, tray: int, **wanted: object) -> tup
     trays = client.app.state.trays
     trays.store.remember_trays([{
         "canvas_id": 0, "tray_id": i, "label": f"A{i + 1}", "loaded": True, "active": False,
-        "material": m, "name": m, "brand": "ELEGOO", "colour": "#FFFFFF"} for i, m in enumerate(("PETG", "ABS"))])
+        "material": m, "name": m, "brand": "ELEGOO", "colour": "#FFFFFF"} for i, m in enumerate(("PETG", "ABS", "PLA"))])
     count = len(model["filaments"]) or 1
     body = {"model_id": model["id"], "plate": "textured", "trays": [tray] * count, "conversion": wanted}
     if model["kind"] == "stl":
@@ -110,6 +111,29 @@ def test_four_colours_to_tpu(real: TestClient) -> None:
     assert config["layer_height"] == "0.16" and set(config["filament_type"].split(";")) == {"TPU"}
     assert "M104 S225" in gcode or "M109 S225" in gcode
     assert gcode.count("\nM6211 ") == 1 and "CANVAS_SET_COLOR_TABLE T= CHANNEL=\nM6211 A1 " in gcode
+
+
+def test_abs_and_tpu_projects_to_pla(real: TestClient) -> None:
+    """Rien de l'ancienne matière ne reste dans le G-code."""
+    def project(material: str, **settings: str) -> dict:
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(bambu_project())) as src, zipfile.ZipFile(out, "w") as dst:
+            for name in src.namelist():
+                data = src.read(name)
+                if name == "Metadata/project_settings.config":
+                    config = json.loads(data)
+                    config.update(settings, filament_type=[material] * len(config["filament_colour"]))
+                    data = json.dumps(config).encode()
+                dst.writestr(name, data)
+        return real.post("/api/models", files={"file": ("a.3mf", out.getvalue())}).json()
+
+    job, config, _ = convert(real, project("ABS", brim_type="outer_only", brim_width="10", draft_shield="enabled"), 2, material="PLA")
+    assert job["warnings"] == [] and (config["brim_type"], config["draft_shield"]) == ("auto_brim", "disabled")
+    assert set(config["filament_type"].split(";")) == {"PLA"}
+    slow = project("TPU", outer_wall_speed=["30"], inner_wall_speed=["30"], sparse_infill_speed=["30"], sparse_infill_density="8%", wall_loops="1")
+    job, config, _ = convert(real, slow, 2, material="PLA")
+    assert job["warnings"] == [] and (config["wall_loops"], config["sparse_infill_density"]) == ("2", "15%")
+    assert float(config["outer_wall_speed"]) > 100 and float(config["sparse_infill_speed"]) > 100
 
 
 def test_stl_to_petg_and_abs(real: TestClient) -> None:

@@ -179,12 +179,16 @@ class JobStore:
             if not 1 <= plate_index <= info["plates"]:
                 raise AppError(f"Ce projet contient {info['plates']} plateau(x)")
             before, size = project3mf.effective(path, self.presets, self.settings.printer_model, plate_index)
+            used = info["used_filaments"][plate_index - 1]
+            planned = {conversion.family(f["material"]) for f in info["filaments"] if f["slot"] in used}
+            source = planned.pop() if len(planned) == 1 else ""  # matières mélangées : on n'efface rien
         else:
             if not process:
                 raise AppError("Choisis un profil d'impression pour ce STL")
-            before, size = self.presets.require("process", process), shape.of_stl(path, orient)
+            before, size, source = self.presets.require("process", process), shape.of_stl(path, orient), ""
         bed = bambu.bed(self.presets.resolve("machine", self.settings.machine))
-        return conversion.plan(material, firmness, before, size, bed, infill, walls)
+        standard = self.presets.closest_process(str(before.get("layer_height") or "0.2")) if source else None
+        return conversion.plan(material, firmness, before, size, bed, infill, walls, source, standard)
 
     # ── Travaux ─────────────────────────────────────────────────────────────
 

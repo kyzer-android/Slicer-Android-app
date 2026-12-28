@@ -5,19 +5,21 @@ import com.kyzer.slicer.net.ApiError
 import com.kyzer.slicer.net.ModelTrays
 import com.kyzer.slicer.net.readConversion
 import com.kyzer.slicer.net.readFiles
+import com.kyzer.slicer.net.readJob
 import com.kyzer.slicer.net.readHistory
 import com.kyzer.slicer.net.readModel
 import com.kyzer.slicer.net.readModelTrays
 import com.kyzer.slicer.net.readStatus
 import com.kyzer.slicer.net.readTray
+import com.kyzer.slicer.net.suits
 import com.kyzer.slicer.ui.absence
 import com.kyzer.slicer.ui.changeText
 import com.kyzer.slicer.ui.clock
 import com.kyzer.slicer.ui.duration
 import com.kyzer.slicer.ui.expected
 import com.kyzer.slicer.ui.fanDown
+import com.kyzer.slicer.ui.materialText
 import com.kyzer.slicer.ui.fanUp
-import com.kyzer.slicer.ui.otherMaterial
 import com.kyzer.slicer.ui.present
 import com.kyzer.slicer.ui.pushProblem
 import com.kyzer.slicer.ui.shortStep
@@ -151,12 +153,12 @@ class ReadersTest {
         val model = readModel(JSONObject("{\"id\":\"a\",\"kind\":\"3mf\",\"used_filaments\":[[0]],\"filaments\":[{\"slot\":0,\"colour\":\"#FFFFFF\",\"material\":\"PLA\"}]}"))
         val trays = ModelTrays(true, listOf(tray(0, "PLA"), tray(3, "PETG"), tray(99, "TPU")), listOf(0))
         val draft = Draft(model, trays, mapOf(0 to 3), textured = false)
-        assertEquals("PLA" to "PETG", otherMaterial(draft))
-        assertNull(otherMaterial(draft.copy(chosen = mapOf(0 to 0))))
+        assertEquals("PLA", materialText(draft, 0))
 
         val petg = draft.converted(conversion("PETG", 15, "[3]"))
         assertEquals(listOf("15", "3", "grille → gyroïde"), listOf(petg.infill, petg.walls, changeText(petg.conversion!!.changes[0])))
         assertTrue(petg.textured && petg.ready && !petg.direct)
+        assertEquals("PLA → PETG", materialText(petg, 0))
         // Même matière recalculée pour un autre plateau : la correction reste, le conseil suit.
         val again = petg.copy(infill = "40", textured = false).converted(conversion("PETG", 20, "[3]"))
         assertEquals("40" to "3", again.infill to again.walls)
@@ -169,6 +171,47 @@ class ReadersTest {
         assertTrue(tpu.direct && tpu.ready)
         // Pas de bobine de cette matière : rien n'est choisi, on ne peut pas trancher.
         assertFalse(petg.converted(conversion("ABS", 15, "[null]")).ready)
+    }
+
+    @Test
+    fun `la piece suit les bobines de l'imprimante`() {
+        fun spool(id: Int, material: String, colour: String) = tray(id, material).copy(colour = colour)
+        val model = readModel(JSONObject("{\"id\":\"a\",\"kind\":\"3mf\",\"used_filaments\":[[0,1]],\"filaments\":[" +
+            "{\"slot\":0,\"colour\":\"#FF0000\",\"material\":\"PLA\"},{\"slot\":1,\"colour\":\"#000000\",\"material\":\"PLA\"}]}"))
+        val grey = listOf(spool(1, "PLA", "#808080"), spool(2, "PLA", "#808080"), spool(3, "PLA", "#000000"), tray(99, "TPU"))
+        val red = grey.map { if (it.id == 2) it.copy(colour = "#ff0000") else it }
+        assertTrue(sameSpools(grey, grey.filterNot { it.direct }))
+        assertFalse(sameSpools(grey, red))
+        assertTrue(sameSpools(red, red.map { it.copy(colour = it.colour.uppercase()) }))
+
+        val before = Draft(model).withTrays(ModelTrays(true, grey, listOf(1, 3)))
+        assertEquals(mapOf(0 to 1, 1 to 3), before.chosen)
+        // La bobine 2 devient rouge : la couleur rouge du modèle y passe toute seule.
+        val after = ModelTrays(true, red, listOf(2, 3))
+        assertEquals(mapOf(0 to 2, 1 to 3), before.withTrays(after).chosen)
+        // Choisie à la main, elle ne bouge plus, sauf si elle ne convient plus.
+        val mine = before.pick(0, grey[0])
+        assertEquals(1, mine.withTrays(after).chosen[0])
+        val swapped = red.map { if (it.id == 1) it.copy(material = "PETG") else it }
+        assertEquals(2, mine.withTrays(ModelTrays(true, swapped, listOf(2, 3))).chosen[0])
+        // Déjà tranchée : la nouvelle couleur s'affiche, le choix reste. Il est refait si on retranche.
+        val job = readJob(JSONObject("{\"id\":\"j\",\"state\":\"done\"}"))
+        val sliced = before.copy(job = job).withTrays(after)
+        assertEquals(1, sliced.chosen[0])
+        assertEquals("#ff0000", sliced.trays!!.trays[1].colour)
+        assertEquals(2, sliced.copy(job = null).rechosen().chosen[0])
+    }
+
+    @Test
+    fun `seules les bobines de la bonne matiere sont proposees`() {
+        val all = listOf(tray(0, "PLA"), tray(1, "PETG"), tray(2, "ABS"), tray(3, "ASA"), tray(4, "TPU"), tray(99, "TPU"))
+        fun offered(material: String, sliced: Boolean = false) = all.filter { suits(material, it, sliced) }.map { it.id }
+        assertEquals(listOf(0), offered("PLA"))
+        assertEquals(listOf(2, 3), offered("ABS"))
+        assertEquals(listOf(3), offered("ASA", sliced = true))
+        assertEquals(listOf(99), offered("TPU"))
+        assertEquals(emptyList<Int>(), offered("PLA-CF"))
+        assertEquals(all.map { it.id }, offered(""))
     }
 
     @Test

@@ -59,6 +59,12 @@ data class SpoolChange(
 }
 
 /** Ce que l'imprimante sait du contenu d'une bobine, sans son état. */
+/** Les mêmes bobines, aux mêmes emplacements ? La bobine directe, que l'imprimante ignore, ne compte pas. */
+fun sameSpools(a: List<Tray>, b: List<Tray>): Boolean {
+    fun seen(trays: List<Tray>) = trays.filterNot { it.direct }.associate { it.id to (it.loaded to it.identity) }
+    return seen(a) == seen(b)
+}
+
 private val Tray.identity get() = listOf(brand, material, name, colour.uppercase())
 
 private val Colour = Regex("#[0-9A-F]{6}")

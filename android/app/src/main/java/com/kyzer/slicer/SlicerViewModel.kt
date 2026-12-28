@@ -19,6 +19,7 @@ import com.kyzer.slicer.net.Presets
 import com.kyzer.slicer.net.PrinterFile
 import com.kyzer.slicer.net.Conversion
 import com.kyzer.slicer.net.PlugChoices
+import com.kyzer.slicer.net.suits
 import com.kyzer.slicer.net.PrinterTest
 import com.kyzer.slicer.net.ServerSettings
 import com.kyzer.slicer.net.Status
@@ -44,6 +45,8 @@ data class Draft(
     val trays: ModelTrays? = null,
     /** Bobine choisie pour chaque couleur du modèle. */
     val chosen: Map<Int, Int> = emptyMap(),
+    /** Couleurs dont la bobine a été choisie à la main ; les autres suivent la plus ressemblante. */
+    val picked: Set<Int> = emptySet(),
     val picture: Bitmap? = null,
     val plateIndex: Int = 1,
     val textured: Boolean = true,
@@ -65,20 +68,38 @@ data class Draft(
     /** Le filament ira droit à la tête, CANVAS débranché. */
     val direct get() = slots.any { slot -> trays?.trays?.any { it.id == chosen[slot] && it.direct } == true }
 
+    /** La matière que cette couleur attend, vide si le modèle ne la dit pas. */
+    fun wanted(slot: Int): String = conversion?.label ?: model.filaments.getOrNull(slot)?.material.orEmpty()
+
+    fun accepts(slot: Int, tray: Tray): Boolean = conversion?.accepts(tray) ?: suits(model.filaments.getOrNull(slot)?.material.orEmpty(), tray)
+
+    fun pick(slot: Int, tray: Tray) = copy(chosen = chosen + (slot to tray.id), picked = picked + slot)
+
+    /** Refait le choix automatique. Une bobine choisie à la main reste, tant qu'elle convient. */
+    fun rechosen(): Draft {
+        val now = trays ?: return this
+        val manual = chosen.filter { (slot, id) -> slot in picked && now.trays.any { it.id == id && it.loaded && accepts(slot, it) } }
+        val automatic = (conversion?.suggested ?: now.suggested).withIndex().mapNotNull { (slot, id) -> id?.let { slot to it } }.toMap()
+        return copy(chosen = automatic + manual, picked = manual.keys)
+    }
+
+    /** Les bobines viennent de changer. Une pièce tranchée garde les siennes : le serveur dira s'il faut recommencer. */
+    fun withTrays(new: ModelTrays, suggested: List<Int?>? = null): Draft {
+        val next = copy(trays = new, conversion = conversion?.let { it.copy(suggested = suggested ?: it.suggested) })
+        return if (job == null || job.failed) next.rechosen() else next
+    }
+
     /** Applique une conversion. Recalculée pour la même matière, elle garde ce qui a été corrigé à la main. */
     fun converted(new: Conversion): Draft {
         val same = conversion?.takeIf { it.material == new.material && it.firmness == new.firmness }
         fun kept(typed: String, advised: Int?) = typed.takeIf { it.isNotEmpty() && (conversion == null || (same != null && it != "$advised")) }
-        val good = trays?.trays.orEmpty().filter { it.loaded && new.accepts(it) }.map { it.id }
-        val suggested = new.suggested.withIndex().mapNotNull { (slot, tray) -> tray?.let { slot to it } }.toMap()
         return copy(
             conversion = new,
             infill = kept(infill, same?.infill) ?: "${new.infill}",
             walls = kept(walls, same?.walls) ?: "${new.walls}",
-            chosen = suggested + chosen.filterValues { it in good },
             textured = if (same == null && new.material != "PLA") true else textured,
             job = null, launch = null, launchError = null,
-        )
+        ).rechosen()
     }
 }
 
@@ -91,6 +112,11 @@ data class Reprint(
     val textured: Boolean = true,
 ) {
     val direct get() = trays.any { it.direct && it.id in chosen.values }
+
+    fun accepts(slot: Int, tray: Tray) = suits(file.colours.firstOrNull { it.slot == slot }?.material.orEmpty(), tray, sliced = true)
+
+    fun withTrays(new: List<Tray>) =
+        copy(trays = new, chosen = chosen.filter { (slot, id) -> new.any { it.id == id && it.loaded && accepts(slot, it) } })
 }
 
 /** Un timelapse ouvert dans le lecteur. */
@@ -231,6 +257,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     val status = api.status()
                     _ui.update { it.copy(status = status, serverError = null) }
+                    syncSpools(api, status)
                 } catch (e: ApiError) {
                     _ui.update { it.copy(serverError = e.message) }
                 }
@@ -447,15 +474,24 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadTrays(api: Api) {
         val model = _ui.value.draft?.model ?: return
         val trays = api.modelTrays(model.id)
-        edit { draft ->
-            val kept = draft.chosen.filterValues { id -> trays.trays.any { it.id == id && it.loaded } }
-            val suggested = trays.suggested.withIndex().mapNotNull { (slot, tray) -> tray?.let { slot to it } }.toMap()
-            draft.copy(trays = trays, chosen = suggested + kept)
+        val was = _ui.value.draft?.conversion
+        val suggested = was?.let { advice(api, it.material, it.firmness) }?.suggested
+        edit { draft -> draft.withTrays(trays, suggested.takeIf { draft.conversion?.material == was?.material }) }
+    }
+
+    /** Une bobine changée sur l'imprimante, ou depuis un autre téléphone, se voit aussitôt dans la pièce en préparation. */
+    private suspend fun syncSpools(api: Api, status: Status) {
+        if (!status.online) return
+        val ui = _ui.value
+        ui.draft?.trays?.let { known ->
+            if (!known.live || !sameSpools(known.trays, status.trays)) {
+                loadTrays(api)
+                _ui.value.draft?.job?.takeIf { it.done }?.let { loadLaunch(api, it.id) }
+            }
         }
-        _ui.value.draft?.conversion?.let { was ->
-            val new = advice(api, was.material, was.firmness) ?: return
-            // Relire les bobines ne doit pas faire perdre un tranchage encore valable.
-            edit { draft -> draft.converted(new).let { if (it.chosen == draft.chosen) draft else it } }
+        if (ui.reprint != null && !sameSpools(ui.reprint.trays, status.trays)) {
+            val (_, trays) = api.trays()
+            editReprint { it.withTrays(trays) }
         }
     }
 
@@ -468,8 +504,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cancelConversion() {
-        adjust { it.copy(conversion = null, infill = "", walls = "", chosen = emptyMap()) }
-        act { api -> loadTrays(api) }
+        adjust { it.copy(conversion = null, infill = "", walls = "") }
     }
 
     /** Un réglage dont dépend la conversion : elle est recalculée avec. */
@@ -483,7 +518,8 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     /** Tout réglage changé après un tranchage rend ce tranchage caduc. */
     fun adjust(change: (Draft) -> Draft) {
         slicing?.cancel()
-        edit { change(it).copy(job = null, launch = null, launchError = null) }
+        // Les bobines ont pu changer depuis le tranchage : le choix automatique est refait.
+        edit { change(it).copy(job = null, launch = null, launchError = null).rechosen() }
     }
 
     fun setLaunch(change: (Draft) -> Draft) = edit(change)

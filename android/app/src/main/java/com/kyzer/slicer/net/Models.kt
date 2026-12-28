@@ -129,6 +129,17 @@ data class Model(
 
 data class ModelTrays(val live: Boolean, val trays: List<Tray>, val suggested: List<Int?>)
 
+/**
+ * Cette bobine convient-elle à une pièce prévue dans cette matière ? Oui si le modèle ne la dit pas.
+ *
+ * Le TPU ne passe que par la bobine directe. L'ABS et l'ASA se valent avant de trancher ;
+ * [sliced] : les températures sont déjà dans le fichier, il faut donc la même matière.
+ */
+fun suits(material: String, tray: Tray, sliced: Boolean = false): Boolean {
+    fun family(name: String) = name.uppercase().let { if (it == "ASA" && !sliced) "ABS" else it }
+    return material.isBlank() || (family(material) == family(tray.material) && tray.direct == (family(material) == "TPU"))
+}
+
 /** Un réglage que la conversion change. [before] est vide si l'ancien n'apprend rien. */
 data class Change(val label: String, val before: String, val after: String)
 
@@ -146,8 +157,10 @@ data class Conversion(
     val changes: List<Change>,
     val notes: List<String>,
     val suggested: List<Int?>,
+    /** Les vitesses du créateur, réglées pour l'ancienne matière, ne sont plus suivies. */
+    val speedsReset: Boolean = false,
 ) {
-    fun accepts(tray: Tray) = materials.any { it.equals(tray.material, ignoreCase = true) }
+    fun accepts(tray: Tray) = materials.any { suits(it, tray) }
 }
 
 data class Process(val name: String, val layerHeight: String, val mine: Boolean)
@@ -342,6 +355,7 @@ fun readConversion(j: JSONObject) = Conversion(
     changes = j.optJSONArray("changes").items { Change(it.text("label"), it.text("before"), it.text("after")) },
     notes = j.optJSONArray("notes").texts(),
     suggested = j.suggested(),
+    speedsReset = j.optBoolean("speeds_reset"),
 )
 
 fun readPresets(j: JSONObject) = Presets(

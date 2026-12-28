@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import filaments, flush
+from . import conversion, filaments, flush
 from .errors import AppError
 from .presets import PresetStore
 from .printer import DIRECT_TRAY, Printer
@@ -111,25 +111,28 @@ class Trays:
         return picked
 
     def suggest(self, filaments: list[dict[str, Any]], materials: tuple[str, ...] = ()) -> list[int | None]:
-        """Pour chaque couleur du modèle, la bobine la plus ressemblante.
+        """Pour chaque couleur du modèle, la bobine la plus ressemblante parmi celles de sa matière.
 
         `materials` : la matière d'une pièce convertie, à la place de celle du modèle.
         """
         _, trays = self.current()
-        if "TPU" in materials or (filaments and all(f["material"].upper() == "TPU" for f in filaments) and not materials):
-            return [DIRECT_TRAY] * max(len(filaments), 1)
         usable = [t for t in trays if t["loaded"] and t["preset"] and t["tray_id"] != DIRECT_TRAY]
-        if materials:
-            usable = [t for t in usable if t["material"].upper() in materials]
+
+        def fitting(allowed: tuple[str, ...]) -> list[Tray]:
+            return [t for t in usable if not allowed or t["material"].upper() in allowed]
 
         def best(filament: dict[str, Any]) -> int | None:
-            same = [t for t in usable if t["material"].upper() == filament["material"].upper()] or usable
-            closest = min(same, key=lambda t: flush.distance(t["colour"], filament["colour"]), default=None)
+            allowed = materials or conversion.compatible(filament["material"])
+            if "TPU" in allowed:
+                return DIRECT_TRAY
+            closest = min(fitting(allowed), key=lambda t: flush.distance(t["colour"], filament["colour"]), default=None)
             return closest["tray_id"] if closest else None
 
-        if not filaments:  # STL : une seule bobine, la première prête
-            return [usable[0]["tray_id"] if usable else None]
-        return [best(f) for f in filaments]
+        if filaments:
+            return [best(f) for f in filaments]
+        if "TPU" in materials:
+            return [DIRECT_TRAY]
+        return [next((t["tray_id"] for t in fitting(materials)), None)]  # STL : une seule bobine, la première prête
 
     def check(self, job: dict[str, Any]) -> list[str]:
         """Avertissements avant de lancer. Lève une erreur si le tranchage ne convient plus."""

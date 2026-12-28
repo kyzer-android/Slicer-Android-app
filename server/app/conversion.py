@@ -2,7 +2,8 @@
 
 Les températures, vitesses et ventilateurs viennent du profil Elegoo de la
 bobine. Ici ne sont changés que les réglages de la pièce : parois, remplissage,
-bordure et supports, selon la matière et la taille de ce qui est posé.
+bordure et supports, selon la matière et la taille de ce qui est posé. Ce que
+le créateur avait réglé pour l'ancienne matière est d'abord oublié.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from .bambu import Bed
+from .bambu import SPEED_DEFAULTS, SPEEDS, Bed
 from .errors import AppError
 from .shape import Shape
 
@@ -23,7 +24,9 @@ FIRMNESS = {"soft": (2, 10), "normal": (3, 20), "firm": (4, 30)}  # parois, remp
 LARGE = 100  # mm : au-delà, l'ABS et l'ASA se décollent facilement
 BRIM = 8
 MIN_BRIM = 3
+DRAWN = ("outer_only", "outer_and_inner")
 SUPPORT_GAP = 1.5
+LEAST_WALLS, LEAST_INFILL = 2, 15  # d'une pièce rigide qui était prévue en TPU
 PATTERNS = {
     "gyroid": "gyroïde", "grid": "grille", "rectilinear": "rectiligne", "zig-zag": "zigzag", "line": "lignes",
     "cubic": "cubique", "adaptivecubic": "cubique adaptatif", "triangles": "triangles", "tri-hexagon": "trihexagonal",
@@ -43,10 +46,21 @@ class Plan:
     settings: dict[str, str] = field(default_factory=dict)
     changes: list[dict[str, str]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    speeds_reset: bool = False  # les vitesses du créateur ne sont plus suivies
 
     def change(self, label: str, before: str, after: str) -> None:
         if before != after:
             self.changes.append({"label": label, "before": before, "after": after})
+
+
+def family(material: str) -> str:
+    """Le choix de l'appli qui couvre cette matière, ou rien."""
+    return next((name for name, covered in FAMILIES.items() if material.upper() in covered), "")
+
+
+def compatible(material: str) -> tuple[str, ...]:
+    """Les matières de bobine qui conviennent à une pièce prévue pour celle-ci. Vide : on ne sait pas, donc toutes."""
+    return FAMILIES.get(family(material)) or ((material.upper(),) if material else ())
 
 
 def _number(value: Any, default: float) -> float:
@@ -56,9 +70,13 @@ def _number(value: Any, default: float) -> float:
 
 def plan(
     material: str, firmness: str, before: dict[str, Any], shape: Shape | None, bed: Bed,
-    infill: int | None = None, walls: int | None = None,
+    infill: int | None = None, walls: int | None = None, source: str = "", standard: dict[str, Any] | None = None,
 ) -> Plan:
-    """Les réglages conseillés. `infill` et `walls`, choisis à la main, passent avant le conseil."""
+    """Les réglages conseillés. `infill` et `walls`, choisis à la main, passent avant le conseil.
+
+    `source` : la matière prévue par le créateur, si elle est connue. `standard` :
+    le profil Elegoo où reprendre ce qui avait été réglé pour elle.
+    """
     if material not in FAMILIES or firmness not in FIRMNESS:
         raise AppError("Matière inconnue")
     infill_before = round(_number(before.get("sparse_infill_density"), 15))
@@ -66,12 +84,18 @@ def plan(
     vase = str(before.get("spiral_mode")) == "1"
     large = shape is not None and shape.longest > LARGE
 
+    old = family(source)
+    if old == material:
+        old = ""
     new_infill, new_walls = infill_before, walls_before
+    if old == "TPU":  # peu de matière, pour que la pièce reste souple
+        new_walls = max(new_walls, LEAST_WALLS)
+        new_infill = max(new_infill, LEAST_INFILL) if new_infill else 0
     if material == "PETG":
-        new_walls = max(walls_before, 3)
+        new_walls = max(new_walls, 3)
     elif material == "ABS":
-        new_infill = min(infill_before, 25 if large else 50)
-        new_walls = min(walls_before, 6)
+        new_infill = min(new_infill, 25 if large else 50)
+        new_walls = min(new_walls, 6)
     elif material == "TPU":
         new_walls, new_infill = FIRMNESS[firmness]
         if infill_before == 0:
@@ -82,6 +106,9 @@ def plan(
         new_infill = new_infill if infill is None else infill
         new_walls = new_walls if walls is None else walls
     out = Plan(new_infill, new_walls, infill_before, walls_before)
+    if old:
+        _forget(out, old, before, standard or {})
+        before = {**before, **out.settings}
     if vase:
         out.notes.append("Mode vase : les parois et le remplissage ne changent pas.")
     else:
@@ -108,6 +135,32 @@ def plan(
     return out
 
 
+def _forget(out: Plan, old: str, before: dict[str, Any], standard: dict[str, Any]) -> None:
+    """Rend aux valeurs Elegoo ce qui n'avait de sens que pour l'ancienne matière."""
+    if old == "ABS":
+        if _brim_kind(before) != "auto_brim":
+            out.settings["brim_type"] = "auto_brim"  # le slicer en met une si la forme le demande
+            out.change("Bordure anti-décollement", _brim_text(before), "automatique")
+        if str(before.get("draft_shield") or "disabled") != "disabled":
+            out.settings["draft_shield"] = "disabled"
+            out.change("Paroi de protection", "oui", "non")
+    elif old == "PETG":
+        for key in ("support_top_z_distance", "support_bottom_z_distance"):
+            gap, usual = _number(before.get(key), 0), _number(standard.get(key), 0)
+            if gap > 0 and usual > 0 and gap != usual:
+                out.settings[key] = f"{usual:g}"
+                if key == "support_top_z_distance" and str(before.get("enable_support")) == "1":
+                    out.change("Écart des supports", _mm(gap), _mm(usual))
+        if str(before.get("reduce_crossing_wall")) == "1":
+            out.settings["reduce_crossing_wall"] = "0"
+            out.change("Déplacements de la buse", "dans la pièce", "directs")
+    elif old == "TPU":
+        usual = {key: standard.get(key) or SPEED_DEFAULTS.get(key) for key in SPEEDS}
+        out.settings.update({key: str(value) for key, value in usual.items() if value is not None})
+        out.speeds_reset = True
+        out.change("Vitesses", "celles du TPU", "profil Elegoo")
+
+
 def _pattern(out: Plan, material: str, before: dict[str, Any]) -> None:
     current = str(before.get("sparse_infill_pattern") or "")
     wanted = current
@@ -132,8 +185,8 @@ def _support_gap(out: Plan, before: dict[str, Any]) -> None:
 
 
 def _brim(out: Plan, before: dict[str, Any], shape: Shape, bed: Bed) -> None:
-    kind, width = str(before.get("brim_type") or "auto_brim"), _number(before.get("brim_width"), 0)
-    drawn = kind in ("outer_only", "outer_and_inner")
+    kind, width = _brim_kind(before), _number(before.get("brim_width"), 0)
+    drawn = kind in DRAWN
     if drawn and width >= BRIM:
         return
     possible = min(BRIM, int(shape.room(bed) - 1))
@@ -141,8 +194,18 @@ def _brim(out: Plan, before: dict[str, Any], shape: Shape, bed: Bed) -> None:
         out.notes.append("La pièce occupe presque tout le plateau : pas de place pour une bordure, elle risque de se décoller.")
         return
     out.settings.update(brim_type=kind if drawn else "outer_only", brim_width=str(possible))
-    now = _mm(width) if drawn else {"auto_brim": "automatique", "no_brim": "aucune"}.get(kind, "partielle")
-    out.change("Bordure anti-décollement", now, _mm(possible))
+    out.change("Bordure anti-décollement", _brim_text(before), _mm(possible))
+
+
+def _brim_kind(before: dict[str, Any]) -> str:
+    return str(before.get("brim_type") or "auto_brim")
+
+
+def _brim_text(before: dict[str, Any]) -> str:
+    kind = _brim_kind(before)
+    if kind in DRAWN:
+        return _mm(_number(before.get("brim_width"), 0))
+    return {"auto_brim": "automatique", "no_brim": "aucune"}.get(kind, "partielle")
 
 
 def _mm(value: float) -> str:

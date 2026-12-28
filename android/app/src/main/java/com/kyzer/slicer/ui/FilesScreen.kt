@@ -182,7 +182,8 @@ private fun ReprintPage(r: Reprint, ui: Ui, model: SlicerViewModel) = Page {
     MainButton("Imprimer", complete && ui.busy == null) { confirm = true }
     if (confirm) LaunchDialog(r.file.seconds, r.file.grams, r.textured, r.direct, ui, { confirm = false }) { model.startReprint() }
     picking?.let { slot ->
-        TraySheet(r.trays, r.chosen[slot], { picking = null }) { tray ->
+        val material = r.file.colours.firstOrNull { it.slot == slot }?.material.orEmpty()
+        TraySheet(r.trays.filter { r.accepts(slot, it) }, r.chosen[slot], material, { picking = null }) { tray ->
             picking = null
             model.editReprint { it.copy(chosen = it.chosen + (slot to tray.id)) }
         }

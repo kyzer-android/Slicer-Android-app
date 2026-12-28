@@ -229,11 +229,14 @@ private fun TraysSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Section
     }
     if (!trays.live) Warning("Imprimante hors ligne : ce sont les dernières bobines connues.")
     val several = draft.model.project && draft.slots.size > 1
-    if (draft.model.project && !several) Muted(expected(draft.slots.firstOrNull()?.let(draft.model.filaments::getOrNull)))
+    if (draft.model.project && !several) {
+        val converted = draft.conversion?.let { ", converti en ${it.label}" }.orEmpty()
+        Muted(expected(draft.slots.firstOrNull()?.let(draft.model.filaments::getOrNull)) + converted)
+    }
     draft.slots.forEach { slot ->
         val tray = trays.trays.firstOrNull { it.id == draft.chosen[slot] }
         TrayRow(
-            if (several) "Couleur ${slot + 1} du modèle · ${draft.model.filaments.getOrNull(slot)?.material.orEmpty().ifEmpty { "matière non précisée" }}" else null,
+            if (several) "Couleur ${slot + 1} du modèle · ${materialText(draft, slot)}" else null,
             if (several) draft.model.filaments.getOrNull(slot)?.colour else null,
             tray, !draft.slicing,
         ) { picking = slot }
@@ -242,21 +245,24 @@ private fun TraysSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Section
             PlainButton("Choisir un profil") { model.needPresets(); preset = tray }
         }
     }
-    val conversion = draft.conversion
-    if (conversion != null) {
-        if (draft.slots.any { draft.chosen[it] == null }) Warning("Aucune bobine de ${conversion.label} dans le CANVAS.")
-    } else {
-        otherMaterial(draft)?.let { (wanted, loaded) -> Warning("Modèle prévu pour du $wanted, bobine en $loaded. « Convertir » adapte ses réglages.") }
+    draft.slots.filter { slot -> trays.trays.none { it.loaded && draft.accepts(slot, it) } }.map(draft::wanted).distinct().forEach { wanted ->
+        Warning(missingSpool(wanted) + if (draft.conversion == null) " Charge-en une, ou touche « Convertir » plus bas." else " Charge-en une, elle sera choisie toute seule.")
     }
     picking?.let { slot ->
-        val offered = trays.trays.filter { conversion?.accepts(it) ?: true }
-        TraySheet(offered, draft.chosen[slot], { picking = null }) { tray ->
+        TraySheet(trays.trays.filter { draft.accepts(slot, it) }, draft.chosen[slot], draft.wanted(slot), { picking = null }) { tray ->
             picking = null
             // Garder la même bobine ne doit pas faire perdre le tranchage.
-            if (tray.id != draft.chosen[slot]) model.adjust { it.copy(chosen = it.chosen + (slot to tray.id)) }
+            if (tray.id != draft.chosen[slot]) model.adjust { it.pick(slot, tray) }
         }
     }
     preset?.let { PresetDialog(it, ui, { preset = null }) { name -> model.choosePreset(it, name) } }
+}
+
+/** La matière d'une couleur, et celle qui la remplace si la pièce est convertie. */
+fun materialText(draft: Draft, slot: Int): String {
+    val material = draft.model.filaments.getOrNull(slot)?.material.orEmpty()
+    val new = draft.conversion?.takeIf { it.materials.none { name -> name.equals(material, ignoreCase = true) } }
+    return material.ifEmpty { "matière non précisée" } + new?.let { " → ${it.label}" }.orEmpty()
 }
 
 /** La matière choisie par le créateur, et son filament exact s'il est connu. */
@@ -273,7 +279,7 @@ fun expected(filament: ModelFilament?): String {
 /** Ce qui est repris d'un projet converti, montré avant de trancher. */
 @Composable
 private fun CreatorSection(creator: Creator, draft: Draft) = Section("Réglages du créateur") {
-    creator.speeds.forEach { ValueRow(it.label, speedText(it)) }
+    if (draft.conversion?.speedsReset == true) ValueRow("Vitesses", "profil Elegoo") else creator.speeds.forEach { ValueRow(it.label, speedText(it)) }
     val fans = draft.slots.map { slot -> slot to cooling(creator, draft, slot) }
     if (fans.map { it.second }.distinct().size == 1) {
         fans[0].second.forEach { (label, value) -> ValueRow(label, value) }

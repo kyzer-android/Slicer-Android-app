@@ -66,15 +66,6 @@ fun ConversionSection(conversion: Conversion, draft: Draft, ui: Ui, model: Slice
 
 fun changeText(change: Change): String = if (change.before.isEmpty()) change.after else "${change.before} → ${change.after}"
 
-/** Matière du modèle et de la bobine choisie quand elles diffèrent : ses réglages ne sont alors pas faits pour elle. */
-fun otherMaterial(draft: Draft): Pair<String, String>? = draft.slots.firstNotNullOfOrNull { slot ->
-    val wanted = draft.model.filaments.getOrNull(slot)?.material.orEmpty()
-    val loaded = draft.trays?.trays?.firstOrNull { it.id == draft.chosen[slot] }?.material.orEmpty()
-    if (wanted.isEmpty() || loaded.isEmpty() || family(wanted) == family(loaded)) null else wanted to loaded
-}
-
-private fun family(material: String) = material.uppercase().let { if (it == "ASA") "ABS" else it }
-
 /** Bloque le lancement : avec le CANVAS branché, l'imprimante couperait le TPU pour charger une autre bobine. */
 @Composable
 fun UnplugDialog(onDismiss: () -> Unit) = AlertDialog(
