@@ -41,7 +41,9 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> shared(intent)
             else -> null
         }
-        uri?.let(model::open)
+        val text = if (intent.action == Intent.ACTION_SEND) intent.getCharSequenceExtra(Intent.EXTRA_TEXT) else null
+        // Un fichier passe avant le texte qui l'accompagne.
+        if (uri != null) model.open(uri) else if (text != null) model.openShared(text.toString())
         if (intent.getBooleanExtra(Push.OPEN_MONITOR, false)) model.show(Tab.Monitor)
     }
 

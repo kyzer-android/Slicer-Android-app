@@ -15,7 +15,8 @@ private val ModelPage = Regex("https://(?:www\\.)?(makerworld|nexprint)\\.com/(?
 fun modelKey(url: String?): String? = url?.let(ModelPage::matchEntire)?.let { "${it.groupValues[1]}-${it.groupValues[2]}" }
 
 fun siteOf(url: String): Site? {
-    val host = url.substringAfter("https://", "").substringBefore('/').lowercase()
+    // Un « ? » ou un « \ » termine aussi le nom du site : « https://ailleurs.com?.makerworld.com » n'est pas MakerWorld.
+    val host = url.substringAfter("https://", "").takeWhile { it !in "/?#\\" }.lowercase()
     return Site.entries.firstOrNull { site -> site.home.substringAfter("https://").removePrefix("www.").trimEnd('/').let { host == it || host.endsWith(".$it") } }
 }
 

@@ -37,6 +37,12 @@
                 <data android:mimeType="application/*" />
                 <data android:mimeType="model/*" />
             </intent-filter>
+            <!-- « Partager » un lien. Android ne permet pas de se limiter à certains sites : l'appli trie à l'ouverture. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
             <!-- « Ouvrir avec » depuis un gestionnaire de fichiers -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

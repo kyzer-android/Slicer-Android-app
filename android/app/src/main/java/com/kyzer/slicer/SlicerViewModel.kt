@@ -328,6 +328,30 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         refreshFavourites()
     }
 
+    /** Un lien partagé depuis une autre appli, seul ou au milieu d'un texte. */
+    fun openShared(text: String) {
+        val url = sharedLink(text)
+        val site = url?.let(::siteOf)
+        if (url == null || site == null) {
+            val accepted = Site.entries.joinToString(" et ") { it.label }
+            _ui.update { it.copy(message = "Ce partage ne contient aucun lien vers un site accepté : $accepted.") }
+            return
+        }
+        if (api == null) {
+            _ui.update { it.copy(tab = Tab.Settings, message = "Règle d'abord l'adresse du serveur, puis partage à nouveau ce lien.") }
+            return
+        }
+        val fresh = Browser(++browsers, site, url)
+        _ui.update { ui ->
+            ui.copy(
+                tab = Tab.Print, favouritesOpen = false, phoneOpen = false, video = null,
+                // Déjà devant : sa flèche retour ramène à la page quittée.
+                browser = ui.browser?.takeIf { it.shown }?.copy(jump = Jump(url)) ?: fresh,
+            )
+        }
+        refreshFavourites()
+    }
+
     /** La croix : retour à l'accueil. */
     fun closeSite() = _ui.update { it.copy(browser = null) }
 

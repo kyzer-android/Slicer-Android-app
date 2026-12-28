@@ -16,6 +16,11 @@ enum class Site(val label: String, val home: String, val detail: String, @Drawab
     Nexprint("Nexprint", "https://www.nexprint.com/", "La communauté Elegoo", R.drawable.site_nexprint, R.drawable.logo_elegoo),
 }
 
+/** Le premier lien vers un de ces sites dans un texte partagé, comme « Regarde : https://makerworld.com/… ». */
+fun sharedLink(text: String): String? = Regex("https?://[^\\s<>\"«»]+", RegexOption.IGNORE_CASE).findAll(text)
+    .map { "https://" + it.value.substringAfter("://").trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '\'', '’', '…') }
+    .firstOrNull { siteOf(it) != null }
+
 /** Ce que l'appli fait d'un lien touché dans un site. */
 sealed interface Link {
     /** Une page : le navigateur intégré la suit. */

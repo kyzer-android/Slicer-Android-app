@@ -1,13 +1,10 @@
 package com.kyzer.slicer.ui
 
 import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
@@ -16,7 +13,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,13 +42,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.kyzer.slicer.Browser
 import com.kyzer.slicer.Link
@@ -103,15 +96,7 @@ fun BrowserScreen(browser: Browser, ui: Ui, snackbar: SnackbarHostState, model: 
                 IconButton({ web?.takeIf { it.canGoBack() }?.goBack() ?: model.leaveSite() }) {
                     Icon(painterResource(R.drawable.ic_back), contentDescription = "Retour")
                 }
-                Column(Modifier.weight(1f)) {
-                    Text(busy ?: browser.site.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "Ouvrir dans le navigateur",
-                        Modifier.clip(MaterialTheme.shapes.small).clickable(role = Role.Button) { web?.url?.let { openOutside(context, it) } }
-                            .padding(top = 2.dp, bottom = 6.dp),
-                        color = Palette.Muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(busy ?: browser.site.label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (key != null) {
                     IconButton({
                         val view = web
@@ -198,19 +183,6 @@ private fun siteView(context: Context, browser: Browser, model: SlicerViewModel,
         if (url.startsWith("blob:")) evaluateJavascript(bridge.ask(url), null) else model.download(url, agent, this.url, disposition)
     }
     loadUrl(browser.address)
-}
-
-/** Le navigateur du téléphone, même si une appli comme Bambu Handy s'est déclarée pour ces adresses. */
-private fun openOutside(context: Context, url: String) {
-    try {
-        context.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER).setData(Uri.parse(url)))
-    } catch (_: ActivityNotFoundException) {
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-        } catch (_: ActivityNotFoundException) {
-            // Aucun navigateur sur ce téléphone.
-        }
-    }
 }
 
 @Composable

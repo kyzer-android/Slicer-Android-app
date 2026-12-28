@@ -146,7 +146,7 @@ class SiteDownloads(private val folder: File) {
         @JavascriptInterface
         @Synchronized
         fun fail(given: String) {
-            if (given == token) stop("Le site n'a pas donné le fichier. Réessaie, ou ouvre la page dans le navigateur.")
+            if (given == token) stop("Le site n'a pas donné le fichier. Réessaie, ou télécharge-le avec ton navigateur puis partage-le ici.")
         }
 
         private fun stop(message: String) {

@@ -32,6 +32,8 @@ class FavouritesTest {
         assertEquals(Site.Nexprint, siteOf(support))
         assertNull(siteOf("https://accounts.google.com/x"))
         assertNull(siteOf("https://fauxnexprint.com/"))
+        listOf("?", "#", "\\", "/").forEach { assertNull(siteOf("https://ailleurs.com$it.makerworld.com/")) }
+        assertNull(siteOf("https://makerworld.com@ailleurs.com/"))
         assertEquals("https://makerworld.com/fr/models/2593518-modern-ribbed-planter-vase", plainAddress(vase))
     }
 
@@ -70,5 +72,15 @@ class FavouritesTest {
         val list = readFavourites(JSONArray("""[{"id":"makerworld-1","url":"https://makerworld.com/models/1","title":"Vase","added":1798000000,"image":true}]"""))
         assertEquals(listOf(Favourite("makerworld-1", "https://makerworld.com/models/1", "Vase", true, 1798000000)), list)
         assertEquals(Site.MakerWorld, list[0].site)
+    }
+
+    @Test
+    fun `un lien partage est retrouve dans son texte`() {
+        val vase = "https://makerworld.com/fr/models/2593518-vase?from=share#profileId-1"
+        assertEquals(vase, sharedLink(vase))
+        assertEquals(vase, sharedLink("Regarde ce modèle : $vase."))
+        assertEquals("https://www.nexprint.com/models/G7901686", sharedLink("Voir https://ailleurs.com/a\n(http://www.nexprint.com/models/G7901686)"))
+        assertEquals("makerworld-2593518", modelKey(sharedLink("« $vase »")))
+        listOf("", "un vase", "https://www.thingiverse.com/thing:1", "https://ailleurs.com/?u=https://makerworld.com/").forEach { assertNull(sharedLink(it)) }
     }
 }
