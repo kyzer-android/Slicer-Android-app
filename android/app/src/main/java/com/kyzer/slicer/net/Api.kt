@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit
 class Api(val base: String, private val token: String) {
     private val root: HttpUrl = base.toHttpUrlOrNull() ?: throw ApiError("Adresse du serveur incorrecte")
 
-    suspend fun status() = get("printer/status", ::readStatus)
+    suspend fun status() = call(request("printer/status").build(), quick) { readStatus(JSONObject(it)) }
     suspend fun presets() = get("presets", ::readPresets)
     suspend fun settings() = get("settings", ::readSettings)
     suspend fun saveSettings(changes: JSONObject) = send("PUT", "settings", changes, read = ::readSettings)
@@ -279,6 +279,9 @@ class Api(val base: String, private val token: String) {
 
         /** Envoi du G-code à l'imprimante, puis attente de son démarrage. */
         private val slow = http.newBuilder().readTimeout(3, TimeUnit.MINUTES).writeTimeout(1, TimeUnit.MINUTES).build()
+
+        /** L'état, demandé sans cesse : le serveur l'a sous la main, une réponse lente est une réponse perdue. */
+        private val quick = http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
         private val live = http.newBuilder().readTimeout(20, TimeUnit.SECONDS).build()
 
         /** « 192.168.1.10 » suffit : on complète avec http:// et le port 8480. */

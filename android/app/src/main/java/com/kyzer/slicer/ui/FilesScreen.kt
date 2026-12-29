@@ -61,7 +61,7 @@ fun FilesScreen(ui: Ui, model: SlicerViewModel) {
         val files = ui.files
         val history = ui.history
         when {
-            (if (tab == 0) files else history) == null -> Muted(ui.serverError ?: if (ui.status?.online == false) "L'imprimante est hors ligne." else "Lecture…")
+            (if (tab == 0) files else history) == null -> Muted(if (ui.serverError != null || ui.status?.online == false) "Imprimante non connectée." else "Lecture…")
             tab == 0 && files.isNullOrEmpty() -> Muted("Aucun fichier dans la mémoire de l'imprimante.")
             tab == 1 && history.isNullOrEmpty() -> Muted("Aucune impression dans l'historique.")
             tab == 0 -> LazyVerticalGrid(
@@ -181,8 +181,9 @@ private fun ReprintPage(r: Reprint, ui: Ui, model: SlicerViewModel) = Page {
         PlateChoice(r.textured) { value -> model.editReprint { it.copy(textured = value) } }
         SwitchRow("Timelapse", r.timelapse) { value -> model.editReprint { it.copy(timelapse = value) } }
     }
-    MainButton("Imprimer", complete && ui.busy == null) { confirm = true }
-    if (confirm) LaunchDialog(r.file.seconds, r.file.grams, r.textured, r.direct, ui, { confirm = false }) { model.startReprint() }
+    val connected = present(ui.status)
+    MainButton("Imprimer", complete && connected && ui.busy == null) { confirm = true }
+    if (confirm && connected) LaunchDialog(r.file.seconds, r.file.grams, r.textured, r.direct, ui, { confirm = false }) { model.startReprint() }
     picking?.let { slot ->
         val material = r.file.colours.firstOrNull { it.slot == slot }?.material.orEmpty()
         TraySheet(r.trays.filter { r.accepts(slot, it) }, r.chosen[slot], material, { picking = null }) { tray ->

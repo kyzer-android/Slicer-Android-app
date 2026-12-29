@@ -2,6 +2,7 @@ package com.kyzer.slicer.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -11,7 +12,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import com.kyzer.slicer.SlicerViewModel
-import com.kyzer.slicer.Tab
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.PowerPlug
 import com.kyzer.slicer.net.Status
@@ -20,18 +20,25 @@ import com.kyzer.slicer.net.Status
 fun absence(status: Status?): String = when {
     status?.plug?.on == false -> "Éteinte"
     status?.plug?.starting == true -> "Démarrage…"
-    else -> "Hors ligne"
+    else -> "Non connectée"
 }
 
 /** L'imprimante est là : elle répond, et sa prise n'est pas coupée. */
 fun present(status: Status?): Boolean = status != null && status.online && status.plug?.on != false
 
-/** À la place de l'écran quand l'imprimante est éteinte, démarre ou ne répond pas. */
+/** Au-delà, l'état reçu n'est plus affiché : dix secondes, soit quelques demandes manquées. */
+fun outdated(heard: Long, now: Long): Boolean = now - heard > 10_000
+
+/**
+ * À la place de l'écran quand l'imprimante est éteinte, démarre ou ne répond pas.
+ * Rien d'autre n'est montré : la cause d'une coupure se lit dans les réglages.
+ */
 @Composable
 fun AbsentPrinter(ui: Ui, model: SlicerViewModel) {
-    val plug = ui.status?.plug.takeIf { ui.serverError == null }
+    val plug = ui.status?.plug
     when {
-        plug == null -> Unreachable(ui, model)
+        ui.configured && ui.status == null && ui.serverError == null -> Notice("Connexion…")
+        plug == null -> Notice("Imprimante non connectée")
         plug.on == false -> Section("Imprimante éteinte") {
             if (plug.error.isNotEmpty()) Warning(plug.error)
             MainButton("Allumer l'imprimante", ui.busy == null && plug.error.isEmpty()) { model.power(true) }
@@ -41,17 +48,14 @@ fun AbsentPrinter(ui: Ui, model: SlicerViewModel) {
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.AccentBright, trackColor = Palette.Control)
         }
         else -> {
-            Unreachable(ui, model)
+            Notice("Imprimante non connectée")
             PowerSection(plug, null, ui, model)
         }
     }
 }
 
 @Composable
-private fun Unreachable(ui: Ui, model: SlicerViewModel) = Section("Imprimante hors ligne") {
-    Text(ui.serverError ?: ui.status?.error ?: "Connexion au serveur…")
-    PlainButton("Ouvrir les réglages") { model.show(Tab.Settings) }
-}
+private fun Notice(text: String) = Section { Text(text, style = MaterialTheme.typography.titleMedium) }
 
 /** Tout en bas de Suivi. [status] est null quand l'imprimante ne répond pas : la température est alors inconnue. */
 @Composable

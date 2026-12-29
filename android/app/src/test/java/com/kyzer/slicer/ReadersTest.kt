@@ -13,6 +13,7 @@ import com.kyzer.slicer.net.readStatus
 import com.kyzer.slicer.net.readTray
 import com.kyzer.slicer.net.suits
 import com.kyzer.slicer.ui.absence
+import com.kyzer.slicer.ui.outdated
 import com.kyzer.slicer.ui.changeText
 import com.kyzer.slicer.ui.clock
 import com.kyzer.slicer.ui.duration
@@ -102,8 +103,8 @@ class ReadersTest {
     fun `la prise dit si l'imprimante est eteinte ou injoignable`() {
         fun read(plug: String, online: Boolean = false) = readStatus(JSONObject("""{"online":$online,"plug":$plug}"""))
         assertNull(read("null").plug)
-        assertEquals("Hors ligne", absence(read("null")))
-        assertEquals("Hors ligne", absence(read("""{"on":null}""")))
+        assertEquals("Non connectée", absence(read("null")))
+        assertEquals("Non connectée", absence(read("""{"on":null}""")))
         assertEquals("Éteinte", absence(read("""{"on":false}""")))
         assertEquals("Démarrage…", absence(read("""{"on":true,"starting":true}""")))
         // Juste après la coupure, le serveur peut croire l'imprimante encore là.
@@ -288,5 +289,12 @@ class ReadersTest {
         assertEquals("12 min", duration(725))
         assertEquals("1 h 05", duration(3900))
         assertEquals("–", duration(null))
+    }
+
+    @Test
+    fun `un etat de plus de dix secondes n'est plus affiche`() {
+        assertEquals(false, outdated(50_000, 52_000))
+        assertEquals(false, outdated(50_000, 60_000))
+        assertEquals(true, outdated(50_000, 60_001))
     }
 }

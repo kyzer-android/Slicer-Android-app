@@ -189,7 +189,7 @@ fun stateText(ui: Ui): String {
     val status = ui.status
     return when {
         ui.busy != null -> ui.busy
-        ui.serverError != null -> "Hors ligne"
+        ui.serverError != null -> "Non connectée"
         status == null -> "Connexion…"
         !present(status) -> absence(status)
         status.job != null && !status.idle -> "${shortStep(status)} · ${status.job.progress} %"

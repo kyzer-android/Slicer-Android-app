@@ -3,6 +3,7 @@ package com.kyzer.slicer
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kyzer.slicer.maj.InstallReceiver
@@ -24,8 +25,10 @@ import com.kyzer.slicer.net.PrinterTest
 import com.kyzer.slicer.net.ServerSettings
 import com.kyzer.slicer.net.Status
 import com.kyzer.slicer.net.Tray
+import com.kyzer.slicer.ui.outdated
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job as Coroutine
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -269,18 +272,44 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Quand le serveur a donné l'état de l'imprimante pour la dernière fois, et pourquoi il ne le donne plus. */
+    private var heard = 0L
+    private var failure: String? = null
+
+    /** Un état trop ancien peut être faux : une panne réglée depuis, une impression finie. On ne l'affiche plus. */
+    private fun forgetOldStatus() = _ui.update {
+        when {
+            it.status == null -> it.copy(serverError = failure)
+            outdated(heard, SystemClock.elapsedRealtime()) -> it.copy(status = null, serverError = failure)
+            else -> it
+        }
+    }
+
     /** Appelée tant que l'appli est à l'écran. */
-    suspend fun follow() {
+    suspend fun follow(): Unit = coroutineScope {
         updater.opened()
+        // Au retour dans l'appli, l'échec d'avant ne dit rien de la connexion d'aujourd'hui.
+        failure = null
+        forgetOldStatus()
+        // À part : une demande sans réponse ne doit pas laisser l'ancien état à l'écran.
+        launch {
+            while (true) {
+                delay(1_000)
+                forgetOldStatus()
+            }
+        }
         while (true) {
             api?.let { api ->
                 updater.check()
                 try {
                     val status = api.status()
+                    heard = SystemClock.elapsedRealtime()
+                    failure = null
                     _ui.update { it.copy(status = status, serverError = null) }
                     syncSpools(api, status)
                 } catch (e: ApiError) {
-                    _ui.update { it.copy(serverError = e.message) }
+                    failure = e.message
+                    forgetOldStatus()
                 }
             }
             delay(2_000)
@@ -801,7 +830,9 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun spoolsSeen(now: List<Tray>) {
         val ui = _ui.value
-        val change = ui.change?.seen(now, ui.status?.idle != false, ui.catalogue) ?: return
+        // Sans l'état, on croirait l'imprimante au repos, donc le filament coincé.
+        val status = ui.status ?: return
+        val change = ui.change?.seen(now, status.idle, ui.catalogue) ?: return
         _ui.update {
             if (change.stuck) it.copy(change = null, message = "Le filament est resté dans la buse. Regarde l'écran de l'imprimante.")
             else it.copy(change = change)
@@ -954,6 +985,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
                 prefs.server = url
                 prefs.token = token.trim()
                 api = candidate
+                failure = null
                 _ui.update { it.copy(configured = true, settings = settings, serverError = null, presets = null) }
             } catch (e: ApiError) {
                 _ui.update { it.copy(message = e.message) }

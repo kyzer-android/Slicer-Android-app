@@ -228,7 +228,7 @@ private fun TraysSection(draft: Draft, ui: Ui, model: SlicerViewModel) = Section
         Muted("Lecture des bobines…")
         return@Section
     }
-    if (!trays.live) Warning("Imprimante hors ligne : ce sont les dernières bobines connues.")
+    if (!trays.live) Warning("Imprimante non connectée : ce sont les dernières bobines connues.")
     val several = draft.model.project && draft.slots.size > 1
     if (draft.model.project && !several) {
         val converted = draft.conversion?.let { ", converti en ${it.label}" }.orEmpty()
@@ -389,7 +389,7 @@ private fun Launching(draft: Draft, ui: Ui, model: SlicerViewModel) {
     if (!ready) Muted(if (status != null && present(status)) "L'imprimante est occupée : ${step(status).lowercase()}." else "Imprimante : ${absence(status).lowercase()}.")
     MainButton("Imprimer", ready && launch != null && ui.busy == null) { confirm = true }
     PlainButton("Enregistrer le G-code", Modifier.fillMaxWidth(), ui.busy == null, onClick = model::saveGcode)
-    if (confirm) LaunchDialog(draft.job?.stats?.seconds, draft.job?.stats?.grams, draft.textured, draft.direct, ui, { confirm = false }) { model.launchPrint() }
+    if (confirm && ready) LaunchDialog(draft.job?.stats?.seconds, draft.job?.stats?.grams, draft.textured, draft.direct, ui, { confirm = false }) { model.launchPrint() }
 }
 
 /** La dernière vérification avant de lancer. [direct] : le filament ne passe pas par le CANVAS, qui doit alors être débranché. */
