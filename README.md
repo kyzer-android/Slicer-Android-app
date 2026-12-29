@@ -25,7 +25,7 @@ Régler le Z offset, lancer les calibrations ou mettre à jour le firmware se fa
 
 L'appli ouvre les vrais sites dans un navigateur intégré : on s'y connecte et on y navigue soi-même, rien n'y est automatisé. Un 3MF ou un STL téléchargé arrive directement sur l'écran d'impression. Un ZIP est ouvert, avec un choix s'il contient plusieurs modèles.
 
-La connexion aux comptes reste dans l'espace privé de l'appli, sur le téléphone ; le serveur ne reçoit que le modèle. Si un site refuse le navigateur intégré, télécharge le fichier avec ton navigateur, puis partage-le vers l'appli.
+La connexion aux comptes reste dans l'espace privé de l'appli, sur le téléphone ; le serveur ne reçoit que le modèle. La planète, en haut, ouvre la page dans le navigateur du téléphone : si un site refuse le navigateur intégré, télécharge-y le fichier, puis partage-le vers l'appli.
 
 **Partager un lien** : depuis Brave ou une autre appli, « Partager » puis « Mon Elegoo » ouvre la page dans le navigateur intégré, où l'étoile l'ajoute aux favoris. Seuls les liens des sites de l'appli (`Site`, dans `Sites.kt`) sont acceptés. Android trie par type de contenu et non par site : l'appli est donc proposée pour tous les textes et les liens.
 

@@ -1,10 +1,13 @@
 package com.kyzer.slicer.ui
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
@@ -114,6 +117,9 @@ fun BrowserScreen(browser: Browser, ui: Ui, snackbar: SnackbarHostState, model: 
                     }
                 }
                 IconButton(model::openFavourites) { Icon(painterResource(R.drawable.ic_favourites), contentDescription = "Voir les favoris") }
+                IconButton({ web?.url?.let { openOutside(context, it) } }) {
+                    Icon(painterResource(R.drawable.ic_globe), contentDescription = "Ouvrir dans le navigateur")
+                }
                 IconButton(model::closeSite) { Icon(painterResource(R.drawable.ic_close), contentDescription = "Fermer") }
             }
             when {
@@ -183,6 +189,19 @@ private fun siteView(context: Context, browser: Browser, model: SlicerViewModel,
         if (url.startsWith("blob:")) evaluateJavascript(bridge.ask(url), null) else model.download(url, agent, this.url, disposition)
     }
     loadUrl(browser.address)
+}
+
+/** Le navigateur du téléphone, même si une appli comme Bambu Handy s'est déclarée pour ces adresses. */
+private fun openOutside(context: Context, url: String) {
+    try {
+        context.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER).setData(Uri.parse(url)))
+    } catch (_: ActivityNotFoundException) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            // Aucun navigateur sur ce téléphone.
+        }
+    }
 }
 
 @Composable
