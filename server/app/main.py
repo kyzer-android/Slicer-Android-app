@@ -5,16 +5,19 @@ from __future__ import annotations
 import base64
 import binascii
 import hmac
+import inspect
 import json
 import logging
 import time
 from collections.abc import AsyncIterator, Callable, Generator
 from contextlib import asynccontextmanager
+from functools import wraps
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, File, Form, Path as Segment, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -33,6 +36,7 @@ from .shapes import Shapes
 from .store import Store
 from .timelapse import Timelapse
 from .trays import Trays
+from .words import LANGUAGE, say, spoken_by, tr
 
 STATIC = Path(__file__).parent / "static"
 ANDROID = Path(__file__).parent / "android"
@@ -71,7 +75,7 @@ class JobRequest(BaseModel):
     conversion: Conversion | None = None
 
 
-NEW_PRINT = "une impression a été lancée"  # ce qui annule une extinction en attente
+NEW_PRINT = tr("une impression a été lancée")  # ce qui annule une extinction en attente
 # Lu par les applis jusqu'à la 1.113, qui cochaient le nivellement complet sur conseil du serveur.
 NO_FULL_LEVELING = {"checked": False, "reason": None, "since": None}
 
@@ -203,7 +207,7 @@ class UploadGuard:
             try:
                 self._check(Request(scope))
             except AppError as err:
-                await JSONResponse({"error": str(err)}, err.status)(scope, receive, send)
+                await JSONResponse({"error": say(err.message)}, err.status)(scope, receive, send)
                 return
         await self.app(scope, receive, send)
 
@@ -211,9 +215,40 @@ class UploadGuard:
         self.authorise(request)
         length = request.headers.get("content-length", "0")
         if "transfer-encoding" in request.headers or not length.isdigit():
-            raise AppError("Taille de l'envoi absente", 411)
+            raise AppError(tr("Taille de l'envoi absente"), 411)
         if int(length) > (self.limit_mb + 1) * 1024**2:
-            raise AppError(f"Fichier trop gros ({self.limit_mb} Mo maximum)", 413)
+            raise AppError(tr("Fichier trop gros ({1} Mo maximum)", self.limit_mb), 413)
+
+
+class Listener:
+    """Note la langue de l'appli qui fait la demande."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            LANGUAGE.set(spoken_by(Request(scope).headers.get("accept-language", "")))
+        await self.app(scope, receive, send)
+
+
+class SpokenRoute(APIRoute):
+    """Traduit la réponse juste avant que FastAPI l'écrive.
+
+    Reste dans ce fichier : FastAPI cherche les types des paramètres là où est
+    définie la fonction qu'on lui donne.
+    """
+
+    def __init__(self, path: str, endpoint: Callable[..., Any], **options: Any):
+        if inspect.iscoroutinefunction(endpoint):
+            @wraps(endpoint)
+            async def spoken(*args: Any, **kwargs: Any) -> Any:
+                return say(await endpoint(*args, **kwargs))
+        else:
+            @wraps(endpoint)
+            def spoken(*args: Any, **kwargs: Any) -> Any:
+                return say(endpoint(*args, **kwargs))
+        super().__init__(path, spoken, **options)
 
 
 def packed(shape: bytes) -> Response:
@@ -263,16 +298,17 @@ def create_app(settings: Settings) -> FastAPI:
         if not given and request.method == "GET":
             given = request.query_params.get("token", "")
         if not hmac.compare_digest(given.encode(), settings.api_token.encode()):
-            raise AppError("Jeton absent ou incorrect", 401)
+            raise AppError(tr("Jeton absent ou incorrect"), 401)
 
     app = FastAPI(title="Mon Elegoo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-    api = APIRouter(prefix="/api", dependencies=[Depends(authorise)])
+    api = APIRouter(prefix="/api", dependencies=[Depends(authorise)], route_class=SpokenRoute)
 
     @app.exception_handler(AppError)
     async def on_error(_request: Request, err: AppError) -> JSONResponse:
-        return JSONResponse({"error": str(err), **err.extra}, err.status)
+        return JSONResponse({"error": say(err.message), **err.extra}, err.status)
 
     app.add_middleware(UploadGuard, authorise=authorise, limit_mb=settings.max_upload_mb)
+    app.add_middleware(Listener)  # ajouté en dernier, donc le premier à voir la demande
 
     @app.get("/", include_in_schema=False)
     def page() -> FileResponse:
@@ -291,7 +327,7 @@ def create_app(settings: Settings) -> FastAPI:
     def app_apk() -> FileResponse:
         path = ANDROID / "slicer.apk"
         if not path.is_file():
-            raise AppError("Cette version du serveur ne contient pas l'appli", 404)
+            raise AppError(tr("Cette version du serveur ne contient pas l'appli"), 404)
         return FileResponse(path, media_type="application/vnd.android.package-archive", filename="mon-elegoo.apk")
 
     @app.get("/health")
@@ -316,7 +352,7 @@ def create_app(settings: Settings) -> FastAPI:
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             status = printer.status()
-            if status["online"] or status["error"] != "Connexion en cours":
+            if status["online"] or status["error"] != tr("Connexion en cours"):
                 break
             time.sleep(0.3)
         return {k: status.get(k) for k in ("online", "error", "name", "serial", "firmware")}
@@ -324,7 +360,7 @@ def create_app(settings: Settings) -> FastAPI:
     @api.post("/devices")
     def register_device(body: Device) -> dict[str, bool]:
         """Un téléphone à prévenir. Dit aussi si le serveur sait envoyer des notifications."""
-        store.remember_device(body.token)
+        store.remember_device(body.token, LANGUAGE.get())
         return {"enabled": push.enabled}
 
     @api.get("/plugs")
@@ -343,7 +379,7 @@ def create_app(settings: Settings) -> FastAPI:
         try:
             picture = base64.b64decode(body.image, validate=True) if body.image else None
         except binascii.Error:
-            raise AppError("Image du favori illisible") from None
+            raise AppError(tr("Image du favori illisible")) from None
         favourites.add(key, body.url, body.title, picture)
         return favourites.all()
 
@@ -461,7 +497,7 @@ def create_app(settings: Settings) -> FastAPI:
             request["filaments"] = [t["preset"] for t in request["trays"]]
             request["colours"] = [t["colour"] for t in request["trays"]]
         elif not body.filaments:
-            raise AppError("Choisis une bobine")
+            raise AppError(tr("Choisis une bobine"))
         return jobs.create_job(request)
 
     @api.get("/jobs/{job_id}")
@@ -499,14 +535,14 @@ def create_app(settings: Settings) -> FastAPI:
         """Ce que l'appli montre avant de lancer."""
         _, job = jobs.gcode(job_id)
         if not job["request"].get("trays"):
-            raise AppError("Ce tranchage vient de la page de test", 409)
+            raise AppError(tr("Ce tranchage vient de la page de test"), 409)
         return {"leveling": NO_FULL_LEVELING, "warnings": trays.check(job)}
 
     @api.post("/jobs/{job_id}/launch")
     def launch(job_id: str, body: Launch) -> dict[str, Any]:
         path, job = jobs.gcode(job_id)
         if not job["request"].get("trays"):
-            raise AppError("Ce tranchage vient de la page de test", 409)
+            raise AppError(tr("Ce tranchage vient de la page de test"), 409)
         trays.check(job)
         if any(tray["tray_id"] == DIRECT_TRAY for tray in job["request"]["trays"]):
             printer.check_direct()  # avant d'envoyer le fichier
@@ -597,7 +633,7 @@ def create_app(settings: Settings) -> FastAPI:
         try:
             data = base64.b64decode(printer.file_thumbnail(name))
         except binascii.Error:
-            raise AppError("Aperçu illisible", 502) from None
+            raise AppError(tr("Aperçu illisible"), 502) from None
         return Response(data, media_type="image/png")
 
     @api.get("/printer/files/{name}/shape")
@@ -605,7 +641,7 @@ def create_app(settings: Settings) -> FastAPI:
         """La pièce complète tant que son modèle est là, sinon sa version légère."""
         found = jobs.original_shape(name) or shapes.get(name)
         if found is None:
-            raise AppError("Pas de vue 3D pour cette pièce : elle a été tranchée avant cette version, ou ailleurs que dans l'appli.", 404)
+            raise AppError(tr("Pas de vue 3D pour cette pièce : elle a été tranchée avant cette version, ou ailleurs que dans l'appli."), 404)
         return packed(found)
 
     @api.delete("/printer/files/{name}", status_code=204)

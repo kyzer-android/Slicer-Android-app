@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.kyzer.slicer.R
 import com.kyzer.slicer.Viewer
+import com.kyzer.slicer.tr
 import org.json.JSONArray
 import java.io.File
 import java.io.IOException
@@ -45,9 +46,9 @@ fun ViewerScreen(viewer: Viewer, onFail: () -> Unit, onClose: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = Palette.Bar, contentColor = Palette.Text) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClose) { Icon(painterResource(R.drawable.ic_back), contentDescription = "Retour") }
+                IconButton(onClose) { Icon(painterResource(R.drawable.ic_back), contentDescription = tr(R.string.back)) }
                 Text(viewer.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                IconButton(onClose) { Icon(painterResource(R.drawable.ic_close), contentDescription = "Fermer") }
+                IconButton(onClose) { Icon(painterResource(R.drawable.ic_close), contentDescription = tr(R.string.close)) }
             }
             val shape = viewer.shape
             if (shape != null) {
@@ -57,7 +58,7 @@ fun ViewerScreen(viewer: Viewer, onFail: () -> Unit, onClose: () -> Unit) {
                     onRelease = { it.destroy() },
                 )
             } else {
-                Piece(viewer.picture, Modifier.weight(1f).fillMaxWidth(), "Image de la pièce")
+                Piece(viewer.picture, Modifier.weight(1f).fillMaxWidth(), tr(R.string.picture_of_the_part))
                 Text(viewer.reason, Modifier.padding(16.dp), color = Palette.Muted)
             }
         }
@@ -102,6 +103,10 @@ private fun absent() = WebResourceResponse("text/plain", "utf-8", 404, "Absent",
 class ShapeBridge(private val onFail: () -> Unit) {
     @JavascriptInterface
     fun pret() = Unit
+
+    /** Les gestes possibles, dans la langue de l'appli. */
+    @JavascriptInterface
+    fun aide(): String = tr(R.string.one_finger_to_rotate)
 
     @JavascriptInterface
     fun echec(@Suppress("UNUSED_PARAMETER") reason: String) = onFail()

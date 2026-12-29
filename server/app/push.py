@@ -19,6 +19,7 @@ from google.auth.transport.requests import AuthorizedSession
 from google.oauth2 import service_account
 
 from .store import Store
+from .words import say
 
 LOG = logging.getLogger("push")
 
@@ -62,11 +63,11 @@ class Push:
         return self._session is not None
 
     def send(self, title: str, text: str) -> None:
-        """Prévient tous les téléphones. Un échec est noté, jamais propagé."""
+        """Prévient tous les téléphones, chacun dans sa langue. Un échec est noté, jamais propagé."""
         if not self.enabled:
             return
         for token in self.store.devices:
-            self._send_one(token, {"title": title, "text": text})
+            self._send_one(token, say({"title": title, "text": text}, self.store.device_language(token)))
 
     def _send_one(self, token: str, data: dict[str, str]) -> None:
         # Message « data » en priorité haute : il réveille l'appli même en veille, et c'est elle qui l'affiche.

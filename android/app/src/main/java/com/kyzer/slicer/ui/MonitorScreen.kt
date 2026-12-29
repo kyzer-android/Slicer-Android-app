@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyzer.slicer.Language
 import com.kyzer.slicer.R
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
@@ -35,10 +36,10 @@ import com.kyzer.slicer.net.Fault
 import com.kyzer.slicer.net.Heater
 import com.kyzer.slicer.net.PrintJob
 import com.kyzer.slicer.net.Status
+import com.kyzer.slicer.tr
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 /** L'étape en cours est plus parlante que l'état général : « Chauffe de la buse » plutôt que « Impression ». */
 fun step(status: Status): String = if (status.idle) status.state else status.step.ifEmpty { status.state }
@@ -61,13 +62,13 @@ fun MonitorScreen(ui: Ui, model: SlicerViewModel) = Page {
             Progress(job, status, ui, model)
         } else {
             Text(step(status), style = MaterialTheme.typography.titleMedium)
-            Muted("Aucune impression en cours.")
+            Muted(tr(R.string.no_print_in_progress))
         }
     }
-    Section("Températures", "Actuelle / cible") {
-        Temperature("Buse", status.nozzle)
-        Temperature("Plateau", status.bed)
-        Temperature("Caisson", Heater(status.chamber, null))
+    Section(tr(R.string.temperatures), tr(R.string.current_target)) {
+        Temperature(tr(R.string.nozzle), status.nozzle)
+        Temperature(tr(R.string.bed), status.bed)
+        Temperature(tr(R.string.chamber), Heater(status.chamber, null))
     }
     FilamentSection(status, ui, model)
     status.plug?.let { PowerSection(it, status, ui, model) }
@@ -75,7 +76,7 @@ fun MonitorScreen(ui: Ui, model: SlicerViewModel) = Page {
 
 /** En premier : c'est ce qui empêche l'impression d'avancer. */
 @Composable
-private fun FaultSection(faults: List<Fault>) = Section(if (faults.size > 1) "Problèmes signalés" else "Problème signalé") {
+private fun FaultSection(faults: List<Fault>) = Section(if (faults.size > 1) tr(R.string.problems_reported) else tr(R.string.problem_reported)) {
     faults.forEach { fault ->
         Column {
             Text(fault.message, color = Palette.RedText, fontWeight = FontWeight.Medium)
@@ -101,25 +102,25 @@ private fun Progress(job: PrintJob, status: Status, ui: Ui, model: SlicerViewMod
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (status.paused) {
-                IconTile(R.drawable.ic_play, "Reprendre") { model.command("resume") }
+                IconTile(R.drawable.ic_play, tr(R.string.resume)) { model.command("resume") }
             } else {
-                IconTile(R.drawable.ic_pause, "Mettre en pause", enabled = status.printing) { model.command("pause") }
+                IconTile(R.drawable.ic_pause, tr(R.string.pause), enabled = status.printing) { model.command("pause") }
             }
-            IconTile(R.drawable.ic_stop, "Arrêter l'impression", tint = Palette.Red) { stopping = true }
+            IconTile(R.drawable.ic_stop, tr(R.string.stop_the_print), tint = Palette.Red) { stopping = true }
         }
     }
     Box(Modifier.fillMaxWidth().height(8.dp).clip(MaterialTheme.shapes.small).background(Palette.Control)) {
         Box(Modifier.fillMaxWidth((job.progress / 100f).coerceIn(0f, 1f)).height(8.dp).clip(MaterialTheme.shapes.small).background(Palette.AccentBright))
     }
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-        Text("Couche ${job.layer ?: "–"} / ${job.layers ?: "–"}")
+        Text(tr(R.string.layer, job.layer ?: "–", job.layers ?: "–"))
         job.remaining?.let { left ->
-            val end = SimpleDateFormat("HH:mm", Locale.FRANCE).format(Date(System.currentTimeMillis() + left * 1000L))
-            Text("Reste ${duration(left)} · fin $end")
+            val end = SimpleDateFormat("HH:mm", Language.current.locale).format(Date(System.currentTimeMillis() + left * 1000L))
+            Text(tr(R.string.left_ends, duration(left), end))
         }
     }
     if (stopping) {
-        ConfirmDialog("Arrêter l'impression ?", "Elle ne pourra pas reprendre.", "Arrêter", { stopping = false }) {
+        ConfirmDialog(tr(R.string.stop_the_print_2), tr(R.string.it_cant_be_resumed), tr(R.string.stop), { stopping = false }) {
             model.command("stop", JSONObject().put("confirm", true))
         }
     }

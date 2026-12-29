@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.kyzer.slicer.R
 import com.kyzer.slicer.Video
+import com.kyzer.slicer.tr
 import kotlinx.coroutines.delay
 
 /** Lit un timelapse sans quitter l'appli. Rien n'est copié dans la galerie tant qu'on ne le demande pas. */
@@ -75,7 +76,7 @@ fun PlayerScreen(video: Video, busy: String?, snackbar: SnackbarHostState, onSav
     Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Palette.Text) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClose) { Icon(painterResource(R.drawable.ic_back), contentDescription = "Retour") }
+                IconButton(onClose) { Icon(painterResource(R.drawable.ic_back), contentDescription = tr(R.string.back)) }
                 Text(video.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
@@ -103,20 +104,20 @@ fun PlayerScreen(video: Video, busy: String?, snackbar: SnackbarHostState, onSav
                     )
                     if (unreadable) {
                         Text(
-                            "Ce téléphone ne sait pas lire cette vidéo. Enregistre-la pour l'ouvrir avec une autre appli.",
+                            tr(R.string.this_phone_cant_play_this_video_save_it_to),
                             Modifier.padding(24.dp), textAlign = TextAlign.Center,
                         )
                     } else {
                         // Toucher l'image met en pause ; le bouton n'est montré qu'à l'arrêt, pour ne rien cacher.
                         Box(
-                            Modifier.fillMaxSize().clickable(onClickLabel = if (playing) "Mettre en pause" else "Lire", role = Role.Button) {
+                            Modifier.fillMaxSize().clickable(onClickLabel = if (playing) tr(R.string.pause) else tr(R.string.play), role = Role.Button) {
                                 view?.let { if (it.isPlaying) it.pause() else it.start() }
                             },
                             Alignment.Center,
                         ) {
                             if (!playing) {
                                 Box(Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.68f)), Alignment.Center) {
-                                    Icon(painterResource(R.drawable.ic_play), contentDescription = "Lire", Modifier.size(32.dp), tint = Color.White)
+                                    Icon(painterResource(R.drawable.ic_play), contentDescription = tr(R.string.play), Modifier.size(32.dp), tint = Color.White)
                                 }
                             }
                         }
@@ -142,7 +143,7 @@ fun PlayerScreen(video: Video, busy: String?, snackbar: SnackbarHostState, onSav
             }
             SnackbarHost(snackbar)
             PlainButton(
-                busy ?: "Enregistrer sur le téléphone", Modifier.fillMaxWidth().padding(16.dp), enabled = busy == null, icon = R.drawable.ic_download, onClick = onSave,
+                busy ?: tr(R.string.save_to_the_phone), Modifier.fillMaxWidth().padding(16.dp), enabled = busy == null, icon = R.drawable.ic_download, onClick = onSave,
             )
         }
     }

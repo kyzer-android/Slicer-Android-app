@@ -57,13 +57,14 @@ import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Tab
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.maj.UpdateState
+import com.kyzer.slicer.tr
 
-private val Tabs = listOf(
-    Triple(Tab.Print, "Imprimer", R.drawable.ic_print),
-    Triple(Tab.Monitor, "Suivi", R.drawable.ic_monitor),
-    Triple(Tab.Control, "Contrôle", R.drawable.ic_control),
-    Triple(Tab.Files, "Fichiers", R.drawable.ic_files),
-    Triple(Tab.Settings, "Réglages", R.drawable.ic_settings),
+private val Tabs get() = listOf(
+    Triple(Tab.Print, tr(R.string.print), R.drawable.ic_print),
+    Triple(Tab.Monitor, tr(R.string.monitor), R.drawable.ic_monitor),
+    Triple(Tab.Control, tr(R.string.control), R.drawable.ic_control),
+    Triple(Tab.Files, tr(R.string.files), R.drawable.ic_files),
+    Triple(Tab.Settings, tr(R.string.settings), R.drawable.ic_settings),
 )
 
 @Composable
@@ -116,10 +117,9 @@ fun SlicerApp(model: SlicerViewModel) = SlicerTheme {
         ui.change?.let { SpoolSheet(it, ui, model) }
         ui.leveling?.let { reason ->
             ConfirmDialog(
-                "Niveler puis imprimer ?",
-                "$reason\n\nVérifie que c'est bien elle qui est posée, et que le plateau est vide. Le nivellement prend quelques minutes, " +
-                    "une seule fois pour cette face, puis l'impression démarre.",
-                "Niveler et imprimer", model::closeLeveling, model::levelAndPrint,
+                tr(R.string.level_then_print),
+                tr(R.string.check_that_this_is_the_side_facing_up_and, reason),
+                tr(R.string.level_and_print), model::closeLeveling, model::levelAndPrint,
             )
         }
         ui.browser?.let { key(it.id) { BrowserScreen(it, ui, snackbar, model) } }
@@ -160,7 +160,7 @@ private fun TopStatus(ui: Ui) {
                 Text(title(ui), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1)
                 Row(Modifier.weight(1f), Arrangement.spacedBy(8.dp, Alignment.End), Alignment.CenterVertically) {
                     if (ui.busy == null && ui.tab == Tab.Settings) {
-                        Muted("Version ${BuildConfig.VERSION_NAME}")
+                        Muted(tr(R.string.version, BuildConfig.VERSION_NAME))
                     } else if (ui.busy != null || ui.configured) {
                         if (ui.busy == null) {
                             Box(Modifier.size(8.dp).clip(CircleShape).background(if (present(ui.status) && ui.serverError == null) Palette.Green else Palette.Red))
@@ -178,10 +178,10 @@ private fun TopStatus(ui: Ui) {
 }
 
 private fun title(ui: Ui) = when (ui.tab) {
-    Tab.Print -> "Imprimer"
-    Tab.Monitor, Tab.Control -> ui.status?.name?.ifEmpty { null } ?: "Mon Elegoo"
-    Tab.Files -> "Fichiers"
-    Tab.Settings -> "Réglages"
+    Tab.Print -> tr(R.string.print)
+    Tab.Monitor, Tab.Control -> ui.status?.name?.ifEmpty { null } ?: tr(R.string.app_name)
+    Tab.Files -> tr(R.string.files)
+    Tab.Settings -> tr(R.string.settings)
 }
 
 /** Le coin droit de l'en-tête. Le détail d'une erreur est donné dans l'écran lui-même. */
@@ -189,8 +189,8 @@ fun stateText(ui: Ui): String {
     val status = ui.status
     return when {
         ui.busy != null -> ui.busy
-        ui.serverError != null -> "Non connectée"
-        status == null -> "Connexion…"
+        ui.serverError != null -> tr(R.string.not_connected)
+        status == null -> tr(R.string.connecting)
         !present(status) -> absence(status)
         status.job != null && !status.idle -> "${shortStep(status)} · ${status.job.progress} %"
         else -> status.state
@@ -205,19 +205,19 @@ private fun UpdateScreen(state: UpdateState, onUpdate: () -> Unit) = Surface(Mod
         Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
         Icon(painterResource(R.drawable.ic_download), contentDescription = null, Modifier.size(48.dp), tint = Palette.AccentText)
-        Text("Mise à jour nécessaire", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        Text(tr(R.string.update_needed), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         val (text, error) = when (state) {
-            is UpdateState.Required -> "Version ${state.version.name}, à installer avant de continuer." to state.error
-            is UpdateState.Downloading -> "Téléchargement de la version ${state.version.name}… ${state.percent} %" to null
-            is UpdateState.Ready -> "Version ${state.version.name} téléchargée." to state.error
-            else -> "Vérification…" to null
+            is UpdateState.Required -> tr(R.string.version_to_install_before_going_on, state.version.name) to state.error
+            is UpdateState.Downloading -> tr(R.string.downloading_version, state.version.name, state.percent) to null
+            is UpdateState.Ready -> tr(R.string.version_downloaded, state.version.name) to state.error
+            else -> tr(R.string.checking) to null
         }
         Text(text, color = Palette.Muted, textAlign = TextAlign.Center)
         if (error != null) Warning(error)
         if (state is UpdateState.Downloading) {
             LinearProgressIndicator({ state.percent / 100f }, Modifier.fillMaxWidth(), color = Palette.AccentBright, trackColor = Palette.Control)
         } else {
-            MainButton("Installer", state is UpdateState.Required || (state is UpdateState.Ready && !state.installing), onUpdate)
+            MainButton(tr(R.string.install), state is UpdateState.Required || (state is UpdateState.Ready && !state.installing), onUpdate)
         }
     }
 }
@@ -225,9 +225,9 @@ private fun UpdateScreen(state: UpdateState, onUpdate: () -> Unit) = Surface(Mod
 @Composable
 private fun UpdateBanner(state: UpdateState, onUpdate: () -> Unit) {
     val (text, action) = when (state) {
-        is UpdateState.Required -> (state.error ?: "Nouvelle version ${state.version.name}") to "Installer"
-        is UpdateState.Downloading -> "Téléchargement de la mise à jour… ${state.percent} %" to null
-        is UpdateState.Ready -> (state.error ?: "Mise à jour prête") to if (state.installing) null else "Installer"
+        is UpdateState.Required -> (state.error ?: tr(R.string.new_version, state.version.name)) to tr(R.string.install)
+        is UpdateState.Downloading -> tr(R.string.downloading_the_update, state.percent) to null
+        is UpdateState.Ready -> (state.error ?: tr(R.string.update_ready)) to if (state.installing) null else tr(R.string.install)
         else -> return
     }
     Surface(color = Palette.AccentTint, contentColor = Palette.Text) {

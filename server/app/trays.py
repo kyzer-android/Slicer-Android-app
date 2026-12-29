@@ -13,13 +13,14 @@ from .errors import AppError
 from .presets import PresetStore
 from .printer import DIRECT_TRAY, Printer
 from .store import Store
+from .words import tr
 
 Tray = dict[str, Any]
 
 # La bobine posée à côté, reliée à la tête sans passer par le CANVAS : c'est ainsi
 # qu'on imprime le TPU. L'imprimante ne sait rien d'elle.
 DIRECT: Tray = {
-    "canvas_id": None, "tray_id": DIRECT_TRAY, "label": "Directe", "loaded": True, "active": False,
+    "canvas_id": None, "tray_id": DIRECT_TRAY, "label": tr("Directe"), "loaded": True, "active": False,
     "material": "TPU", "name": "TPU", "brand": "", "colour": "#808080", "direct": True,
 }
 
@@ -49,7 +50,7 @@ class Trays:
         _, trays = self.current()
         tray = next((t for t in trays if t["tray_id"] == tray_id), None)
         if tray is None:
-            raise AppError(f"La bobine {tray_id + 1} n'existe pas", 404)
+            raise AppError(tr("La bobine {1} n'existe pas", tray_id + 1), 404)
         return tray
 
     def choose_preset(self, tray_id: int, preset: str | None) -> Tray:
@@ -59,7 +60,7 @@ class Trays:
             material = (full.get("filament_type") or [""])[0]
             if material.upper() != tray["material"].upper():
                 raise AppError(
-                    f"Ce profil est pour du {material}, mais {tray['label']} contient du {tray['material']}")
+                    tr("Ce profil est pour du {1}, mais {2} contient du {3}", material, tray["label"], tray["material"]))
         self.store.choose_preset(tray, preset)
         return self._with_preset(tray)
 
@@ -67,7 +68,7 @@ class Trays:
         """Enregistre dans l'imprimante ce que contient une bobine ; son profil en est déduit."""
         material = filaments.BY_NAME.get(name)
         if material is None or (brand == "ELEGOO" and not material.elegoo):
-            raise AppError(f"L'imprimante ne connaît pas « {brand} {name} »")
+            raise AppError(tr("L'imprimante ne connaît pas « {1} {2} »", brand, name))
         tray = self.printer.set_filament(tray_id, brand, material, colour)
         self.store.choose_preset(tray, None)
         return self._with_preset(tray)
@@ -91,23 +92,23 @@ class Trays:
         """
         first = next((t for t in tray_ids if t is not None), None)
         if first is None:
-            raise AppError("Choisis une bobine")
+            raise AppError(tr("Choisis une bobine"))
         picked = []
         for tray_id in tray_ids:
             unused = tray_id is None
             tray_id = first if tray_id is None else tray_id
             tray = self.get(tray_id)
             if not tray["loaded"]:
-                raise AppError(f"L'emplacement {tray['label']} est vide", 409)
+                raise AppError(tr("L'emplacement {1} est vide", tray["label"]), 409)
             if not tray["preset"]:
-                raise AppError(f"Choisis d'abord un profil pour la bobine {tray['label']} ({tray['material']})", 409)
+                raise AppError(tr("Choisis d'abord un profil pour la bobine {1} ({2})", tray["label"], tray["material"]), 409)
             if materials and tray["material"].upper() not in materials:
                 raise AppError(
-                    f"Cette pièce est convertie en {'/'.join(materials)}, mais {tray['label']} contient du {tray['material']}", 409)
+                    tr("Cette pièce est convertie en {1}, mais {2} contient du {3}", "/".join(materials), tray["label"], tray["material"]), 409)
             picked.append({
                 **{k: tray[k] for k in ("tray_id", "label", "colour", "material", "name", "preset")}, "unused": unused})
         if len({t["tray_id"] == DIRECT_TRAY for t in picked}) > 1:
-            raise AppError("La bobine directe s'imprime seule, sans celles du CANVAS", 409)
+            raise AppError(tr("La bobine directe s'imprime seule, sans celles du CANVAS"), 409)
         return picked
 
     def suggest(self, filaments: list[dict[str, Any]], materials: tuple[str, ...] = ()) -> list[int | None]:
@@ -138,22 +139,20 @@ class Trays:
         """Avertissements avant de lancer. Lève une erreur si le tranchage ne convient plus."""
         if job["nozzle"] != self.store.current.nozzle:
             raise AppError(
-                f"Tranché pour une buse de {job['nozzle']} mm, la tienne est réglée sur "
-                f"{self.store.current.nozzle} mm. Il faut retrancher.", 409)
+                tr("Tranché pour une buse de {1} mm, la tienne est réglée sur {2} mm. Il faut retrancher.", job["nozzle"], self.store.current.nozzle), 409)
         warnings = []
         used = [job["request"]["trays"][tool] for tool in job["tools"]]
         if any(t["unused"] for t in used):
-            raise AppError("Cette pièce utilise une couleur sans bobine choisie. Il faut retrancher.", 409)
+            raise AppError(tr("Cette pièce utilise une couleur sans bobine choisie. Il faut retrancher."), 409)
         for before in used:
             now = self.get(before["tray_id"])
             if not now["loaded"]:
-                raise AppError(f"L'emplacement {now['label']} est vide", 409)
+                raise AppError(tr("L'emplacement {1} est vide", now["label"]), 409)
             if now["preset"] != before["preset"]:
                 raise AppError(
-                    f"La bobine {now['label']} a changé depuis le tranchage ({before['name'] or before['material']} "
-                    f"avant, {now['name'] or now['material']} maintenant). Il faut retrancher.", 409)
+                    tr("La bobine {1} a changé depuis le tranchage ({2} avant, {3} maintenant). Il faut retrancher.", now["label"], before["name"] or before["material"], now["name"] or now["material"]), 409)
             if flush.normalise(now["colour"]) != flush.normalise(before["colour"]):
-                warnings.append(f"La couleur de {now['label']} a changé depuis le tranchage")
+                warnings.append(tr("La couleur de {1} a changé depuis le tranchage", now["label"]))
         if len({t["material"].upper() for t in used}) > 1:
-            warnings.append("Cette pièce mélange plusieurs matières : elles risquent de ne pas coller entre elles")
+            warnings.append(tr("Cette pièce mélange plusieurs matières : elles risquent de ne pas coller entre elles"))
         return warnings

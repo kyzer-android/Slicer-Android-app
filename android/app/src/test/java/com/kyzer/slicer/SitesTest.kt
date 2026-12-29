@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -16,6 +17,9 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class SitesTest {
+    @Before
+    fun french() = Texts.speak(Language.French)
+
     @get:Rule
     val temporary = TemporaryFolder()
 

@@ -42,19 +42,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyzer.slicer.Language
 import com.kyzer.slicer.R
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.Heater
 import com.kyzer.slicer.net.Status
+import com.kyzer.slicer.tr
 import kotlinx.coroutines.delay
 import org.json.JSONObject
-import java.util.Locale
 
 // Les quatre modes d'ElegooSlicer : Silent, Balanced, Sport et Ludicrous.
-private val Speeds = listOf("silencieux" to "Silencieux", "normal" to "Équilibré", "sport" to "Sport", "extreme" to "Extrême")
-private val Fans = listOf("piece" to "Pièce", "auxiliaire" to "Auxiliaire", "caisson" to "Caisson")
-private val Steps = listOf(0.1 to "0,1 mm", 1.0 to "1 mm", 10.0 to "10 mm", 30.0 to "30 mm")
+private val Speeds get() = listOf("silencieux" to tr(R.string.silent), "normal" to tr(R.string.balanced), "sport" to tr(R.string.sport), "extreme" to tr(R.string.ludicrous))
+private val Fans get() = listOf("piece" to tr(R.string.part), "auxiliaire" to tr(R.string.auxiliary), "caisson" to tr(R.string.chamber))
+private val Steps get() = listOf(0.1 to tr(R.string.n_0_1_mm), 1.0 to tr(R.string.n_1_mm), 10.0 to tr(R.string.n_10_mm), 30.0 to tr(R.string.n_30_mm))
 
 @Composable
 fun ControlScreen(ui: Ui, model: SlicerViewModel) = Page {
@@ -64,13 +65,13 @@ fun ControlScreen(ui: Ui, model: SlicerViewModel) = Page {
         return@Page
     }
     CameraTile(model.api, ui.camera, model::showCamera)
-    Section { SwitchRow("Lumière", status.light) { model.command("light", JSONObject().put("on", it)) } }
-    Section("Températures", "Actuelle / cible") {
-        TemperatureRow("Buse", status.nozzle, 320) { model.command("temperature", JSONObject().put("target", "nozzle").put("value", it)) }
-        TemperatureRow("Plateau", status.bed, 110) { model.command("temperature", JSONObject().put("target", "bed").put("value", it)) }
-        TemperatureRow("Caisson", Heater(status.chamber, null), 0, null)
+    Section { SwitchRow(tr(R.string.light), status.light) { model.command("light", JSONObject().put("on", it)) } }
+    Section(tr(R.string.temperatures), tr(R.string.current_target)) {
+        TemperatureRow(tr(R.string.nozzle), status.nozzle, 320) { model.command("temperature", JSONObject().put("target", "nozzle").put("value", it)) }
+        TemperatureRow(tr(R.string.bed), status.bed, 110) { model.command("temperature", JSONObject().put("target", "bed").put("value", it)) }
+        TemperatureRow(tr(R.string.chamber), Heater(status.chamber, null), 0, null)
     }
-    Section("Vitesse d'impression") {
+    Section(tr(R.string.print_speed)) {
         // Deux par ligne : les noms entiers ne tiennent pas à quatre sur un téléphone.
         Speeds.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
@@ -80,13 +81,13 @@ fun ControlScreen(ui: Ui, model: SlicerViewModel) = Page {
             }
         }
     }
-    Section("Ventilateurs") {
+    Section(tr(R.string.fans)) {
         Fans.forEach { (key, label) ->
             FanRow(label, status.fans[key] ?: 0) { model.command("fan", JSONObject().put("fan", key).put("percent", it)) }
         }
     }
     MoveSection(status, model)
-    Muted("Régler le Z offset et lancer les calibrations se font sur l'écran de l'imprimante.")
+    Muted(tr(R.string.z_offset_and_calibrations_are_set_on_the))
 }
 
 @Composable
@@ -98,8 +99,8 @@ private fun TemperatureRow(label: String, heater: Heater, max: Int, onApply: ((I
         if (onApply != null) {
             val target = heater.target?.takeIf { it > 0 }
             OutlinedButton(
-                { editing = true }, Modifier.heightIn(min = 44.dp).semantics { contentDescription = "Changer la cible, $label" }, shape = MaterialTheme.shapes.small,
-            ) { Text(if (target == null) "Régler" else "${degrees(target)} °C") }
+                { editing = true }, Modifier.heightIn(min = 44.dp).semantics { contentDescription = tr(R.string.change_the_target, label) }, shape = MaterialTheme.shapes.small,
+            ) { Text(if (target == null) tr(R.string.set) else "${degrees(target)} °C") }
         }
     }
     if (editing && onApply != null) {
@@ -109,14 +110,14 @@ private fun TemperatureRow(label: String, heater: Heater, max: Int, onApply: ((I
             title = { Text(label) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NumberField("Température (°C)", text, max) { text = it }
-                    Muted("De 0 à $max °C. 0 arrête la chauffe.")
+                    NumberField(tr(R.string.temperature_c), text, max) { text = it }
+                    Muted(tr(R.string.from_0_to_c_0_stops_heating, max))
                 }
             },
             confirmButton = {
-                TextButton({ text.toIntOrNull()?.let(onApply); editing = false }, enabled = text.isNotEmpty()) { Text("Régler") }
+                TextButton({ text.toIntOrNull()?.let(onApply); editing = false }, enabled = text.isNotEmpty()) { Text(tr(R.string.set)) }
             },
-            dismissButton = { TextButton({ editing = false }) { Text("Annuler") } },
+            dismissButton = { TextButton({ editing = false }) { Text(tr(R.string.cancel)) } },
         )
     }
 }
@@ -143,13 +144,13 @@ private fun FanRow(label: String, percent: Int, onChange: (Int) -> Unit) {
     LaunchedEffect(shown) { if (shown > 0) last = shown }
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        StepButton("−", "Baisser, $label", shown > 0) { wanted = fanDown(shown) }
+        StepButton("−", tr(R.string.lower, label), shown > 0) { wanted = fanDown(shown) }
         Text("$shown %", Modifier.width(56.dp), fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
-        StepButton("+", "Monter, $label", shown < 100) { wanted = fanUp(shown) }
+        StepButton("+", tr(R.string.raise, label), shown < 100) { wanted = fanUp(shown) }
         Box(
             Modifier.padding(start = 8.dp).heightIn(min = 44.dp)
                 .toggleable(shown > 0, role = Role.Switch) { on -> wanted = if (on) last else 0 }
-                .semantics { contentDescription = "Ventilateur $label" },
+                .semantics { contentDescription = tr(R.string.fan, label) },
             Alignment.Center,
         ) { AccentSwitch(shown > 0) }
     }
@@ -163,7 +164,7 @@ private fun StepButton(text: String, description: String, enabled: Boolean, onCl
 ) { Text(text, fontSize = 20.sp, fontWeight = FontWeight.Medium, color = if (enabled) Palette.Text else Palette.Disabled) }
 
 @Composable
-private fun MoveSection(status: Status, model: SlicerViewModel) = Section("Déplacements") {
+private fun MoveSection(status: Status, model: SlicerViewModel) = Section(tr(R.string.movements)) {
     var step by rememberSaveable { mutableStateOf(10.0) }
     // Un axe ne bouge que s'il connaît son origine, et jamais pendant une impression.
     fun free(axis: String) = status.idle && axis in status.homed
@@ -177,20 +178,20 @@ private fun MoveSection(status: Status, model: SlicerViewModel) = Section("Dépl
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         // Comme sur la page d'Elegoo, la flèche suit le plateau : le monter, c'est diminuer Z.
         AxisColumn {
-            MoveButton("Z↑", "Monter le plateau", free("z")) { move("z", -1) }
+            MoveButton("Z↑", tr(R.string.raise_the_bed), free("z")) { move("z", -1) }
             HomeButton("Z", status.idle) { home("z") }
-            MoveButton("Z↓", "Descendre le plateau", free("z")) { move("z", 1) }
+            MoveButton("Z↓", tr(R.string.lower_the_bed), free("z")) { move("z", 1) }
         }
         Box(Modifier.size(184.dp).clip(CircleShape).background(Palette.Control)) {
-            Corner(Alignment.TopCenter) { MoveButton("Y+", "Vers l'arrière", free("y")) { move("y", 1) } }
-            Corner(Alignment.BottomCenter) { MoveButton("Y−", "Vers l'avant", free("y")) { move("y", -1) } }
-            Corner(Alignment.CenterStart) { MoveButton("X−", "Vers la gauche", free("x")) { move("x", -1) } }
-            Corner(Alignment.CenterEnd) { MoveButton("X+", "Vers la droite", free("x")) { move("x", 1) } }
+            Corner(Alignment.TopCenter) { MoveButton("Y+", tr(R.string.backward), free("y")) { move("y", 1) } }
+            Corner(Alignment.BottomCenter) { MoveButton("Y−", tr(R.string.forward), free("y")) { move("y", -1) } }
+            Corner(Alignment.CenterStart) { MoveButton("X−", tr(R.string.left), free("x")) { move("x", -1) } }
+            Corner(Alignment.CenterEnd) { MoveButton("X+", tr(R.string.right), free("x")) { move("x", 1) } }
             Box(
                 Modifier.align(Alignment.Center).size(64.dp).clip(CircleShape).background(Palette.Home)
                     .clickable(status.idle, role = Role.Button) { home("xyz") },
                 Alignment.Center,
-            ) { Icon(painterResource(R.drawable.ic_home), "Tout ramener à l'origine", Modifier.size(30.dp), tint = if (status.idle) Color.White else Palette.Disabled) }
+            ) { Icon(painterResource(R.drawable.ic_home), tr(R.string.home_all_axes), Modifier.size(30.dp), tint = if (status.idle) Color.White else Palette.Disabled) }
         }
         AxisColumn {
             HomeButton("X", status.idle) { home("x") }
@@ -198,12 +199,12 @@ private fun MoveSection(status: Status, model: SlicerViewModel) = Section("Dépl
         }
     }
     Choices(Steps, step) { step = it }
-    if (!status.idle) Muted("Possible seulement quand l'imprimante est au repos.")
-    else if (status.homed.length < 3) Muted("Un axe ne bouge qu'après son retour à l'origine : touche la maison.")
+    if (!status.idle) Muted(tr(R.string.only_possible_when_the_printer_is_idle))
+    else if (status.homed.length < 3) Muted(tr(R.string.an_axis_only_moves_once_it_has_been_homed))
 }
 
 private fun millimetres(value: Double?): String =
-    if (value == null) "–" else String.format(Locale.FRANCE, "%.1f", value).removeSuffix(",0")
+    if (value == null) "–" else String.format(Language.current.locale, "%.1f", value).removeSuffix(",0").removeSuffix(".0")
 
 @Composable
 private fun AxisColumn(content: @Composable () -> Unit) = Column(
@@ -227,7 +228,7 @@ private fun HomeButton(axis: String, enabled: Boolean, onClick: () -> Unit) {
         Modifier.size(48.dp).clip(CircleShape).background(Palette.Home).clickable(enabled, role = Role.Button, onClick = onClick),
         Arrangement.Center, Alignment.CenterHorizontally,
     ) {
-        Icon(painterResource(R.drawable.ic_home), "Ramener à l'origine", Modifier.size(19.dp), tint = colour)
+        Icon(painterResource(R.drawable.ic_home), tr(R.string.home), Modifier.size(19.dp), tint = colour)
         Text(axis, fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = colour)
     }
 }

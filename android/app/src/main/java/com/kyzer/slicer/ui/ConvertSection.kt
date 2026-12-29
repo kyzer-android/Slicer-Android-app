@@ -14,19 +14,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.kyzer.slicer.Draft
+import com.kyzer.slicer.R
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.Change
 import com.kyzer.slicer.net.Conversion
+import com.kyzer.slicer.tr
 
 private val Materials = listOf("PLA" to "PLA", "PETG" to "PETG", "ABS" to "ABS/ASA", "TPU" to "TPU")
-private val Firmness = listOf("soft" to "Souple", "normal" to "Normal", "firm" to "Ferme")
+private val Firmness get() = listOf("soft" to tr(R.string.soft), "normal" to tr(R.string.normal), "firm" to tr(R.string.firm))
 
 /** Au-dessus de « Trancher » : adapter la pièce à une autre matière, sans rien connaître au tranchage. */
 @Composable
 fun ConvertButton(draft: Draft, ui: Ui, model: SlicerViewModel) {
     var asking by remember { mutableStateOf(false) }
-    PlainButton(if (draft.conversion == null) "Convertir" else "Changer de matière", Modifier.fillMaxWidth(), ui.busy == null && draft.trays != null) { asking = true }
+    PlainButton(if (draft.conversion == null) tr(R.string.convert) else tr(R.string.change_material), Modifier.fillMaxWidth(), ui.busy == null && draft.trays != null) { asking = true }
     if (asking) ConvertDialog(draft.conversion, { asking = false }, model::convert)
 }
 
@@ -36,32 +38,32 @@ private fun ConvertDialog(current: Conversion?, onDismiss: () -> Unit, onConvert
     var firmness by remember { mutableStateOf(current?.firmness ?: "normal") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Convertir") },
+        title = { Text(tr(R.string.convert)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Dans quelle matière veux-tu imprimer cette pièce ? Ses réglages seront adaptés à la matière et à sa taille.")
+                Text(tr(R.string.which_material_do_you_want_to_print_this))
                 Choices(Materials.take(2), material) { material = it }
                 Choices(Materials.drop(2), material) { material = it }
                 if (material == "TPU") {
-                    Text("Souplesse de la pièce")
+                    Text(tr(R.string.flexibility_of_the_part))
                     Choices(Firmness, firmness) { firmness = it }
                 }
             }
         },
-        confirmButton = { TextButton({ onDismiss(); material?.let { onConvert(it, firmness) } }, enabled = material != null) { Text("Convertir") } },
-        dismissButton = { TextButton(onDismiss) { Text("Annuler") } },
+        confirmButton = { TextButton({ onDismiss(); material?.let { onConvert(it, firmness) } }, enabled = material != null) { Text(tr(R.string.convert)) } },
+        dismissButton = { TextButton(onDismiss) { Text(tr(R.string.cancel)) } },
     )
 }
 
 /** Ce que la conversion change, avec les deux réglages qu'on peut encore corriger. */
 @Composable
-fun ConversionSection(conversion: Conversion, draft: Draft, ui: Ui, model: SlicerViewModel) = Section("Converti en ${conversion.label}") {
+fun ConversionSection(conversion: Conversion, draft: Draft, ui: Ui, model: SlicerViewModel) = Section(tr(R.string.converted_to, conversion.label)) {
     InfillAndWalls(draft, model)
-    Muted("Avant : ${conversion.infillBefore} % et ${conversion.wallsBefore} parois. Conseillé : ${conversion.infill} % et ${conversion.walls}.")
+    Muted(tr(R.string.before_and_walls_recommended_and, conversion.infillBefore, conversion.wallsBefore, conversion.infill, conversion.walls))
     conversion.changes.forEach { ValueRow(it.label, changeText(it)) }
-    ValueRow("Températures et ventilation", "profil Elegoo")
+    ValueRow(tr(R.string.temperatures_and_cooling), tr(R.string.elegoo_profile))
     conversion.notes.forEach { Muted(it) }
-    PlainButton("Annuler la conversion", Modifier.fillMaxWidth(), ui.busy == null && !draft.slicing, onClick = model::cancelConversion)
+    PlainButton(tr(R.string.undo_the_conversion), Modifier.fillMaxWidth(), ui.busy == null && !draft.slicing, onClick = model::cancelConversion)
 }
 
 fun changeText(change: Change): String = if (change.before.isEmpty()) change.after else "${change.before} → ${change.after}"
@@ -70,16 +72,11 @@ fun changeText(change: Change): String = if (change.before.isEmpty()) change.aft
 @Composable
 fun UnplugDialog(onDismiss: () -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Débranche d'abord le CANVAS") },
+    title = { Text(tr(R.string.unplug_the_canvas_first)) },
     text = {
         Text(
-            "L'imprimante le voit encore. Elle pourrait couper le TPU pour charger une autre bobine.\n\n" +
-                "1. Éteins l'imprimante.\n" +
-                "2. Débranche le connecteur du CANVAS.\n" +
-                "3. Fais passer le TPU par l'adaptateur jusqu'à la tête, capot retiré.\n" +
-                "4. Rallume. Sur l'écran, déclare du TPU, puis charge-le.\n" +
-                "5. Reviens ici : ta pièce tranchée t'attend.",
+            tr(R.string.the_printer_still_sees_it_it_could_cut_the),
         )
     },
-    confirmButton = { TextButton(onDismiss) { Text("J'ai compris") } },
+    confirmButton = { TextButton(onDismiss) { Text(tr(R.string.got_it)) } },
 )

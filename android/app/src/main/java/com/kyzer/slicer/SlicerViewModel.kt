@@ -340,17 +340,17 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     private fun load(uri: Uri) {
         if (api == null) {
             pending = uri
-            _ui.update { it.copy(tab = Tab.Settings, message = "Règle d'abord l'adresse du serveur, le fichier s'ouvrira ensuite.") }
+            _ui.update { it.copy(tab = Tab.Settings, message = tr(R.string.set_the_server_address_first_the_file_will)) }
             return
         }
         slicing?.cancel()
         _ui.update { it.copy(tab = Tab.Print, draft = null, nozzleWanted = null, archive = null) }
-        act("Lecture du fichier…") { api ->
+        act(tr(R.string.reading_the_file)) { api ->
             pending = uri
             val (file, name) = importFile(getApplication(), uri)
             if (unpack(file)) return@act
             val textured = api.status().textured
-            val model = api.upload(file, name) { percent -> _ui.update { it.copy(busy = if (percent < 100) "Envoi au serveur… $percent %" else "Analyse du modèle…") } }
+            val model = api.upload(file, name) { percent -> _ui.update { it.copy(busy = if (percent < 100) tr(R.string.sending_to_the_server, percent) else tr(R.string.analyzing_the_model)) } }
             file.delete()
             pending = null
             _ui.update { it.copy(draft = Draft(model, textured = textured)) }
@@ -364,9 +364,9 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     /** Un ZIP n'est pas un modèle : on ouvre celui qu'il contient, ou on laisse choisir. Renvoie vrai si c'en était un. */
     private suspend fun unpack(file: File): Boolean {
         val models = withContext(Dispatchers.IO) { modelsIn(file) } ?: return false
-        if (models.isEmpty()) throw ApiError("Cette archive ne contient ni STL ni 3MF")
+        if (models.isEmpty()) throw ApiError(tr(R.string.this_archive_contains_no_stl_or_3mf))
         val kept = File(file.parentFile, "archive")
-        if (!file.renameTo(kept)) throw ApiError("Impossible de lire cette archive")
+        if (!file.renameTo(kept)) throw ApiError(tr(R.string.cant_read_this_archive))
         if (models.size > 1) _ui.update { it.copy(archive = Archive(kept, models)) } else later { openFrom(kept, models[0]) }
         return true
     }
@@ -380,7 +380,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     fun closeArchive() = _ui.update { it.copy(archive = null, browser = it.browser?.copy(shown = true)) }
 
     private fun openFrom(archive: File, model: String) {
-        act("Lecture de l'archive…") {
+        act(tr(R.string.reading_the_archive)) {
             val file = withContext(Dispatchers.IO) { extract(archive, model, File(archive.parentFile, "extrait").apply { deleteRecursively() }) }
             later { load(Uri.fromFile(file)) }
         }
@@ -409,12 +409,12 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         val url = sharedLink(text)
         val site = url?.let(::siteOf)
         if (url == null || site == null) {
-            val accepted = Site.entries.joinToString(" et ") { it.label }
-            _ui.update { it.copy(message = "Ce partage ne contient aucun lien vers un site accepté : $accepted.") }
+            val accepted = Site.entries.joinToString(tr(R.string.and)) { it.label }
+            _ui.update { it.copy(message = tr(R.string.this_share_contains_no_link_to_a_supported, accepted)) }
             return
         }
         if (api == null) {
-            _ui.update { it.copy(tab = Tab.Settings, message = "Règle d'abord l'adresse du serveur, puis partage à nouveau ce lien.") }
+            _ui.update { it.copy(tab = Tab.Settings, message = tr(R.string.set_the_server_address_first_then_share_this)) }
             return
         }
         val fresh = Browser(++browsers, site, url)
@@ -445,7 +445,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     /** Android a arrêté la page pour récupérer de la mémoire. Cachée, elle se rouvrira à la même adresse quand on y reviendra. */
     fun siteLost(id: Int) {
         if (_ui.value.browsing) {
-            _ui.update { it.copy(browser = null, message = "Le site s'est arrêté, sans doute par manque de mémoire. Rouvre-le.") }
+            _ui.update { it.copy(browser = null, message = tr(R.string.the_site_stopped_probably_because_memory_ran)) }
         } else {
             val next = ++browsers
             browser(id) { it.copy(id = next, jump = null) }
@@ -454,9 +454,9 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Le site propose un fichier : on le récupère, puis on l'ouvre comme un fichier partagé. */
     fun download(url: String, agent: String, page: String?, disposition: String?) {
-        act("Téléchargement…") {
+        act(tr(R.string.downloading)) {
             val file = downloads.fetch(url, agent, page, disposition) { percent ->
-                if (percent != null) _ui.update { it.copy(busy = "Téléchargement… $percent %") }
+                if (percent != null) _ui.update { it.copy(busy = tr(R.string.downloading_2, percent)) }
             }
             later { received(file) }
         }
@@ -508,28 +508,28 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     /** [answer] : ce que la page affichée à [url] a répondu à [ModelScript]. */
     fun addFavourite(url: String, agent: String, answer: String?) {
         val key = modelKey(url) ?: return
-        act("Ajout aux favoris…") { api ->
+        act(tr(R.string.adding_to_favorites)) { api ->
             val page = readPage(url, answer)
             val picture = page.picture?.let { downloads.picture(it, agent, url) }
             val new = api.addFavourite(key, plainAddress(url), page.title, picture)
-            _ui.update { it.copy(favourites = new, message = if (picture == null) "Ajouté aux favoris, mais le site n'a pas donné d'image." else it.message) }
+            _ui.update { it.copy(favourites = new, message = if (picture == null) tr(R.string.added_to_favorites_but_the_site_gave_no) else it.message) }
         }
     }
 
     fun removeFavourite(key: String) {
-        act("Retrait du favori…") { api ->
+        act(tr(R.string.removing_the_favorite)) { api ->
             api.removeFavourite(key).let { new -> _ui.update { it.copy(favourites = new) } }
             favouritePictures.forget(key)
         }
     }
 
     fun moveFavourite(favourite: Favourite, folder: Folder?) {
-        act("Rangement du favori…") { api -> api.moveFavourite(favourite.key, folder?.id).let { new -> _ui.update { it.copy(favourites = new) } } }
+        act(tr(R.string.moving_the_favorite)) { api -> api.moveFavourite(favourite.key, folder?.id).let { new -> _ui.update { it.copy(favourites = new) } } }
     }
 
     /** Crée un dossier et, si on le demande, y range [favourite]. */
     fun addFolder(name: String, favourite: Favourite?) {
-        act("Création du dossier…") { api ->
+        act(tr(R.string.creating_the_folder)) { api ->
             val (id, folders) = api.addFolder(name)
             _ui.update { it.copy(folders = folders) }
             if (favourite != null) api.moveFavourite(favourite.key, id).let { new -> _ui.update { it.copy(favourites = new) } }
@@ -537,12 +537,12 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun renameFolder(folder: Folder, name: String) {
-        act("Changement de nom…") { api -> api.renameFolder(folder.id, name).let { new -> _ui.update { it.copy(folders = new) } } }
+        act(tr(R.string.renaming)) { api -> api.renameFolder(folder.id, name).let { new -> _ui.update { it.copy(folders = new) } } }
     }
 
     /** Ses favoris redeviennent non rangés. */
     fun removeFolder(folder: Folder) {
-        act("Suppression du dossier…") { api -> api.removeFolder(folder.id).let { new -> _ui.update { it.copy(folders = new) } } }
+        act(tr(R.string.deleting_the_folder)) { api -> api.removeFolder(folder.id).let { new -> _ui.update { it.copy(folders = new) } } }
     }
 
     // ------------------------------------------------------------ Vue 3D
@@ -557,7 +557,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     fun viewFile(name: String, picture: Bitmap?) = view(name.removeSuffix(".gcode"), picture, emptyList()) { api, out -> api.fileShape(name, out) }
 
     private fun view(title: String, picture: Bitmap?, colours: List<String>, load: suspend (Api, OutputStream) -> Unit) {
-        act("Préparation de la vue 3D…") { api ->
+        act(tr(R.string.preparing_the_3d_view)) { api ->
             val file = File(getApplication<Application>().cacheDir, "vue3d")
             val viewer = try {
                 withContext(Dispatchers.IO) { file.outputStream() }.use { load(api, it) }
@@ -573,7 +573,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Le téléphone n'a pas pu dessiner la pièce. Appelé depuis le fil de la page. */
     fun viewFailed() = _ui.update { ui ->
-        ui.copy(viewer = ui.viewer?.copy(shape = null, reason = "Ce téléphone n'a pas pu afficher la pièce en 3D."))
+        ui.copy(viewer = ui.viewer?.copy(shape = null, reason = tr(R.string.this_phone_couldnt_show_the_part_in_3d)))
     }
 
     fun closeViewer() = _ui.update { it.copy(viewer = null) }
@@ -615,7 +615,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun convert(material: String, firmness: String) {
         slicing?.cancel()
-        act("Conversion…") { api -> advice(api, material, firmness)?.let { new -> edit { it.converted(new) } } }
+        act(tr(R.string.converting)) { api -> advice(api, material, firmness)?.let { new -> edit { it.converted(new) } } }
     }
 
     fun cancelConversion() {
@@ -663,7 +663,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     fun slice() {
         val draft = _ui.value.draft ?: return
         slicing?.cancel()
-        slicing = act("Envoi au slicer…") { api ->
+        slicing = act(tr(R.string.sending_to_the_slicer)) { api ->
             val slots = draft.slots
             // Une couleur déclarée mais inutilisée est envoyée vide.
             val trays = JSONArray().apply {
@@ -722,7 +722,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     fun launchPrint(level: Boolean = false) {
         val draft = _ui.value.draft ?: return
         val job = draft.job ?: return
-        act("Envoi à l'imprimante…") { api ->
+        act(tr(R.string.sending_to_the_printer)) { api ->
             try {
                 pieces.forget(job.gcodeName)
                 api.launch(job.id, draft.timelapse, level)
@@ -737,15 +737,15 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveGcode() {
         val job = _ui.value.draft?.job ?: return
-        act("Enregistrement…") { api ->
+        act(tr(R.string.saving)) { api ->
             save(getApplication(), job.gcodeName, "application/octet-stream", video = false) { api.saveGcode(job.id, it) }
-            _ui.update { it.copy(message = "G-code enregistré dans Téléchargements, dossier $APP_FOLDER") }
+            _ui.update { it.copy(message = tr(R.string.g_code_saved_in_downloads_folder, APP_FOLDER)) }
         }
     }
 
     /** Le projet est fait pour une autre buse : on change celle déclarée, puis on rouvre le fichier. */
     fun useNozzle(nozzle: String) {
-        act("Changement de buse…") { api ->
+        act(tr(R.string.changing_the_nozzle)) { api ->
             val settings = api.saveSettings(JSONObject().put("nozzle", nozzle))
             _ui.update { it.copy(settings = settings, presets = null, nozzleWanted = null, message = null) }
         }?.invokeOnCompletion { if (_ui.value.nozzleWanted == null) pending?.let(::load) }
@@ -754,7 +754,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ Bobines
 
     fun choosePreset(tray: Tray, preset: String?) {
-        act("Enregistrement…") { api ->
+        act(tr(R.string.saving)) { api ->
             api.choosePreset(tray.id, preset)
             if (_ui.value.draft != null) {
                 adjust { it }
@@ -775,7 +775,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Première étape : quelle bobine ? */
     fun changeSpool() {
-        act("Lecture des bobines…") { api ->
+        act(tr(R.string.reading_the_spools)) { api ->
             loadCatalogue(api)
             val trays = api.followTrays()
             _ui.update { it.copy(change = SpoolChange(SpoolStep.Choose, trays)) }
@@ -783,7 +783,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pickSpool(tray: Tray) {
-        act(if (tray.active) "Déchargement…" else "Préparation…") { api ->
+        act(if (tray.active) tr(R.string.unloading) else tr(R.string.preparing)) { api ->
             if (tray.active) api.command("unload")
             _ui.update { it.copy(change = it.change?.pick(tray)) }
         }
@@ -793,8 +793,8 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** La fiche d'une bobine, à lire seulement : possible aussi pendant une impression. */
     fun showSpool(tray: Tray) {
-        act("Lecture de la bobine…") { api ->
-            val shown = api.trays().second.firstOrNull { it.id == tray.id && it.loaded } ?: throw ApiError("Cet emplacement est vide")
+        act(tr(R.string.reading_the_spool)) { api ->
+            val shown = api.trays().second.firstOrNull { it.id == tray.id && it.loaded } ?: throw ApiError(tr(R.string.this_slot_is_empty))
             _ui.update { it.copy(details = shown) }
         }
     }
@@ -803,10 +803,10 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Corrige la fiche d'une bobine déjà en place. */
     fun describeSpool(tray: Tray) {
-        act("Lecture des bobines…") { api ->
+        act(tr(R.string.reading_the_spools)) { api ->
             val catalogue = loadCatalogue(api)
             val change = SpoolChange(SpoolStep.Describe, api.followTrays(), tray.id)
-            if (change.tray?.loaded != true) throw ApiError("Cet emplacement est vide")
+            if (change.tray?.loaded != true) throw ApiError(tr(R.string.this_slot_is_empty))
             _ui.update { it.copy(details = null, change = change.inserted(catalogue)) }
         }
     }
@@ -834,7 +834,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         val status = ui.status ?: return
         val change = ui.change?.seen(now, status.idle, ui.catalogue) ?: return
         _ui.update {
-            if (change.stuck) it.copy(change = null, message = "Le filament est resté dans la buse. Regarde l'écran de l'imprimante.")
+            if (change.stuck) it.copy(change = null, message = tr(R.string.the_filament_is_still_in_the_nozzle_check))
             else it.copy(change = change)
         }
     }
@@ -849,7 +849,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveSpool() {
         val form = _ui.value.change?.form ?: return
-        act("Enregistrement…") { api ->
+        act(tr(R.string.saving)) { api ->
             api.describeTray(form.tray, form.brand, form.name, form.colour)
             val status = api.status()
             _ui.update { it.copy(change = null, status = status) }
@@ -885,14 +885,14 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteFile(file: PrinterFile) {
-        act("Suppression…") { api ->
+        act(tr(R.string.deleting)) { api ->
             api.deleteFile(file.name)
             api.files().let { new -> _ui.update { it.copy(files = new) } }
         }
     }
 
     fun prepareReprint(file: PrinterFile) {
-        act("Préparation…") { api ->
+        act(tr(R.string.preparing)) { api ->
             val (_, trays) = api.trays()
             val textured = api.status().textured
             _ui.update { it.copy(reprint = Reprint(file, trays, emptyMap(), textured = textured)) }
@@ -903,7 +903,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startReprint(level: Boolean = false) {
         val r = _ui.value.reprint ?: return
-        act("Lancement…") { api ->
+        act(tr(R.string.starting)) { api ->
             try {
                 api.printFile(r.file.name, r.chosen, if (r.textured) "textured" else "smooth", r.timelapse, level)
                 _ui.update { it.copy(reprint = null, tab = Tab.Monitor) }
@@ -916,15 +916,15 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun renderVideo(entry: HistoryEntry) {
         val url = entry.toRender ?: return
-        act("Demande envoyée…") { api ->
+        act(tr(R.string.request_sent)) { api ->
             api.command("timelapse/render", JSONObject().put("url", url))
-            _ui.update { it.copy(message = "L'imprimante crée la vidéo. Touche « Historique » dans une minute pour la voir.") }
+            _ui.update { it.copy(message = tr(R.string.the_printer_is_creating_the_video_tap)) }
         }
     }
 
     fun openVideo(entry: HistoryEntry) {
         val url = entry.video ?: return
-        act("Récupération de la vidéo…") { api ->
+        act(tr(R.string.getting_the_video)) { api ->
             val file = video(getApplication(), url) { api.saveVideo(url, it) }
             _ui.update { it.copy(video = Video(entry.filename.removeSuffix(".gcode"), file)) }
         }
@@ -934,9 +934,9 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveVideo() {
         val video = _ui.value.video ?: return
-        act("Enregistrement…") {
+        act(tr(R.string.saving)) {
             save(getApplication(), video.name + ".mp4", "video/mp4", video = true) { out -> video.file.inputStream().use { it.copyTo(out) } }
-            _ui.update { it.copy(message = "Vidéo enregistrée dans Films, dossier $APP_FOLDER") }
+            _ui.update { it.copy(message = tr(R.string.video_saved_in_movies_folder, APP_FOLDER)) }
         }
     }
 
@@ -949,6 +949,17 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(settings = settings) }
             if (settings.plugHost.isNotEmpty()) api.plugs().let { new -> _ui.update { it.copy(plugs = new) } }
         }
+    }
+
+    val language get() = prefs.language
+
+    /** Les textes déjà reçus du serveur restent dans l'ancienne langue jusqu'à leur prochaine lecture. */
+    fun speak(code: String) {
+        prefs.language = code
+        Language.load(getApplication())
+        Push.name(getApplication())
+        _ui.update { it.copy(message = null, test = null, status = null, serverError = null) }
+        refreshSettings()
     }
 
     /** Sans message en cas d'échec : l'état se lit dans les réglages, et on réessaie à chaque ouverture. */
@@ -973,12 +984,12 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     fun connect(address: String, token: String) {
         val url = Api.normalise(address)
         if (url == null || token.isBlank()) {
-            _ui.update { it.copy(message = if (url == null) "Adresse du serveur incorrecte" else "Saisis le jeton (API_TOKEN)") }
+            _ui.update { it.copy(message = if (url == null) tr(R.string.wrong_server_address) else tr(R.string.enter_the_token_api_token)) }
             return
         }
         if (_ui.value.busy != null) return
         viewModelScope.launch {
-            _ui.update { it.copy(busy = "Connexion au serveur…") }
+            _ui.update { it.copy(busy = tr(R.string.connecting_to_the_server)) }
             try {
                 val candidate = Api(url, token.trim())
                 val settings = candidate.settings()
@@ -1001,7 +1012,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun savePrinter(host: String, code: String, serial: String) {
-        act("Connexion à l'imprimante…") { api ->
+        act(tr(R.string.connecting_to_the_printer)) { api ->
             val changes = JSONObject().put("printer_host", host.trim()).put("printer_serial", serial.trim())
             if (code.isNotBlank()) changes.put("printer_access_code", code.trim())
             val settings = api.saveSettings(changes)
@@ -1011,7 +1022,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun savePlugServer(host: String, user: String, password: String) {
-        act("Connexion à Home Assistant…") { api ->
+        act(tr(R.string.connecting_to_home_assistant)) { api ->
             val changes = JSONObject().put("plug_host", host.trim()).put("plug_user", user.trim())
             if (password.isNotEmpty()) changes.put("plug_password", password)
             val settings = api.saveSettings(changes)
@@ -1021,14 +1032,14 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun choosePlug(id: String) {
-        act("Enregistrement…") { api ->
+        act(tr(R.string.saving)) { api ->
             val settings = api.saveSettings(JSONObject().put("plug_id", id))
             _ui.update { it.copy(settings = settings) }
         }
     }
 
     fun forgetPlug() {
-        act("Enregistrement…") { api ->
+        act(tr(R.string.saving)) { api ->
             val changes = JSONObject().put("plug_host", "").put("plug_user", "").put("plug_password", "").put("plug_id", "")
             val settings = api.saveSettings(changes)
             _ui.update { it.copy(settings = settings, plugs = null) }
@@ -1037,14 +1048,14 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** [force] : couper sans connaître la température, quand l'imprimante ne répond pas. */
     fun power(on: Boolean, force: Boolean = false) {
-        act(if (on) "Allumage…" else "Extinction…") { api ->
+        act(if (on) tr(R.string.turning_on) else tr(R.string.turning_off)) { api ->
             api.command("power", JSONObject().put("on", on).put("force", force))
             api.status().let { new -> _ui.update { it.copy(status = new) } }
         }
     }
 
     fun setNozzle(nozzle: String) {
-        act("Enregistrement…") { api ->
+        act(tr(R.string.saving)) { api ->
             val settings = api.saveSettings(JSONObject().put("nozzle", nozzle))
             _ui.update { it.copy(settings = settings, presets = null) }
             if (_ui.value.draft != null) adjust { it }

@@ -77,7 +77,7 @@ class Timelapse:
                 return now > self._deadline
             self._idle_since = self._idle_since or now
             last = next(iter(self.printer.history()), None)
-            if last and last["filename"] == filename and last["result"] == "Terminée" and last["timelapse_to_render"]:
+            if last and last["filename"] == filename and last["outcome"] == "done" and last["timelapse_to_render"]:
                 # Demandée une seule fois, même si la réponse se perd.
                 self._asked_until = now + PATIENCE
                 self._filename = ""

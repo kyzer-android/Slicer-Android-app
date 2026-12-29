@@ -15,6 +15,7 @@ from typing import Any
 from .bambu import SPEED_DEFAULTS, SPEEDS, Bed
 from .errors import AppError
 from .shape import Shape
+from .words import decimal, tr
 
 # Les matières d'imprimante que recouvre chaque choix de l'appli.
 FAMILIES = {"PLA": ("PLA",), "PETG": ("PETG",), "ABS": ("ABS", "ASA"), "TPU": ("TPU",)}
@@ -28,10 +29,10 @@ DRAWN = ("outer_only", "outer_and_inner")
 SUPPORT_GAP = 1.5
 LEAST_WALLS, LEAST_INFILL = 2, 15  # d'une pièce rigide qui était prévue en TPU
 PATTERNS = {
-    "gyroid": "gyroïde", "grid": "grille", "rectilinear": "rectiligne", "zig-zag": "zigzag", "line": "lignes",
-    "cubic": "cubique", "adaptivecubic": "cubique adaptatif", "triangles": "triangles", "tri-hexagon": "trihexagonal",
-    "honeycomb": "nid d'abeille", "3dhoneycomb": "nid d'abeille 3D", "lightning": "éclair", "concentric": "concentrique",
-    "crosshatch": "hachures croisées", "alignedrectilinear": "rectiligne aligné",
+    "gyroid": tr("gyroïde"), "grid": tr("grille"), "rectilinear": tr("rectiligne"), "zig-zag": tr("zigzag"), "line": tr("lignes"),
+    "cubic": tr("cubique"), "adaptivecubic": tr("cubique adaptatif"), "triangles": tr("triangles"), "tri-hexagon": tr("trihexagonal"),
+    "honeycomb": tr("nid d'abeille"), "3dhoneycomb": tr("nid d'abeille 3D"), "lightning": tr("éclair"), "concentric": tr("concentrique"),
+    "crosshatch": tr("hachures croisées"), "alignedrectilinear": tr("rectiligne aligné"),
 }
 # Seuls motifs que le slicer accepte pour une pièce pleine.
 SOLID = {"rectilinear", "zig-zag", "concentric", "alignedrectilinear", "monotonic", "monotonicline"}
@@ -78,7 +79,7 @@ def plan(
     le profil Elegoo où reprendre ce qui avait été réglé pour elle.
     """
     if material not in FAMILIES or firmness not in FIRMNESS:
-        raise AppError("Matière inconnue")
+        raise AppError(tr("Matière inconnue"))
     infill_before = round(_number(before.get("sparse_infill_density"), 15))
     walls_before = round(_number(before.get("wall_loops"), 2))
     vase = str(before.get("spiral_mode")) == "1"
@@ -110,7 +111,7 @@ def plan(
         _forget(out, old, before, standard or {})
         before = {**before, **out.settings}
     if vase:
-        out.notes.append("Mode vase : les parois et le remplissage ne changent pas.")
+        out.notes.append(tr("Mode vase : les parois et le remplissage ne changent pas."))
     else:
         # Un réglage inchangé garde l'écriture exacte du projet.
         if new_walls != walls_before:
@@ -122,16 +123,16 @@ def plan(
     if material == "PETG":
         if str(before.get("reduce_crossing_wall")) != "1":
             out.settings["reduce_crossing_wall"] = "1"
-            out.changes.append({"label": "Fils entre les parties", "before": "", "after": "déplacements dans la pièce"})
+            out.changes.append({"label": tr("Fils entre les parties"), "before": "", "after": tr("déplacements dans la pièce")})
         _support_gap(out, before)
     elif material == "ABS":
         if large:
             _brim(out, before, shape, bed)
         elif shape is None:
-            out.notes.append("Taille de la pièce non lue : si elle dépasse 10 cm, elle risque de se décoller.")
-        out.notes.append("Garde le capot et la porte fermés, et aère la pièce : l'ABS et l'ASA dégagent des vapeurs.")
+            out.notes.append(tr("Taille de la pièce non lue : si elle dépasse 10 cm, elle risque de se décoller."))
+        out.notes.append(tr("Garde le capot et la porte fermés, et aère la pièce : l'ABS et l'ASA dégagent des vapeurs."))
     elif material == "TPU":
-        out.notes.append("Une seule couleur, sans le CANVAS : l'appli t'indiquera les branchements au moment d'imprimer.")
+        out.notes.append(tr("Une seule couleur, sans le CANVAS : l'appli t'indiquera les branchements au moment d'imprimer."))
     return out
 
 
@@ -140,25 +141,25 @@ def _forget(out: Plan, old: str, before: dict[str, Any], standard: dict[str, Any
     if old == "ABS":
         if _brim_kind(before) != "auto_brim":
             out.settings["brim_type"] = "auto_brim"  # le slicer en met une si la forme le demande
-            out.change("Bordure anti-décollement", _brim_text(before), "automatique")
+            out.change(tr("Bordure anti-décollement"), _brim_text(before), tr("automatique"))
         if str(before.get("draft_shield") or "disabled") != "disabled":
             out.settings["draft_shield"] = "disabled"
-            out.change("Paroi de protection", "oui", "non")
+            out.change(tr("Paroi de protection"), tr("oui"), tr("non"))
     elif old == "PETG":
         for key in ("support_top_z_distance", "support_bottom_z_distance"):
             gap, usual = _number(before.get(key), 0), _number(standard.get(key), 0)
             if gap > 0 and usual > 0 and gap != usual:
                 out.settings[key] = f"{usual:g}"
                 if key == "support_top_z_distance" and str(before.get("enable_support")) == "1":
-                    out.change("Écart des supports", _mm(gap), _mm(usual))
+                    out.change(tr("Écart des supports"), _mm(gap), _mm(usual))
         if str(before.get("reduce_crossing_wall")) == "1":
             out.settings["reduce_crossing_wall"] = "0"
-            out.change("Déplacements de la buse", "dans la pièce", "directs")
+            out.change(tr("Déplacements de la buse"), tr("dans la pièce"), tr("directs"))
     elif old == "TPU":
         usual = {key: standard.get(key) or SPEED_DEFAULTS.get(key) for key in SPEEDS}
         out.settings.update({key: str(value) for key, value in usual.items() if value is not None})
         out.speeds_reset = True
-        out.change("Vitesses", "celles du TPU", "profil Elegoo")
+        out.change(tr("Vitesses"), tr("celles du TPU"), tr("profil Elegoo"))
 
 
 def _pattern(out: Plan, material: str, before: dict[str, Any]) -> None:
@@ -170,7 +171,7 @@ def _pattern(out: Plan, material: str, before: dict[str, Any]) -> None:
         wanted = "gyroid"
     if wanted != current:
         out.settings["sparse_infill_pattern"] = wanted
-        out.change("Motif de remplissage", PATTERNS.get(current, current), PATTERNS.get(wanted, wanted))
+        out.change(tr("Motif de remplissage"), PATTERNS.get(current, current), PATTERNS.get(wanted, wanted))
 
 
 def _support_gap(out: Plan, before: dict[str, Any]) -> None:
@@ -181,7 +182,7 @@ def _support_gap(out: Plan, before: dict[str, Any]) -> None:
             out.settings[key] = f"{gap * SUPPORT_GAP:g}"
     top = gaps["support_top_z_distance"]
     if top > 0 and str(before.get("enable_support")) == "1":
-        out.change("Écart des supports", _mm(top), _mm(top * SUPPORT_GAP))
+        out.change(tr("Écart des supports"), _mm(top), _mm(top * SUPPORT_GAP))
 
 
 def _brim(out: Plan, before: dict[str, Any], shape: Shape, bed: Bed) -> None:
@@ -191,10 +192,10 @@ def _brim(out: Plan, before: dict[str, Any], shape: Shape, bed: Bed) -> None:
         return
     possible = min(BRIM, int(shape.room(bed) - 1))
     if possible < MIN_BRIM or (drawn and possible <= width):
-        out.notes.append("La pièce occupe presque tout le plateau : pas de place pour une bordure, elle risque de se décoller.")
+        out.notes.append(tr("La pièce occupe presque tout le plateau : pas de place pour une bordure, elle risque de se décoller."))
         return
     out.settings.update(brim_type=kind if drawn else "outer_only", brim_width=str(possible))
-    out.change("Bordure anti-décollement", _brim_text(before), _mm(possible))
+    out.change(tr("Bordure anti-décollement"), _brim_text(before), _mm(possible))
 
 
 def _brim_kind(before: dict[str, Any]) -> str:
@@ -205,8 +206,8 @@ def _brim_text(before: dict[str, Any]) -> str:
     kind = _brim_kind(before)
     if kind in DRAWN:
         return _mm(_number(before.get("brim_width"), 0))
-    return {"auto_brim": "automatique", "no_brim": "aucune"}.get(kind, "partielle")
+    return {"auto_brim": tr("automatique"), "no_brim": tr("aucune")}.get(kind, tr("partielle"))
 
 
 def _mm(value: float) -> str:
-    return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",") + " mm"
+    return decimal(f"{value:.2f}".rstrip("0").rstrip(".") + " mm")

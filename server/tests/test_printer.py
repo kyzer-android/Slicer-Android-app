@@ -219,7 +219,7 @@ def test_files_and_history(linked: TestClient, fake: FakePrinter) -> None:
     fake.keep_deleted = False
     assert linked.delete("/api/printer/files/ma%20piece.gcode").status_code == 204
     [task] = linked.get("/api/printer/history").json()
-    assert (task["result"], task["timelapse"]) == ("Terminée", "video/ma piece.mp4")
+    assert (task["result"], task["outcome"], task["timelapse"]) == ("Terminée", "done", "video/ma piece.mp4")
     assert (task["timelapse_state"], task["timelapse_s"], task["timelapse_bytes"]) == ("ready", 7, 5000)
     assert len(linked.get("/api/printer/timelapse", params={"url": "video/ma piece.mp4"}).content) == 5000
     assert linked.get("/api/printer/timelapse", params={"url": "../secret"}).status_code == 404

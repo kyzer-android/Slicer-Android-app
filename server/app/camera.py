@@ -16,6 +16,7 @@ import httpx
 
 from .errors import AppError
 from .printer import Printer
+from .words import tr
 
 LOG = logging.getLogger("camera")
 
@@ -39,7 +40,7 @@ class Camera:
     def snapshot(self) -> bytes:
         for frame in self.frames():
             return frame
-        raise AppError(self._error or "Caméra indisponible", 503)
+        raise AppError(self._error or tr("Caméra indisponible"), 503)
 
     def frames(self) -> Generator[bytes]:
         with self._cond:
@@ -67,7 +68,7 @@ class Camera:
         frames = self.frames()
         first = next(frames, None)
         if first is None:
-            raise AppError(self._error or "Caméra indisponible", 503)
+            raise AppError(self._error or tr("Caméra indisponible"), 503)
 
         def parts() -> Generator[bytes]:
             try:
@@ -117,12 +118,12 @@ class Camera:
                                 self._cond.notify_all()
                         buffer = buffer[end + 2:]
                     if len(buffer) > MAX_BUFFER:
-                        raise AppError("Flux caméra illisible", 502)
+                        raise AppError(tr("Flux caméra illisible"), 502)
                     if self._unused():
                         return
-            self._error = "La caméra a coupé le flux"
+            self._error = tr("La caméra a coupé le flux")
         except (AppError, httpx.HTTPError) as err:
-            self._error = str(err) if isinstance(err, AppError) else "Caméra injoignable"
+            self._error = err.message if isinstance(err, AppError) else tr("Caméra injoignable")
             LOG.warning("caméra : %s", err)
 
 

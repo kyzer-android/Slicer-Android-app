@@ -42,14 +42,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kyzer.slicer.Language
 import com.kyzer.slicer.PhoneFile
 import com.kyzer.slicer.PhoneFiles
 import com.kyzer.slicer.R
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
+import com.kyzer.slicer.tr
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 /** Le sélecteur d'Android. Il ne connaît pas les types STL et 3MF : il montre donc tout. */
 @Composable
@@ -70,9 +71,9 @@ fun PhoneScreen(ui: Ui, snackbar: SnackbarHostState, model: SlicerViewModel) {
                     Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 56.dp).padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(model::closePhone) { Icon(painterResource(R.drawable.ic_back), contentDescription = "Retour") }
-                    Text("Mes fichiers", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1)
-                    TextButton(elsewhere, enabled = ui.busy == null) { Text("Chercher ailleurs") }
+                    IconButton(model::closePhone) { Icon(painterResource(R.drawable.ic_back), contentDescription = tr(R.string.back)) }
+                    Text(tr(R.string.my_files), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                    TextButton(elsewhere, enabled = ui.busy == null) { Text(tr(R.string.look_elsewhere)) }
                 }
             }
             val files = ui.phoneFiles
@@ -80,7 +81,7 @@ fun PhoneScreen(ui: Ui, snackbar: SnackbarHostState, model: SlicerViewModel) {
                 AllowFiles(model, Modifier.weight(1f))
             } else if (files.isNullOrEmpty()) {
                 Muted(
-                    if (files == null) "Lecture…" else "Aucun STL ni 3MF sur ce téléphone. « Chercher ailleurs » ouvre aussi Drive et les autres applis.",
+                    if (files == null) tr(R.string.loading) else tr(R.string.no_stl_or_3mf_on_this_phone_look_elsewhere),
                     Modifier.weight(1f).padding(16.dp),
                 )
             } else {
@@ -99,9 +100,9 @@ fun PhoneScreen(ui: Ui, snackbar: SnackbarHostState, model: SlicerViewModel) {
 private fun AllowFiles(model: SlicerViewModel, modifier: Modifier) = Column(modifier.padding(16.dp), Arrangement.spacedBy(14.dp)) {
     val context = LocalContext.current
     val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { model.openPhone() }
-    Text("Pour ne montrer que tes STL et 3MF, l'appli a besoin de l'accès à tous les fichiers. Elle ne s'en sert que pour cette liste.")
-    Muted("Android ouvre ses réglages : active l'interrupteur, puis reviens ici. C'est à faire une seule fois.")
-    MainButton("Autoriser") {
+    Text(tr(R.string.to_show_only_your_stl_and_3mf_files_the_app))
+    Muted(tr(R.string.android_opens_its_settings_turn_on_the))
+    MainButton(tr(R.string.allow)) {
         try {
             settings.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.fromParts("package", context.packageName, null)))
         } catch (_: ActivityNotFoundException) {
@@ -118,7 +119,7 @@ private fun FileRow(file: PhoneFile, enabled: Boolean, onClick: () -> Unit) = Ro
 ) {
     Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
         Text(file.file.nameWithoutExtension, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Muted("${file.kind} · ${megabytes(file.size)} · ${SimpleDateFormat("d MMMM yyyy", Locale.FRANCE).format(Date(file.modified))}")
-        Muted("Dossier ${file.folder}")
+        Muted("${file.kind} · ${megabytes(file.size)} · ${SimpleDateFormat("d MMMM yyyy", Language.current.locale).format(Date(file.modified))}")
+        Muted(tr(R.string.folder, file.folder))
     }
 }

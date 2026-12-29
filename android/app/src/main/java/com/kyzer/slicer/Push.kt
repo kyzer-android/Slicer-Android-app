@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import androidx.core.app.NotificationCompat
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -18,7 +19,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 class MonElegoo : Application() {
     override fun onCreate() {
         super.onCreate()
+        Language.load(this)
         Push.init(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        Language.load(this)
+        Push.name(this)
     }
 }
 
@@ -35,12 +43,17 @@ object Push {
     var built = false
         private set
 
-    fun init(context: Context) {
+    /** Le nom des notifications dans les réglages d'Android, à redonner quand la langue change. */
+    fun name(context: Context) {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Impressions", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Fin d'impression, bobine vide ou panne"
+            NotificationChannel(CHANNEL, tr(R.string.prints), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = tr(R.string.print_finished_empty_spool_or_fault)
             },
         )
+    }
+
+    fun init(context: Context) {
+        name(context)
         if (BuildConfig.FB_APP_ID.isEmpty()) return
         FirebaseApp.initializeApp(
             context,

@@ -41,15 +41,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyzer.slicer.Language
 import com.kyzer.slicer.R
 import com.kyzer.slicer.Reprint
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.HistoryEntry
 import com.kyzer.slicer.net.PrinterFile
+import com.kyzer.slicer.tr
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @Composable
 fun FilesScreen(ui: Ui, model: SlicerViewModel) {
@@ -57,13 +58,13 @@ fun FilesScreen(ui: Ui, model: SlicerViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 12.dp), Arrangement.spacedBy(12.dp)) {
         // Toucher un onglet relit aussi la liste sur l'imprimante.
-        Choices(listOf(0 to "Sur l'imprimante", 1 to "Historique"), tab) { tab = it; model.refreshFiles() }
+        Choices(listOf(0 to tr(R.string.on_the_printer), 1 to tr(R.string.history)), tab) { tab = it; model.refreshFiles() }
         val files = ui.files
         val history = ui.history
         when {
-            (if (tab == 0) files else history) == null -> Muted(if (ui.serverError != null || ui.status?.online == false) "Imprimante non connectée." else "Lecture…")
-            tab == 0 && files.isNullOrEmpty() -> Muted("Aucun fichier dans la mémoire de l'imprimante.")
-            tab == 1 && history.isNullOrEmpty() -> Muted("Aucune impression dans l'historique.")
+            (if (tab == 0) files else history) == null -> Muted(if (ui.serverError != null || ui.status?.online == false) tr(R.string.printer_not_connected) else tr(R.string.loading))
+            tab == 0 && files.isNullOrEmpty() -> Muted(tr(R.string.no_files_in_the_printers_memory))
+            tab == 1 && history.isNullOrEmpty() -> Muted(tr(R.string.no_prints_in_the_history))
             tab == 0 -> LazyVerticalGrid(
                 GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -93,14 +94,14 @@ private fun FileTile(file: PrinterFile, ui: Ui, model: SlicerViewModel) =
                 }
             }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                TextButton({ model.prepareReprint(file) }, enabled = ui.busy == null && ui.status?.idle == true) { Text("Imprimer") }
+                TextButton({ model.prepareReprint(file) }, enabled = ui.busy == null && ui.status?.idle == true) { Text(tr(R.string.print)) }
                 IconButton({ deleting = true }, enabled = ui.busy == null) {
-                    Icon(painterResource(R.drawable.ic_trash), "Supprimer ${file.name.removeSuffix(".gcode")}", Modifier.size(20.dp), tint = Palette.Muted)
+                    Icon(painterResource(R.drawable.ic_trash), tr(R.string.delete_2, file.name.removeSuffix(".gcode")), Modifier.size(20.dp), tint = Palette.Muted)
                 }
             }
         }
         if (deleting) {
-            ConfirmDialog("Supprimer ce fichier ?", "« ${file.name} » sera effacé de l'imprimante.", "Supprimer", { deleting = false }) { model.deleteFile(file) }
+            ConfirmDialog(tr(R.string.delete_this_file), tr(R.string.will_be_deleted_from_the_printer, file.name), tr(R.string.delete), { deleting = false }) { model.deleteFile(file) }
         }
     }
 
@@ -111,7 +112,7 @@ private fun HistoryTile(entry: HistoryEntry, ui: Ui, model: SlicerViewModel) =
         Row(Modifier.padding(10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Box(
                 Modifier.size(78.dp).clip(MaterialTheme.shapes.medium)
-                    .clickable(entry.video != null && ui.busy == null, "Lire la vidéo de $name", Role.Button) { model.openVideo(entry) },
+                    .clickable(entry.video != null && ui.busy == null, tr(R.string.play_the_video_of, name), Role.Button) { model.openVideo(entry) },
             ) {
                 Piece(
                     filePicture(model, entry.filename, ui.files?.firstOrNull { it.name == entry.filename }?.created),
@@ -121,7 +122,7 @@ private fun HistoryTile(entry: HistoryEntry, ui: Ui, model: SlicerViewModel) =
                     Box(
                         Modifier.align(Alignment.BottomStart).padding(4.dp).size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)),
                         Alignment.Center,
-                    ) { Icon(painterResource(R.drawable.ic_play), "Lire la vidéo de $name", Modifier.size(14.dp), tint = Color.White) }
+                    ) { Icon(painterResource(R.drawable.ic_play), tr(R.string.play_the_video_of, name), Modifier.size(14.dp), tint = Color.White) }
                     entry.videoSeconds?.let {
                         Text(
                             clock(it),
@@ -134,28 +135,28 @@ private fun HistoryTile(entry: HistoryEntry, ui: Ui, model: SlicerViewModel) =
             }
             Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                 Text(name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Muted(entry.begin?.let { SimpleDateFormat("d MMMM, HH:mm", Locale.FRANCE).format(Date(it * 1000)) } ?: "Date inconnue")
+                Muted(entry.begin?.let { SimpleDateFormat("d MMMM, HH:mm", Language.current.locale).format(Date(it * 1000)) } ?: tr(R.string.unknown_date))
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                     Text(
                         entry.result, style = MaterialTheme.typography.bodyMedium,
-                        color = when (entry.result) {
-                            "Terminée" -> Palette.GreenText
-                            "Interrompue" -> Palette.RedText
+                        color = when (entry.outcome) {
+                            "done" -> Palette.GreenText
+                            "stopped" -> Palette.RedText
                             else -> Palette.Muted
                         },
                     )
                     Muted(videoText(entry))
                 }
-                if (entry.toRender != null) TextButton({ model.renderVideo(entry) }, enabled = ui.busy == null) { Text("Créer la vidéo") }
+                if (entry.toRender != null) TextButton({ model.renderVideo(entry) }, enabled = ui.busy == null) { Text(tr(R.string.create_the_video)) }
             }
         }
     }
 
 fun videoText(entry: HistoryEntry): String = when (entry.timelapse) {
-    "ready" -> "Vidéo" + (entry.videoBytes?.let { " · ${megabytes(it)}" } ?: "")
-    "to_render" -> "Vidéo à créer"
-    "failed" -> "Vidéo ratée"
-    else -> "Pas de vidéo"
+    "ready" -> tr(R.string.video) + (entry.videoBytes?.let { " · ${megabytes(it)}" } ?: "")
+    "to_render" -> tr(R.string.video_to_create)
+    "failed" -> tr(R.string.video_failed)
+    else -> tr(R.string.no_video)
 }
 
 /** Relancer un fichier déjà tranché : on associe seulement les bobines. */
@@ -166,23 +167,23 @@ private fun ReprintPage(r: Reprint, ui: Ui, model: SlicerViewModel) = Page {
     val complete = r.trays.isEmpty() || r.file.colours.all { c -> r.trays.any { it.id == r.chosen[c.slot] && it.loaded } }
     val picture = filePicture(model, r.file.name, r.file.created)
     PieceSection(
-        picture, r.file.name.removeSuffix(".gcode"), "Déjà tranché, sur l'imprimante",
+        picture, r.file.name.removeSuffix(".gcode"), tr(R.string.already_sliced_on_the_printer),
         r.file.seconds, r.file.grams, r.file.layers, onClose = { model.editReprint { null } }, onView = { model.viewFile(r.file.name, picture) },
     )
-    Section(if (r.file.colours.size > 1) "Bobines" else "Bobine") {
+    Section(if (r.file.colours.size > 1) tr(R.string.spools) else tr(R.string.spool_3)) {
         r.file.colours.forEach { colour ->
             TrayRow(
-                "${if (r.file.colours.size > 1) "Couleur ${colour.slot + 1} · tranchée" else "Tranchée"} pour du ${colour.material.ifEmpty { "filament inconnu" }}",
+                tr(R.string.for_word, if (r.file.colours.size > 1) tr(R.string.color_sliced, colour.slot + 1) else tr(R.string.sliced), colour.material.ifEmpty { tr(R.string.unknown_filament) }),
                 colour.colour.ifEmpty { null }, r.trays.firstOrNull { it.id == r.chosen[colour.slot] },
             ) { picking = colour.slot }
         }
     }
-    Section("Options") {
+    Section(tr(R.string.options)) {
         PlateChoice(r.textured) { value -> model.editReprint { it.copy(textured = value) } }
-        SwitchRow("Timelapse", r.timelapse) { value -> model.editReprint { it.copy(timelapse = value) } }
+        SwitchRow(tr(R.string.timelapse), r.timelapse) { value -> model.editReprint { it.copy(timelapse = value) } }
     }
     val connected = present(ui.status)
-    MainButton("Imprimer", complete && connected && ui.busy == null) { confirm = true }
+    MainButton(tr(R.string.print), complete && connected && ui.busy == null) { confirm = true }
     if (confirm && connected) LaunchDialog(r.file.seconds, r.file.grams, r.textured, r.direct, ui, { confirm = false }) { model.startReprint() }
     picking?.let { slot ->
         val material = r.file.colours.firstOrNull { it.slot == slot }?.material.orEmpty()

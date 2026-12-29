@@ -14,6 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .printer import Printer
+from .words import tr
 
 LOG = logging.getLogger("alerts")
 
@@ -117,26 +118,26 @@ class Alerts:
             return  # exprès, depuis l'appli ou l'écran de la machine
         if complete:
             self.on_complete(current.filename)
-            self._send("Impression terminée", f"« {current.name} » est prête.")
+            self._send(tr("Impression terminée"), tr("« {1} » est prête.", current.name))
         else:
-            self._send("Impression arrêtée", f"« {current.name} » n'est plus en cours, elle en était à {current.progress} %.")
+            self._send(tr("Impression arrêtée"), tr("« {1} » n'est plus en cours, elle en était à {2} %.", current.name, current.progress))
 
     def _silent(self, current: Print, now: float) -> None:
         current.silent_since = current.silent_since or now
         if now - current.silent_since >= SILENCE and "silence" not in current.told:
             current.told["silence"] = now
-            self._send("Imprimante injoignable", f"Elle ne répond plus depuis 5 minutes, pendant « {current.name} ».")
+            self._send(tr("Imprimante injoignable"), tr("Elle ne répond plus depuis 5 minutes, pendant « {1} ».", current.name))
 
     def _problems(self, current: Print, status: dict[str, Any], step: Any, now: float) -> None:
         found: dict[Any, tuple[str, str]] = {}
         faults = {fault["code"]: fault["message"] for fault in status["faults"]}
         if step == EMPTY or any(code in faults for code in EMPTY_CODES):
             found["empty"] = (
-                "Bobine vide", f"« {current.name} » est en pause. Recharge la bobine au même emplacement, puis touche Reprendre.")
+                tr("Bobine vide"), tr("« {1} » est en pause. Recharge la bobine au même emplacement, puis touche Reprendre.", current.name))
         for code, message in faults.items():
             # Reprendre sur une bobine encore vide donne aussi une erreur système.
             if code not in EMPTY_CODES and not (code == SYSTEM_ERROR and ("empty" in found or "empty" in current.told)):
-                found[code] = ("Problème d'impression", f"{message} (code {code})")
+                found[code] = (tr("Problème d'impression"), tr("{1} (code {2})", message, code))
         for key, (title, text) in found.items():
             if key not in current.told:
                 self._send(title, text)

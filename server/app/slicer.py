@@ -33,6 +33,7 @@ from .errors import AppError
 from .presets import PresetStore
 from .printer import DIRECT_TRAY
 from .store import Store
+from .words import freeze, thaw, tr
 
 LOG = logging.getLogger("slicer")
 
@@ -55,16 +56,16 @@ VERIFIED = (
 
 # Erreurs du slicer les plus probables, en clair.
 REASONS = {
-    "no object fully inside": "la pièce est trop grande ou mal placée pour le plateau de 256 × 256 mm",
-    "over the boundary": "la pièce dépasse du plateau de 256 × 256 mm",
-    "conflicts": "deux pièces, ou une pièce et la tour de purge, se touchent",
-    "temperature difference": "les températures de ces filaments sont trop différentes",
-    "compatible with the plate type": "ce filament ne va pas avec cette face du plateau",
-    "incorrect slicing parameters": "un réglage du projet est refusé par le slicer",
-    "Spiral Vase": "un réglage ne va pas avec le mode vase",
-    "Out of memory": "le modèle est trop détaillé pour la mémoire du serveur",
-    "Triangle count": "le modèle est trop détaillé",
-    "can not be parsed": "le fichier est illisible",
+    "no object fully inside": tr("la pièce est trop grande ou mal placée pour le plateau de 256 × 256 mm"),
+    "over the boundary": tr("la pièce dépasse du plateau de 256 × 256 mm"),
+    "conflicts": tr("deux pièces, ou une pièce et la tour de purge, se touchent"),
+    "temperature difference": tr("les températures de ces filaments sont trop différentes"),
+    "compatible with the plate type": tr("ce filament ne va pas avec cette face du plateau"),
+    "incorrect slicing parameters": tr("un réglage du projet est refusé par le slicer"),
+    "Spiral Vase": tr("un réglage ne va pas avec le mode vase"),
+    "Out of memory": tr("le modèle est trop détaillé pour la mémoire du serveur"),
+    "Triangle count": tr("le modèle est trop détaillé"),
+    "can not be parsed": tr("le fichier est illisible"),
 }
 
 
@@ -112,7 +113,7 @@ class JobStore:
         self._lock = threading.Lock()
         for job in self.list_jobs():
             if job["state"] in ("queued", "running"):
-                self._update(job["id"], state="failed", error="Serveur redémarré pendant le tranchage")
+                self._update(job["id"], state="failed", error=tr("Serveur redémarré pendant le tranchage"))
         threading.Thread(target=self._work, name="slicer", daemon=True).start()
 
     @property
@@ -124,7 +125,7 @@ class JobStore:
     def add_model(self, filename: str, stream: BinaryIO) -> dict[str, Any]:
         suffix = Path(filename).suffix.lower()
         if suffix not in (".stl", ".3mf"):
-            raise AppError("Seuls les fichiers STL et 3MF sont acceptés", 415)
+            raise AppError(tr("Seuls les fichiers STL et 3MF sont acceptés"), 415)
         model_id = _new_id()
         folder = self.models / model_id
         folder.mkdir()
@@ -135,7 +136,7 @@ class JobStore:
                 while chunk := stream.read(1024 * 1024):
                     size += len(chunk)
                     if size > limit:
-                        raise AppError(f"Fichier trop gros ({self.settings.max_upload_mb} Mo maximum)", 413)
+                        raise AppError(tr("Fichier trop gros ({1} Mo maximum)", self.settings.max_upload_mb), 413)
                     out.write(chunk)
             if suffix == ".3mf":
                 info = project3mf.inspect(
@@ -157,11 +158,11 @@ class JobStore:
         count = int.from_bytes(head[80:84], "little") if len(head) == 84 else 0
         binary = count > 0 and size >= 84 + 50 * count
         if not binary and not head.lstrip().startswith(b"solid"):
-            raise AppError("Ce fichier n'est pas un STL valide", 422)
+            raise AppError(tr("Ce fichier n'est pas un STL valide"), 422)
         return {"kind": "stl", "title": "", "plates": 1, "filaments": []}
 
     def model(self, model_id: str) -> tuple[dict[str, Any], Path]:
-        info = self._load(self.models, model_id, "Modèle", "info.json")
+        info = self._load(self.models, model_id, tr("Modèle introuvable"), "info.json")
         return info, self.models / model_id / f"model.{info['kind']}"
 
     def model_preview(self, model_id: str, plate_index: int, colour: str = "") -> bytes:
@@ -170,7 +171,7 @@ class JobStore:
         try:
             return self._picture(info, path, plate_index, colour, PREVIEW_SIZE)
         except (AppError, ValueError):
-            raise AppError("Pas d'aperçu pour ce modèle", 404) from None
+            raise AppError(tr("Pas d'aperçu pour ce modèle"), 404) from None
 
     def _picture(self, info: dict[str, Any], path: Path, plate_index: int, colour: str, size: int) -> bytes:
         """Celle du projet, faite par son créateur. Un STL n'en a jamais, un 3MF parfois pas."""
@@ -184,7 +185,7 @@ class JobStore:
             return mesh.from_project(path, plate_index) if info["kind"] == "3mf" else mesh.from_stl(path)
         except (ValueError, KeyError, zipfile.BadZipFile, ElementTree.ParseError):
             LOG.warning("forme illisible : %s", path, exc_info=True)
-            raise AppError("Cette pièce ne peut pas être affichée en 3D", 422) from None
+            raise AppError(tr("Cette pièce ne peut pas être affichée en 3D"), 422) from None
 
     def conversion(
         self, model_id: str, material: str, firmness: str = "normal", plate_index: int = 1, process: str | None = None,
@@ -194,14 +195,14 @@ class JobStore:
         info, path = self.model(model_id)
         if info["kind"] == "3mf":
             if not 1 <= plate_index <= info["plates"]:
-                raise AppError(f"Ce projet contient {info['plates']} plateau(x)")
+                raise AppError(tr("Ce projet contient {1} plateau(x)", info["plates"]))
             before, size = project3mf.effective(path, self.presets, self.settings.printer_model, plate_index)
             used = info["used_filaments"][plate_index - 1]
             planned = {conversion.family(f["material"]) for f in info["filaments"] if f["slot"] in used}
             source = planned.pop() if len(planned) == 1 else ""  # matières mélangées : on n'efface rien
         else:
             if not process:
-                raise AppError("Choisis un profil d'impression pour ce STL")
+                raise AppError(tr("Choisis un profil d'impression pour ce STL"))
             before, size, source = self.presets.require("process", process), shape.of_stl(path, orient), ""
         bed = bambu.bed(self.presets.resolve("machine", self.settings.machine))
         standard = self.presets.closest_process(str(before.get("layer_height") or "0.2")) if source else None
@@ -216,16 +217,16 @@ class JobStore:
             self.presets.require("filament", name)
         if info["kind"] == "3mf":
             if len(filaments) != len(info["filaments"]):
-                raise AppError(f"Il faut choisir {len(info['filaments'])} filament(s), un par couleur")
+                raise AppError(tr("Il faut choisir {1} filament(s), un par couleur", len(info["filaments"])))
             if request.get("process") or request.get("overrides"):
-                raise AppError("Un projet 3MF garde ses propres réglages d'impression")
+                raise AppError(tr("Un projet 3MF garde ses propres réglages d'impression"))
             if not 1 <= request["plate_index"] <= info["plates"]:
-                raise AppError(f"Ce projet contient {info['plates']} plateau(x)")
+                raise AppError(tr("Ce projet contient {1} plateau(x)", info["plates"]))
         else:
             if len(filaments) != 1:
-                raise AppError("Un STL s'imprime avec un seul filament")
+                raise AppError(tr("Un STL s'imprime avec un seul filament"))
             if not request.get("process"):
-                raise AppError("Choisis un profil d'impression pour ce STL")
+                raise AppError(tr("Choisis un profil d'impression pour ce STL"))
             self.presets.require("process", request["process"])
             self._overrides(request.get("overrides") or {})
         if wanted := request.get("conversion"):
@@ -254,21 +255,21 @@ class JobStore:
                 out["enable_support"] = "1" if value else "0"
                 continue
             if key not in OVERRIDES:
-                raise AppError(f"Réglage non modifiable : {key}")
+                raise AppError(tr("Réglage non modifiable : {1}", key))
             setting, pattern, template = OVERRIDES[key]
             if not pattern.fullmatch(str(value)):
-                raise AppError(f"Valeur refusée pour {key} : {value}")
+                raise AppError(tr("Valeur refusée pour {1} : {2}", key, value))
             out[setting] = template.format(value)
         return out
 
     def job(self, job_id: str) -> dict[str, Any]:
-        return self._load(self.jobs, job_id, "Tranchage", "job.json")
+        return self._load(self.jobs, job_id, tr("Tranchage introuvable"), "job.json")
 
     def list_jobs(self) -> list[dict[str, Any]]:
         found = []
         for path in self.jobs.glob("*/job.json"):
             try:
-                found.append(json.loads(path.read_text(encoding="utf-8")))
+                found.append(thaw(json.loads(path.read_text(encoding="utf-8"))))
             except (OSError, ValueError):
                 continue
         return sorted(found, key=lambda j: j["created"], reverse=True)
@@ -277,19 +278,19 @@ class JobStore:
         job = self.job(job_id)
         path = self.jobs / job_id / "result.gcode"
         if job["state"] != "done" or not path.is_file():
-            raise AppError("Le G-code n'est pas prêt", 409)
+            raise AppError(tr("Le G-code n'est pas prêt"), 409)
         return path, job
 
     def thumbnail(self, job_id: str) -> Path:
         self.job(job_id)
         path = self.jobs / job_id / "thumbnail.png"
         if not path.is_file():
-            raise AppError("Pas d'aperçu pour ce tranchage", 404)
+            raise AppError(tr("Pas d'aperçu pour ce tranchage"), 404)
         return path
 
     def delete_job(self, job_id: str) -> None:
         if self.job(job_id)["state"] == "running":
-            raise AppError("Ce tranchage est en cours", 409)
+            raise AppError(tr("Ce tranchage est en cours"), 409)
         shutil.rmtree(self.jobs / job_id, ignore_errors=True)
 
     # ── Vue 3D ──────────────────────────────────────────────────────────────
@@ -365,10 +366,10 @@ class JobStore:
                 result = self._slice(job)
                 self._update(job_id, state="done", finished=int(time.time()), **result)
             except AppError as err:
-                self._update(job_id, state="failed", error=str(err))
+                self._update(job_id, state="failed", error=err.message)
             except Exception:
                 LOG.exception("tranchage %s", job_id)
-                self._update(job_id, state="failed", error="Erreur interne, voir le journal du serveur")
+                self._update(job_id, state="failed", error=tr("Erreur interne, voir le journal du serveur"))
 
     def _slice(self, job: dict[str, Any]) -> dict[str, Any]:
         request = job["request"]
@@ -404,7 +405,7 @@ class JobStore:
             self._run(args, work)
             produced = sorted(out.glob("*.gcode"))
             if not produced:
-                raise AppError("Le slicer n'a produit aucun G-code : " + self._reason(out))
+                raise AppError(tr("Le slicer n'a produit aucun G-code : {1}", self._reason(out)))
             shutil.move(produced[0], result)
             final = read_config(result)
             tools = read_tools(result)
@@ -412,16 +413,16 @@ class JobStore:
                 break
             LOG.warning("tour de purge oubliée par le slicer, on recommence")
         else:
-            raise AppError("Le slicer oublie la tour de purge de cette pièce multicolore. Réessaie.")
+            raise AppError(tr("Le slicer oublie la tour de purge de cette pièce multicolore. Réessaie."))
         if direct:
             if tools != [0]:
-                raise AppError("Le slicer a gardé plusieurs couleurs dans cette pièce : elle ne peut pas s'imprimer en TPU.")
+                raise AppError(tr("Le slicer a gardé plusieurs couleurs dans cette pièce : elle ne peut pas s'imprimer en TPU."))
             if not forget_canvas(result):
-                raise AppError("Départ du G-code inattendu : la bobine directe n'a pas pu être préparée")
+                raise AppError(tr("Départ du G-code inattendu : la bobine directe n'a pas pu être préparée"))
         warnings = notes + self._verify(expected, final, len(tools))
         warnings += self._embed_preview(folder, result, info, model, plate_index, filaments[0], request)
         if not level_part_every_time(result):
-            warnings.append("La zone de la pièce ne sera pas nivelée : lignes de nivellement introuvables dans le G-code")
+            warnings.append(tr("La zone de la pièce ne sera pas nivelée : lignes de nivellement introuvables dans le G-code"))
         self._keep_shape(folder, info, model, plate_index, request)
         stats = read_stats(result, len(filaments))
         shutil.rmtree(work, ignore_errors=True)
@@ -468,7 +469,7 @@ class JobStore:
             try:
                 code = proc.wait(timeout=self.settings.slice_timeout_s)
             except subprocess.TimeoutExpired:
-                raise AppError("Tranchage trop long, abandonné") from None
+                raise AppError(tr("Tranchage trop long, abandonné")) from None
             finally:
                 # xvfb-run et le slicer partagent le groupe : rien ne reste derrière.
                 try:
@@ -477,7 +478,7 @@ class JobStore:
                     pass
                 proc.wait()
         if code != 0:
-            raise AppError("Le slicer a échoué : " + self._reason(work / "out", code))
+            raise AppError(tr("Le slicer a échoué : {1}", self._reason(work / "out", code)))
 
     @staticmethod
     def _reason(out: Path, code: int | None = None) -> str:
@@ -485,10 +486,10 @@ class JobStore:
             text = json.loads((out / "result.json").read_text(encoding="utf-8")).get("error_string")
         except (OSError, ValueError):
             text = None
-        for english, french in REASONS.items():
-            if text and english in text:
-                return french
-        return text or (f"code {code}" if code is not None else "raison inconnue")
+        for told, meaning in REASONS.items():
+            if text and told in text:
+                return meaning
+        return text or (tr("code {1}", code) if code is not None else tr("raison inconnue"))
 
     def _verify(self, expected: dict[str, Any], final: dict[str, str], slots: int) -> list[str]:
         """Compare le G-code à ce qui a été demandé.
@@ -496,11 +497,11 @@ class JobStore:
         Une mauvaise machine bloque : ce G-code pourrait abîmer l'imprimante.
         """
         if final.get("printer_model") != self.settings.printer_model:
-            raise AppError(f"G-code produit pour {final.get('printer_model')}, refusé")
+            raise AppError(tr("G-code produit pour {1}, refusé", final.get("printer_model")))
         # Avec un seul filament, le slicer retire la tour de purge : c'est normal.
         checked = VERIFIED if slots > 1 else [k for k in VERIFIED if k != "enable_prime_tower"]
         return [
-            f"{key} : {expected[key]} demandé, {final[key]} dans le G-code"
+            tr("{1} : {2} demandé, {3} dans le G-code", key, expected[key], final[key])
             for key in checked
             if isinstance(expected.get(key), str) and key in final and final[key] != expected[key]
         ]
@@ -517,7 +518,7 @@ class JobStore:
             thumbnail.embed(gcode, png)
         except Exception:  # un aperçu ne doit jamais faire échouer un tranchage
             LOG.exception("aperçu de %s", model)
-            return ["Pas d'aperçu dans le G-code"]
+            return [tr("Pas d'aperçu dans le G-code")]
         return []
 
     # ── Fichiers ────────────────────────────────────────────────────────────
@@ -529,19 +530,19 @@ class JobStore:
         tmp.replace(path)
 
     @staticmethod
-    def _load(root: Path, item_id: str, label: str, name: str) -> dict[str, Any]:
+    def _load(root: Path, item_id: str, missing: str, name: str) -> dict[str, Any]:
         if ID_RE.fullmatch(item_id):
             try:
-                return json.loads((root / item_id / name).read_text(encoding="utf-8"))
+                return thaw(json.loads((root / item_id / name).read_text(encoding="utf-8")))
             except (OSError, ValueError):
                 pass
-        raise AppError(f"{label} introuvable", 404)
+        raise AppError(missing, 404)
 
     def _update(self, job_id: str, **changes: Any) -> None:
         with self._lock:
             path = self.jobs / job_id / "job.json"
             if path.is_file():
-                self._write(path, {**json.loads(path.read_text(encoding="utf-8")), **changes})
+                self._write(path, {**json.loads(path.read_text(encoding="utf-8")), **freeze(changes)})
 
     def _prune(self, root: Path) -> None:
         """Garde les plus récents, sans toucher à ce qui sert encore."""

@@ -41,6 +41,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.kyzer.slicer.R
 import com.kyzer.slicer.net.Api
 import com.kyzer.slicer.net.ApiError
+import com.kyzer.slicer.tr
 import kotlinx.coroutines.delay
 
 private const val RETRY_MS = 5_000L
@@ -84,20 +85,20 @@ fun CameraTile(api: Api?, shown: Boolean, onShow: (Boolean) -> Unit) {
         Alignment.Center,
     ) {
         if (picture == null) {
-            Text(error ?: "Ouverture de la caméra…", Modifier.padding(horizontal = 48.dp), color = Palette.Muted, textAlign = TextAlign.Center)
+            Text(error ?: tr(R.string.opening_the_camera), Modifier.padding(horizontal = 48.dp), color = Palette.Muted, textAlign = TextAlign.Center)
         } else {
             Image(
-                picture.asImageBitmap(), contentDescription = "Vue de la caméra. Toucher pour agrandir.",
+                picture.asImageBitmap(), contentDescription = tr(R.string.camera_view_tap_to_enlarge),
                 Modifier.fillMaxSize().clickable { full = true },
             )
         }
-        CloseButton("Masquer la caméra", Modifier.align(Alignment.TopEnd)) { onShow(false) }
+        CloseButton(tr(R.string.hide_the_camera), Modifier.align(Alignment.TopEnd)) { onShow(false) }
     }
     if (full && picture != null) {
         Dialog({ full = false }, DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().background(Color.Black).clickable { full = false }, Alignment.Center) {
                 Image(
-                    picture.asImageBitmap(), contentDescription = "Vue de la caméra en grand. Toucher pour fermer.",
+                    picture.asImageBitmap(), contentDescription = tr(R.string.full_screen_camera_view_tap_to_close),
                     Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
                 )
             }
@@ -113,6 +114,6 @@ private fun CameraLine(onShow: () -> Unit) = Row(
     verticalAlignment = Alignment.CenterVertically,
 ) {
     Icon(painterResource(R.drawable.ic_monitor), contentDescription = null, Modifier.size(22.dp), tint = Palette.Muted)
-    Text("Caméra", Modifier.weight(1f))
-    Text("Afficher", color = Palette.AccentText, fontWeight = FontWeight.Medium)
+    Text(tr(R.string.camera), Modifier.weight(1f))
+    Text(tr(R.string.show), color = Palette.AccentText, fontWeight = FontWeight.Medium)
 }

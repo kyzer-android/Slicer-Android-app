@@ -6,9 +6,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Before
 import org.junit.Test
 
 class FavouritesTest {
+    @Before
+    fun french() = Texts.speak(Language.French)
+
     private val vase = "https://makerworld.com/fr/models/2593518-modern-ribbed-planter-vase?from=search#profileId-1"
     private val support = "https://www.nexprint.com/models/G7901686"
 

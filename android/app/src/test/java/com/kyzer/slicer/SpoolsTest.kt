@@ -7,9 +7,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class SpoolsTest {
+    @Before
+    fun french() = Texts.speak(Language.French)
+
     private val catalogue = readCatalogue(JSONObject("""{"brands":["ELEGOO","Generic"],"colours":["#FFFFFF","#F72221"],"materials":[
         {"name":"PLA","material":"PLA","elegoo":true,"presets":{"ELEGOO":"Elegoo PLA @ECC2","Generic":null}},
         {"name":"PLA Matte","material":"PLA","elegoo":true,"presets":{}},

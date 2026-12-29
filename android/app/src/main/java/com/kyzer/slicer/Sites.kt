@@ -1,6 +1,7 @@
 package com.kyzer.slicer
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import com.kyzer.slicer.net.ApiError
 import java.io.File
 import java.io.IOException
@@ -9,11 +10,13 @@ import java.net.URLDecoder
 import java.util.zip.ZipFile
 
 /** Les sites de modèles ouverts dans l'appli. C'est l'utilisateur qui y navigue : rien n'y est automatisé. */
-enum class Site(val label: String, val home: String, val detail: String, @DrawableRes val picture: Int, @DrawableRes val logo: Int) {
-    MakerWorld("MakerWorld", "https://makerworld.com/", "La communauté Bambu Lab", R.drawable.site_makerworld, R.drawable.logo_makerworld),
+enum class Site(val label: String, val home: String, @StringRes private val about: Int, @DrawableRes val picture: Int, @DrawableRes val logo: Int) {
+    MakerWorld("MakerWorld", "https://makerworld.com/", R.string.the_bambu_lab_community, R.drawable.site_makerworld, R.drawable.logo_makerworld),
 
     /** Le site de modèles d'Elegoo, dont il porte le logo. */
-    Nexprint("Nexprint", "https://www.nexprint.com/", "La communauté Elegoo", R.drawable.site_nexprint, R.drawable.logo_elegoo),
+    Nexprint("Nexprint", "https://www.nexprint.com/", R.string.the_elegoo_community, R.drawable.site_nexprint, R.drawable.logo_elegoo);
+
+    val detail get() = tr(about)
 }
 
 /** Le premier lien vers un de ces sites dans un texte partagé, comme « Regarde : https://makerworld.com/… ». */
@@ -133,12 +136,12 @@ fun extract(archive: File, model: String, folder: File, limit: Long = MAX_MODEL)
     val out = File(folder, safeName(model))
     try {
         ZipFile(archive).use { zip ->
-            val entry = zip.getEntry(model) ?: throw ApiError("Ce modèle n'est plus dans l'archive")
+            val entry = zip.getEntry(model) ?: throw ApiError(tr(R.string.this_model_is_no_longer_in_the_archive))
             zip.getInputStream(entry).use { input -> out.outputStream().use { copyLimited(input::read, it, limit) } }
         }
     } catch (_: IOException) {
         out.delete()
-        throw ApiError("Impossible de lire cette archive")
+        throw ApiError(tr(R.string.cant_read_this_archive))
     }
     return out
 }
@@ -154,7 +157,7 @@ fun copyLimited(read: (ByteArray) -> Int, out: OutputStream, limit: Long, onProg
         val n = read(buffer)
         if (n < 0) return
         total += n
-        if (total > limit) throw ApiError("Ce modèle est trop gros (300 Mo maximum)")
+        if (total > limit) throw ApiError(tr(R.string.this_model_is_too_big_300_mb_maximum))
         out.write(buffer, 0, n)
         onProgress(total)
     }

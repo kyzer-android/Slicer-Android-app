@@ -91,12 +91,12 @@ fun SpoolForm.withBrand(brand: String, catalogue: Catalogue): SpoolForm {
 }
 
 /** Le nom des couleurs proposées par l'imprimante. */
-private val ColourNames = mapOf(
-    "#FFFFFF" to "Blanc", "#FFF242" to "Jaune", "#DBF47A" to "Vert anis", "#09CC3A" to "Vert", "#077747" to "Vert foncé",
-    "#0B6283" to "Bleu pétrole", "#0BE2A0" to "Vert menthe", "#74D9F3" to "Bleu ciel", "#48A7FA" to "Bleu clair", "#2850DF" to "Bleu foncé",
-    "#433089" to "Violet foncé", "#A03BF7" to "Violet", "#F32FF8" to "Magenta", "#D4B1DD" to "Mauve", "#F95D77" to "Rose", "#F72221" to "Rouge",
-    "#7C4C00" to "Marron", "#F88D36" to "Orange", "#FCEBD7" to "Beige clair", "#D2C5A3" to "Beige", "#AF7832" to "Bronze",
-    "#898989" to "Gris", "#BCBCBC" to "Gris clair", "#000000" to "Noir",
+private val ColourNames get() = mapOf(
+    "#FFFFFF" to tr(R.string.white), "#FFF242" to tr(R.string.yellow), "#DBF47A" to tr(R.string.lime_green), "#09CC3A" to tr(R.string.green), "#077747" to tr(R.string.dark_green),
+    "#0B6283" to tr(R.string.petrol_blue), "#0BE2A0" to tr(R.string.mint_green), "#74D9F3" to tr(R.string.sky_blue), "#48A7FA" to tr(R.string.light_blue), "#2850DF" to tr(R.string.dark_blue),
+    "#433089" to tr(R.string.dark_purple), "#A03BF7" to tr(R.string.purple), "#F32FF8" to tr(R.string.magenta), "#D4B1DD" to tr(R.string.mauve), "#F95D77" to tr(R.string.pink), "#F72221" to tr(R.string.red),
+    "#7C4C00" to tr(R.string.brown), "#F88D36" to tr(R.string.orange), "#FCEBD7" to tr(R.string.light_beige), "#D2C5A3" to tr(R.string.beige), "#AF7832" to tr(R.string.bronze),
+    "#898989" to tr(R.string.gray), "#BCBCBC" to tr(R.string.light_gray), "#000000" to tr(R.string.black),
 )
 
 /** Son nom si l'imprimante la propose, sinon son code ; null si elle n'est pas renseignée. */

@@ -38,18 +38,18 @@ class SiteDownloads(private val folder: File) {
         var address = url
         try {
             repeat(MAX_REDIRECTS) {
-                val target = address.toHttpUrlOrNull()?.takeIf { it.isHttps } ?: throw ApiError("Adresse de téléchargement refusée")
+                val target = address.toHttpUrlOrNull()?.takeIf { it.isHttps } ?: throw ApiError(tr(R.string.download_address_refused))
                 val request = Request.Builder().url(target).header("User-Agent", agent)
                 CookieManager.getInstance().getCookie(address)?.let { request.header("Cookie", it) }
                 page?.let { referer(it, address) }?.let { request.header("Referer", it) }
                 http.newCall(request.build()).execute().use { r ->
                     if (r.isRedirect) {
-                        address = r.header("Location")?.let(target::resolve)?.toString() ?: throw ApiError("Le site n'a pas donné le fichier")
+                        address = r.header("Location")?.let(target::resolve)?.toString() ?: throw ApiError(tr(R.string.the_site_didnt_provide_the_file))
                         return@repeat
                     }
-                    if (!r.isSuccessful) throw ApiError("Le site a refusé le téléchargement (erreur ${r.code})")
-                    val body = r.body ?: throw ApiError("Le site n'a pas donné le fichier")
-                    if (body.contentType()?.subtype == "html") throw ApiError("Le site a renvoyé une page au lieu du fichier. Vérifie que tu es connecté.")
+                    if (!r.isSuccessful) throw ApiError(tr(R.string.the_site_refused_the_download_error, r.code))
+                    val body = r.body ?: throw ApiError(tr(R.string.the_site_didnt_provide_the_file))
+                    if (body.contentType()?.subtype == "html") throw ApiError(tr(R.string.the_site_returned_a_page_instead_of_the_file))
                     val file = File(fresh(), downloadName(r.header("Content-Disposition") ?: announced, address))
                     val size = body.contentLength()
                     body.byteStream().use { input ->
@@ -62,9 +62,9 @@ class SiteDownloads(private val folder: File) {
                     return@withContext file
                 }
             }
-            throw ApiError("Le site n'a pas donné le fichier")
+            throw ApiError(tr(R.string.the_site_didnt_provide_the_file))
         } catch (_: IOException) {
-            throw ApiError("Le téléchargement a échoué. Vérifie la connexion, puis réessaie.")
+            throw ApiError(tr(R.string.the_download_failed_check_the_connection))
         }
     }
 
@@ -113,7 +113,7 @@ class SiteDownloads(private val folder: File) {
             try {
                 file = File(fresh(), safeName(name)).also { out = it.outputStream() }
             } catch (_: IOException) {
-                stop("Impossible d'enregistrer sur le téléphone")
+                stop(tr(R.string.cant_save_to_the_phone))
             }
         }
 
@@ -125,12 +125,12 @@ class SiteDownloads(private val folder: File) {
             try {
                 val bytes = Base64.decode(data, Base64.DEFAULT)
                 total += bytes.size
-                if (total > MAX_MODEL) return stop("Ce modèle est trop gros (300 Mo maximum)")
+                if (total > MAX_MODEL) return stop(tr(R.string.this_model_is_too_big_300_mb_maximum))
                 target.write(bytes)
             } catch (_: IOException) {
-                stop("Impossible d'enregistrer sur le téléphone")
+                stop(tr(R.string.cant_save_to_the_phone))
             } catch (_: IllegalArgumentException) {
-                stop("Le fichier donné par le site est illisible")
+                stop(tr(R.string.the_file_provided_by_the_site_cant_be_read))
             }
         }
 
@@ -146,7 +146,7 @@ class SiteDownloads(private val folder: File) {
         @JavascriptInterface
         @Synchronized
         fun fail(given: String) {
-            if (given == token) stop("Le site n'a pas donné le fichier. Réessaie, ou télécharge-le avec ton navigateur puis partage-le ici.")
+            if (given == token) stop(tr(R.string.the_site_didnt_provide_the_file_try_again_or))
         }
 
         private fun stop(message: String) {

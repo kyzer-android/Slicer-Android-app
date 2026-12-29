@@ -2,6 +2,8 @@ package com.kyzer.slicer.net
 
 import com.kyzer.slicer.Favourite
 import com.kyzer.slicer.Folder
+import com.kyzer.slicer.R
+import com.kyzer.slicer.tr
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -21,7 +23,7 @@ data class Tray(
     /** Reliée à la tête sans passer par le CANVAS, pour le TPU. */
     val direct: Boolean = false,
 ) {
-    val title get() = if (loaded) listOf(brand, name.ifBlank { material }).filter { it.isNotBlank() }.joinToString(" ") else "Vide"
+    val title get() = if (loaded) listOf(brand, name.ifBlank { material }).filter { it.isNotBlank() }.joinToString(" ") else tr(R.string.empty)
 }
 
 /** Une matière que l'imprimante connaît, avec le profil de tranchage qui en découle pour chaque marque. */
@@ -192,7 +194,9 @@ data class HistoryEntry(
     val id: String,
     val filename: String,
     val begin: Long?,
+    /** Le résultat à afficher, et le même sans langue : « done », « stopped », ou vide. */
     val result: String,
+    val outcome: String,
     val timelapse: String,
     val video: String?,
     val toRender: String?,
@@ -393,6 +397,7 @@ fun readHistory(a: JSONArray) = a.items {
         filename = it.text("filename"),
         begin = it.number("begin")?.toLong(),
         result = it.text("result"),
+        outcome = it.text("outcome"),
         timelapse = it.text("timelapse_state"),
         video = it.textOrNull("timelapse"),
         toRender = it.textOrNull("timelapse_to_render"),

@@ -16,6 +16,7 @@ from typing import Any
 
 from .config import NOZZLES, Settings, machine_name
 from .errors import AppError
+from .words import FRENCH, tr
 
 HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252}[A-Za-z0-9])?")
 HOST_PORT = re.compile(HOST.pattern + r"(?::[0-9]{1,5})?")
@@ -80,13 +81,13 @@ class Store:
         serial = changes.get("printer_serial")
         nozzle = changes.get("nozzle")
         if host and not HOST.fullmatch(host):
-            raise AppError("Adresse de l'imprimante incorrecte : une IP comme 192.168.1.50 suffit")
+            raise AppError(tr("Adresse de l'imprimante incorrecte : une IP comme 192.168.1.50 suffit"))
         if serial and not SERIAL.fullmatch(serial):
-            raise AppError("Numéro de série incorrect")
+            raise AppError(tr("Numéro de série incorrect"))
         if changes.get("plug_host") and not HOST_PORT.fullmatch(changes["plug_host"]):
-            raise AppError("Adresse de Home Assistant incorrecte : une IP comme 192.168.1.20 suffit")
+            raise AppError(tr("Adresse de Home Assistant incorrecte : une IP comme 192.168.1.20 suffit"))
         if nozzle and nozzle not in NOZZLES:
-            raise AppError(f"La buse doit être parmi : {', '.join(NOZZLES)}")
+            raise AppError(tr("La buse doit être parmi : {1}", ", ".join(NOZZLES)))
         with self._lock:
             before, plug = self.current, self.plug
             # Une autre imprimante a forcément un autre numéro de série.
@@ -108,17 +109,25 @@ class Store:
         """Les jetons Firebase, du plus ancien au plus récent."""
         return list(self._data.get("devices", []))
 
-    def remember_device(self, token: str) -> None:
+    def device_language(self, token: str) -> str:
+        """Celle de l'appli sur ce téléphone. Avant l'anglais, elle n'était pas notée : c'était le français."""
+        return self._data.get("device_languages", {}).get(token, FRENCH)
+
+    def remember_device(self, token: str, language: str = FRENCH) -> None:
         with self._lock:
             known = self.devices
-            if token not in known:
-                self._data["devices"] = [*known, token][-MAX_DEVICES:]
+            if token not in known or self.device_language(token) != language:
+                kept = (known if token in known else [*known, token])[-MAX_DEVICES:]
+                self._data["devices"] = kept
+                spoken = {**self._data.get("device_languages", {}), token: language}
+                self._data["device_languages"] = {t: spoken[t] for t in kept if t in spoken}
                 self._save()
 
     def forget_device(self, token: str) -> None:
         with self._lock:
             if token in self.devices:
                 self._data["devices"] = [t for t in self.devices if t != token]
+                self._data.get("device_languages", {}).pop(token, None)
                 self._save()
 
     # ── Plateau ─────────────────────────────────────────────────────────────

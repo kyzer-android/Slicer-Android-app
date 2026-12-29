@@ -59,6 +59,7 @@ import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.follow
 import com.kyzer.slicer.modelKey
+import com.kyzer.slicer.tr
 
 /**
  * Le vrai site, dans l'appli. Un modèle téléchargé arrive directement sur l'écran d'impression.
@@ -97,7 +98,7 @@ fun BrowserScreen(browser: Browser, ui: Ui, snackbar: SnackbarHostState, model: 
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ web?.takeIf { it.canGoBack() }?.goBack() ?: model.leaveSite() }) {
-                    Icon(painterResource(R.drawable.ic_back), contentDescription = "Retour")
+                    Icon(painterResource(R.drawable.ic_back), contentDescription = tr(R.string.back))
                 }
                 Text(busy ?: browser.site.label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (key != null) {
@@ -111,16 +112,16 @@ fun BrowserScreen(browser: Browser, ui: Ui, snackbar: SnackbarHostState, model: 
                     }, enabled = busy == null) {
                         Icon(
                             painterResource(if (kept) R.drawable.ic_star_full else R.drawable.ic_star),
-                            contentDescription = if (kept) "Enlever des favoris" else "Ajouter aux favoris",
+                            contentDescription = if (kept) tr(R.string.remove_from_favorites) else tr(R.string.add_to_favorites),
                             tint = if (kept) Palette.AccentText else Palette.Text,
                         )
                     }
                 }
-                IconButton(model::openFavourites) { Icon(painterResource(R.drawable.ic_favourites), contentDescription = "Voir les favoris") }
+                IconButton(model::openFavourites) { Icon(painterResource(R.drawable.ic_favourites), contentDescription = tr(R.string.see_favorites)) }
                 IconButton({ web?.url?.let { openOutside(context, it) } }) {
-                    Icon(painterResource(R.drawable.ic_globe), contentDescription = "Ouvrir dans le navigateur")
+                    Icon(painterResource(R.drawable.ic_globe), contentDescription = tr(R.string.open_in_the_browser))
                 }
-                IconButton(model::closeSite) { Icon(painterResource(R.drawable.ic_close), contentDescription = "Fermer") }
+                IconButton(model::closeSite) { Icon(painterResource(R.drawable.ic_close), contentDescription = tr(R.string.close)) }
             }
             when {
                 busy != null -> LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.AccentBright, trackColor = Palette.Control)
@@ -207,18 +208,18 @@ private fun openOutside(context: Context, url: String) {
 @Composable
 private fun HandyDialog(format: String, context: Context, onDismiss: () -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Bambu Handy n'est pas nécessaire") },
+    title = { Text(tr(R.string.bambu_handy_isnt_needed)) },
     text = {
         Column {
-            Text("Touche la petite flèche à côté de ce bouton, puis « Télécharger 3MF » : le modèle s'ouvrira ici.")
-            Muted("Lien reçu : $format", Modifier.padding(top = 12.dp))
+            Text(tr(R.string.tap_the_small_arrow_next_to_this_button_then))
+            Muted(tr(R.string.link_received, format), Modifier.padding(top = 12.dp))
         }
     },
-    confirmButton = { TextButton(onDismiss) { Text("D'accord") } },
+    confirmButton = { TextButton(onDismiss) { Text(tr(R.string.ok)) } },
     dismissButton = {
         TextButton({
-            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Lien Bambu Handy", format))
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(tr(R.string.bambu_handy_link), format))
             onDismiss()
-        }) { Text("Copier le lien") }
+        }) { Text(tr(R.string.copy_the_link)) }
     },
 )

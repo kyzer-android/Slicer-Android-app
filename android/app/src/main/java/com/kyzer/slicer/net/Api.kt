@@ -5,6 +5,9 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import com.kyzer.slicer.Favourite
 import com.kyzer.slicer.Folder
+import com.kyzer.slicer.Language
+import com.kyzer.slicer.R
+import com.kyzer.slicer.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -33,7 +36,7 @@ import java.util.concurrent.TimeUnit
 
 /** Toutes les demandes au serveur. Chaque fonction lève [ApiError] avec un message à afficher. */
 class Api(val base: String, private val token: String) {
-    private val root: HttpUrl = base.toHttpUrlOrNull() ?: throw ApiError("Adresse du serveur incorrecte")
+    private val root: HttpUrl = base.toHttpUrlOrNull() ?: throw ApiError(tr(R.string.wrong_server_address))
 
     suspend fun status() = call(request("printer/status").build(), quick) { readStatus(JSONObject(it)) }
     suspend fun presets() = get("presets", ::readPresets)
@@ -207,7 +210,7 @@ class Api(val base: String, private val token: String) {
                     }
                 }
             }
-            throw ApiError("La caméra a coupé le flux")
+            throw ApiError(tr(R.string.the_camera_cut_the_stream))
         } finally {
             // Quitter l'écran libère la caméra côté serveur.
             call.cancel()
@@ -222,6 +225,8 @@ class Api(val base: String, private val token: String) {
             query.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
         return Request.Builder().url(url).header("Authorization", "Bearer $token")
+            // Le serveur répond dans cette langue, et y garde les notifications de ce téléphone.
+            .header("Accept-Language", Language.current.code)
     }
 
     private suspend fun <T> get(path: String, read: (JSONObject) -> T): T = call(request(path).build()) { read(JSONObject(it)) }
@@ -242,14 +247,14 @@ class Api(val base: String, private val token: String) {
     private inline fun <T> guarded(block: () -> T): T = try {
         block()
     } catch (e: IOException) {
-        throw ApiError("Serveur injoignable. Vérifie le Wi-Fi et l'adresse du serveur.")
+        throw ApiError(tr(R.string.server_unreachable_check_the_wi_fi_and_the))
     } catch (e: JSONException) {
-        throw ApiError("Réponse inattendue du serveur. Est-il à jour ?")
+        throw ApiError(tr(R.string.unexpected_answer_from_the_server_is_it_up))
     }
 
     private fun error(r: Response): ApiError {
         val j = try { JSONObject(r.body?.string().orEmpty()) } catch (_: JSONException) { JSONObject() }
-        val fallback = if (r.code == 422) "Valeur refusée par le serveur" else "Erreur ${r.code} du serveur"
+        val fallback = if (r.code == 422) tr(R.string.value_refused_by_the_server) else tr(R.string.server_error, r.code)
         return ApiError(
             j.optString("error").ifEmpty { fallback }, r.code, j.optString("nozzle_wanted").ifEmpty { null }, j.optBoolean("leveling_needed"),
         )

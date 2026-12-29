@@ -37,6 +37,7 @@ from . import codes
 from .errors import AppError
 from .filaments import Material
 from .store import Store
+from .words import joined, lowered, said, tr
 
 LOG = logging.getLogger("printer")
 
@@ -52,23 +53,23 @@ EVENT_STATUS = 6000
 
 IDLE, PRINTING, RENDERING = 1, 2, 12
 STATES = {
-    0: "Initialisation", 1: "Prête", 2: "Impression", 3: "Chargement du filament",
-    4: "Déchargement du filament", 5: "Nivellement", 6: "Calibration des températures",
-    7: "Calibration des vibrations", 8: "Autotest", 9: "Mise à jour", 10: "Retour à l'origine",
-    11: "Réception d'un fichier", 12: "Création du timelapse", 13: "Chargement du filament",
-    14: "Arrêt d'urgence", 15: "Reprise après coupure",
+    0: tr("Initialisation"), 1: tr("Prête"), 2: tr("Impression"), 3: tr("Chargement du filament"),
+    4: tr("Déchargement du filament"), 5: tr("Nivellement"), 6: tr("Calibration des températures"),
+    7: tr("Calibration des vibrations"), 8: tr("Autotest"), 9: tr("Mise à jour"), 10: tr("Retour à l'origine"),
+    11: tr("Réception d'un fichier"), 12: tr("Création du timelapse"), 13: tr("Chargement du filament"),
+    14: tr("Arrêt d'urgence"), 15: tr("Reprise après coupure"),
 }
 STEPS = {
-    1045: "Chauffe de la buse", 1096: "Chauffe de la buse", 1405: "Chauffe du plateau",
-    1150: "Chargement du filament", 1151: "Chauffe de la buse", 1152: "Vérification du filament",
-    1153: "Coupe du filament", 1154: "Retrait du filament", 1155: "Arrivée du nouveau filament",
-    1156: "Purge", 1157: "Filament chargé", 1158: "Échec du chargement du filament",
-    1160: "Déchargement du filament", 1161: "Chauffe de la buse", 1162: "Vérification du filament",
-    1163: "Coupe du filament", 1164: "Retrait du filament", 1165: "Filament déchargé",
-    1166: "Échec du déchargement", 1906: "Chauffe du plateau", 2075: "Impression", 2077: "Terminée", 2401: "Reprise",
-    2402: "Reprise", 2501: "Mise en pause", 2502: "En pause", 2505: "En pause : bobine vide",
-    2503: "Arrêt en cours", 2504: "Arrêtée", 2801: "Retour à l'origine",
-    2802: "Retour à l'origine", 2901: "Nivellement", 2902: "Nivellement",
+    1045: tr("Chauffe de la buse"), 1096: tr("Chauffe de la buse"), 1405: tr("Chauffe du plateau"),
+    1150: tr("Chargement du filament"), 1151: tr("Chauffe de la buse"), 1152: tr("Vérification du filament"),
+    1153: tr("Coupe du filament"), 1154: tr("Retrait du filament"), 1155: tr("Arrivée du nouveau filament"),
+    1156: tr("Purge"), 1157: tr("Filament chargé"), 1158: tr("Échec du chargement du filament"),
+    1160: tr("Déchargement du filament"), 1161: tr("Chauffe de la buse"), 1162: tr("Vérification du filament"),
+    1163: tr("Coupe du filament"), 1164: tr("Retrait du filament"), 1165: tr("Filament déchargé"),
+    1166: tr("Échec du déchargement"), 1906: tr("Chauffe du plateau"), 2075: tr("Impression"), 2077: tr("Terminée"), 2401: tr("Reprise"),
+    2402: tr("Reprise"), 2501: tr("Mise en pause"), 2502: tr("En pause"), 2505: tr("En pause : bobine vide"),
+    2503: tr("Arrêt en cours"), 2504: tr("Arrêtée"), 2801: tr("Retour à l'origine"),
+    2802: tr("Retour à l'origine"), 2901: tr("Nivellement"), 2902: tr("Nivellement"),
 }
 PAUSED_STEPS = (2502, 2505)
 # Pendant une impression, ces étapes du CANVAS sont celles d'un changement de couleur.
@@ -110,7 +111,7 @@ def _step(state: Any, step: Any, layer: Any) -> str:
     """L'étape en cours. Avant la première couche, le filament est chargé, pas encore changé."""
     text = STEPS.get(step, "")
     if state == PRINTING and layer and step in CHANGE_STEPS:
-        return f"Changement de couleur : {text[0].lower()}{text[1:]}"
+        return tr("Changement de couleur : {1}", lowered(text))
     return text
 
 
@@ -121,7 +122,7 @@ class Printer:
         self.stop_asked = False  # depuis la dernière impression commencée
         self.on_status: Callable[[], None] = lambda: None  # après chaque nouvelle de l'imprimante
         self.serial = ""
-        self.error = "Connexion en cours"
+        self.error = tr("Connexion en cours")
         self._status: dict[str, Any] = {}
         self._attributes: dict[str, Any] = {}
         self._canvas: dict[str, Any] = {}
@@ -175,7 +176,7 @@ class Printer:
 
     def reconnect(self) -> None:
         """Repart de zéro, par exemple après un changement d'adresse."""
-        self.error = "Connexion en cours"
+        self.error = tr("Connexion en cours")
         self._wake.set()
         self._lost.set()
         self._refresh.set()
@@ -191,7 +192,7 @@ class Printer:
         while not self._stop.is_set():
             self._wake.clear()
             if not self.host:
-                self.error = "L'adresse de l'imprimante n'est pas réglée"
+                self.error = tr("L'adresse de l'imprimante n'est pas réglée")
                 self._wake.wait()
                 continue
             try:
@@ -202,7 +203,7 @@ class Printer:
                 elif not self.error:  # la connexion avait abouti : on repart vite
                     delay = 5
                 if delay:
-                    self.error = str(err)
+                    self.error = said(err)
                     LOG.warning("imprimante : %s", err)
             finally:
                 self._close()
@@ -216,7 +217,7 @@ class Printer:
         self._registered.clear()
         self._lost.clear()
         if self._wake.is_set():
-            raise AppError("Réglages modifiés", 503)
+            raise AppError(tr("Réglages modifiés"), 503)
         self._registration_error = ""
         client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2, client_id=self._client_id,
@@ -231,21 +232,21 @@ class Printer:
         try:
             client.connect(self.host, self.settings.mqtt_port, keepalive=60)
         except OSError as err:
-            raise AppError(f"Imprimante injoignable ({self.host}) : {err}", 504) from None
+            raise AppError(tr("Imprimante injoignable ({1}) : {2}", self.host, err), 504) from None
         client.loop_start()
         deadline = time.monotonic() + REPLY_TIMEOUT
         while not self._registered.wait(0.1):
             if self._registration_error or self._lost.is_set():
-                raise AppError(self._registration_error or "Connexion refusée par l'imprimante", 502)
+                raise AppError(self._registration_error or tr("Connexion refusée par l'imprimante"), 502)
             if time.monotonic() > deadline:
-                raise AppError("L'imprimante ne répond pas (mode « LAN Only » activé ?)", 504)
+                raise AppError(tr("L'imprimante ne répond pas (mode « LAN Only » activé ?)"), 504)
         self._attributes = self.request(ATTRIBUTES)
         self._full_refresh()
         self.error = ""
         LOG.info("imprimante connectée")
         self._keep_alive()
         if not self._stop.is_set():
-            raise AppError("Connexion à l'imprimante perdue", 504)
+            raise AppError(tr("Connexion à l'imprimante perdue"), 504)
 
     def _keep_alive(self) -> None:
         now = time.monotonic()
@@ -307,13 +308,13 @@ class Printer:
                     continue
                 if re.fullmatch(r"[A-Za-z0-9_-]{4,64}", serial):
                     return serial
-        raise AppError("Imprimante introuvable à cette adresse. Vérifie l'IP, ou saisis son numéro de série.", 504)
+        raise AppError(tr("Imprimante introuvable à cette adresse. Vérifie l'IP, ou saisis son numéro de série."), 504)
 
     # ── MQTT ────────────────────────────────────────────────────────────────
 
     def _on_connect(self, client: mqtt.Client, _data: Any, _flags: Any, reason: Any, _props: Any) -> None:
         if reason.is_failure:
-            self._registration_error = f"Connexion refusée par l'imprimante, vérifie le code d'accès ({reason})"
+            self._registration_error = tr("Connexion refusée par l'imprimante, vérifie le code d'accès ({1})", reason)
             return
         base = f"elegoo/{self.serial}"
         client.subscribe([
@@ -339,9 +340,9 @@ class Printer:
                 self._registered.set()
             elif "too many" in error:
                 self._registration_error = (
-                    "Trop d'applications sont connectées à l'imprimante. Ferme-en une et patiente une minute.")
+                    tr("Trop d'applications sont connectées à l'imprimante. Ferme-en une et patiente une minute."))
             else:
-                self._registration_error = f"Enregistrement refusé par l'imprimante : {error}"
+                self._registration_error = tr("Enregistrement refusé par l'imprimante : {1}", error)
         elif payload.get("method") == EVENT_STATUS:
             self._on_status(payload)
         else:
@@ -375,7 +376,7 @@ class Printer:
     def _publish(self, topic: str, payload: dict[str, Any]) -> None:
         client = self._client
         if client is None:
-            raise AppError(self.error or "Imprimante hors ligne", 503)
+            raise AppError(self.error or tr("Imprimante hors ligne"), 503)
         client.publish(f"elegoo/{self.serial}/{self._client_id}/{topic}", json.dumps(payload))
 
     def request(
@@ -388,7 +389,7 @@ class Printer:
         minutes, mais un refus arrive tout de suite : sans réponse, elle a démarré.
         """
         if not self.online:
-            raise AppError(self.error or "Imprimante hors ligne", 503)
+            raise AppError(self.error or tr("Imprimante hors ligne"), 503)
         event, reply = threading.Event(), {}
         with self._lock:
             self._next_id += 1
@@ -402,12 +403,12 @@ class Printer:
             if not event.wait(REFUSAL_TIMEOUT if slow else REPLY_TIMEOUT):
                 if slow:
                     return {}
-                raise AppError("L'imprimante n'a pas répondu", 504)
+                raise AppError(tr("L'imprimante n'a pas répondu"), 504)
         finally:
             with self._lock:
                 self._pending.pop(rid, None)
         if not reply:
-            raise AppError("Connexion à l'imprimante perdue", 504)
+            raise AppError(tr("Connexion à l'imprimante perdue"), 504)
         result = reply.get("result")
         result = result if isinstance(result, dict) else {}
         code = result.get("error_code", 0)
@@ -437,7 +438,7 @@ class Printer:
             "serial": self.serial,
             "name": self._attributes.get("hostname") or self._attributes.get("machine_model"),
             "firmware": (self._attributes.get("software_version") or {}).get("ota_version"),
-            "state": STATES.get(code, f"État inconnu ({code})"),
+            "state": STATES.get(code, tr("État inconnu ({1})", code)),
             "step": _step(code, step, job.get("current_layer")),
             "step_code": step,
             "idle": code == IDLE,
@@ -487,7 +488,7 @@ class Printer:
     def _require_idle(self) -> dict[str, Any]:
         status = self.fresh()
         if not status.get("idle"):
-            raise AppError(f"L'imprimante n'est pas prête : {status.get('step') or status.get('state')}", 409)
+            raise AppError(tr("L'imprimante n'est pas prête : {1}", status.get("step") or status.get("state")), 409)
         return status
 
     # ── Impression ──────────────────────────────────────────────────────────
@@ -517,7 +518,7 @@ class Printer:
             self._estimates[name] = duration_s
             detail = self._detail(name)
             if detail.get("size") not in (None, total):
-                raise AppError("L'imprimante n'a pas reçu le fichier en entier", 502)
+                raise AppError(tr("L'imprimante n'a pas reçu le fichier en entier"), 502)
             return {"filename": name, "bytes": total}
 
     def _send_chunk(
@@ -536,20 +537,20 @@ class Printer:
             response = conn.getresponse()
             body = response.read()
         except (OSError, http.client.HTTPException) as err:
-            raise AppError(f"Envoi interrompu : {err}", 504) from None
+            raise AppError(tr("Envoi interrompu : {1}", err), 504) from None
         try:
             code = json.loads(body).get("error_code", 0) if body.strip().startswith(b"{") else 0
         except ValueError:
             code = 0
         if response.status != 200 or code:
-            raise codes.Refused(code) if code else AppError(f"Envoi refusé par l'imprimante (HTTP {response.status})", 502)
+            raise codes.Refused(code) if code else AppError(tr("Envoi refusé par l'imprimante (HTTP {1})", response.status), 502)
 
     def _detail(self, name: str) -> dict[str, Any]:
         try:
             detail = self.request(FILE_DETAIL, {"storage_media": "local", "filename": name})
         except AppError as err:
             if err.status == 502:
-                raise AppError(f"Fichier absent de l'imprimante : {name}", 404) from None
+                raise AppError(tr("Fichier absent de l'imprimante : {1}", name), 404) from None
             raise
         layers = detail.get("TotalLayers") or detail.get("layer") or detail.get("total_layer")
         if isinstance(layers, int):
@@ -581,7 +582,7 @@ class Printer:
             if direct or any(material.upper().startswith("TPU") for material in tools.values()):
                 self._check_direct(status, tools)
             if not trays and len(tools) > 1:
-                raise AppError("Ce fichier a plusieurs couleurs, mais aucune bobine n'est détectée", 409)
+                raise AppError(tr("Ce fichier a plusieurs couleurs, mais aucune bobine n'est détectée"), 409)
             if trays:
                 self._check_trays(tools, slot_map, trays, allow_material_mismatch)
             config: dict[str, Any] = {
@@ -609,8 +610,8 @@ class Printer:
             found = self.status().get("faults") or []
             if any(fault["code"] == codes.NO_BED_MESH for fault in found):
                 raise codes.LevelingNeeded(plate)
-            reason = " ".join(f"{f['message']} (code {f['code']})" for f in found) or "Vérifie son écran."
-            raise AppError(f"Commande acceptée, mais l'imprimante n'a pas démarré. {reason}", 504)
+            reason = joined([tr("{1} (code {2})", f["message"], f["code"]) for f in found]) if found else tr("Vérifie son écran.")
+            raise AppError(tr("Commande acceptée, mais l'imprimante n'a pas démarré. {1}", reason), 504)
 
     def check_direct(self) -> None:
         """Refuse d'envoyer une pièce en TPU tant que l'imprimante voit le CANVAS."""
@@ -626,11 +627,11 @@ class Printer:
         """
         if status["canvas"]:
             raise AppError(
-                "Le CANVAS est encore branché. Éteins l'imprimante, débranche son câble, puis rallume-la.", 409)
+                tr("Le CANVAS est encore branché. Éteins l'imprimante, débranche son câble, puis rallume-la."), 409)
         if status["filament"] is False:
-            raise AppError("Aucun filament dans la tête. Charge le TPU depuis l'écran de l'imprimante.", 409)
+            raise AppError(tr("Aucun filament dans la tête. Charge le TPU depuis l'écran de l'imprimante."), 409)
         if len(tools) > 1:
-            raise AppError("Ce fichier a plusieurs couleurs : sans le CANVAS, il ne peut pas s'imprimer.", 409)
+            raise AppError(tr("Ce fichier a plusieurs couleurs : sans le CANVAS, il ne peut pas s'imprimer."), 409)
 
     @staticmethod
     def _check_trays(
@@ -638,16 +639,15 @@ class Printer:
     ) -> None:
         for tool, material in sorted(tools.items()):
             if tool not in slot_map:
-                raise AppError(f"Aucune bobine choisie pour la couleur {tool + 1}")
+                raise AppError(tr("Aucune bobine choisie pour la couleur {1}", tool + 1))
             tray = trays.get(slot_map[tool])
             if tray is None:
-                raise AppError(f"La bobine {slot_map[tool] + 1} n'existe pas")
+                raise AppError(tr("La bobine {1} n'existe pas", slot_map[tool] + 1))
             if not tray["loaded"]:
-                raise AppError(f"L'emplacement {tray['label']} est vide", 409)
+                raise AppError(tr("L'emplacement {1} est vide", tray["label"]), 409)
             if material and tray["material"] and material.upper() != tray["material"].upper() and not allow_mismatch:
                 raise AppError(
-                    f"La couleur {tool + 1} est tranchée pour du {material}, mais {tray['label']} "
-                    f"contient du {tray['material']}", 409)
+                    tr("La couleur {1} est tranchée pour du {2}, mais {3} contient du {4}", tool + 1, material, tray["label"], tray["material"]), 409)
 
     def exclusive(self) -> _Exclusive:
         return _Exclusive(self._operation)
@@ -655,12 +655,12 @@ class Printer:
     def pause(self) -> None:
         status = self.fresh()
         if not status.get("printing") or status.get("paused"):
-            raise AppError("Aucune impression à mettre en pause", 409)
+            raise AppError(tr("Aucune impression à mettre en pause"), 409)
         self.request(PAUSE)
 
     def resume(self) -> None:
         if not self.fresh().get("paused"):
-            raise AppError("Aucune impression en pause", 409)
+            raise AppError(tr("Aucune impression en pause"), 409)
         # La réponse n'arrive qu'une fois l'impression repartie (environ 2 min).
         self.request(RESUME, wait=False)
 
@@ -674,7 +674,7 @@ class Printer:
     def set_temperature(self, target: str, value: int) -> None:
         key, limit = TEMPERATURE_LIMITS[target]
         if not 0 <= value <= limit:
-            raise AppError(f"Température entre 0 et {limit} °C")
+            raise AppError(tr("Température entre 0 et {1} °C", limit))
         self.request(TEMPERATURE, {key: value})
 
     def set_fan(self, fan: str, percent: int) -> None:
@@ -702,7 +702,7 @@ class Printer:
         """Décrit une bobine à l'imprimante, comme son propre écran. Renvoie ce qu'elle en a retenu."""
         with self.exclusive():
             if all(t["tray_id"] != tray_id for t in self._require_idle()["trays"]):
-                raise AppError(f"La bobine {tray_id + 1} n'existe pas", 404)
+                raise AppError(tr("La bobine {1} n'existe pas", tray_id + 1), 404)
             self.request(SET_FILAMENT, {
                 "canvas_id": 0, "tray_id": tray_id, "brand": brand,
                 "filament_type": material.material, "filament_name": material.name, "filament_code": material.code,
@@ -757,7 +757,7 @@ class Printer:
     def move(self, axis: str, distance: float) -> None:
         with self.exclusive():
             if axis not in self._require_idle()["homed"]:
-                raise AppError("Lance d'abord le retour à l'origine", 409)
+                raise AppError(tr("Lance d'abord le retour à l'origine"), 409)
             self.request(MOVE, {"axes": axis, "distance": distance})
 
     def release_video(self) -> None:
@@ -799,21 +799,21 @@ class Printer:
     def file_thumbnail(self, name: str) -> str:
         encoded = self.request(FILE_THUMBNAIL, {"storage_media": "local", "file_name": name}, check=False).get("thumbnail")
         if not encoded:
-            raise AppError("Pas d'aperçu pour ce fichier", 404)
+            raise AppError(tr("Pas d'aperçu pour ce fichier"), 404)
         return encoded
 
     def delete_file(self, name: str) -> None:
         with self.exclusive():
             job = self.fresh().get("job")
             if job and job["filename"] == name:
-                raise AppError("Ce fichier est en cours d'impression", 409)
+                raise AppError(tr("Ce fichier est en cours d'impression"), 409)
             self.request(FILE_DELETE, {"storage_media": "local", "file_path": [name]})
             # Un « OK » ne prouve pas la suppression : seule la liste fait foi.
             if any(f["filename"] == name for f in self.files()):
-                raise AppError("L'imprimante a gardé le fichier", 502)
+                raise AppError(tr("L'imprimante a gardé le fichier"), 502)
 
     def history(self) -> list[dict[str, Any]]:
-        results = {1: "Terminée", 2: "Interrompue", 3: "Interrompue", 4: "En cours", 5: "En pause"}
+        results = {1: tr("Terminée"), 2: tr("Interrompue"), 3: tr("Interrompue"), 4: tr("En cours"), 5: tr("En pause")}
         tasks = self.request(HISTORY).get("history_task_list") or []
         out = []
         for task in tasks:
@@ -824,7 +824,8 @@ class Printer:
                 "timelapse_state": "none" if printing else TIMELAPSE_STATES.get(video, "none"),
                 "id": task.get("task_id"), "filename": task.get("task_name"),
                 "begin": task.get("begin_time"), "end": task.get("end_time"),
-                "result": results.get(task.get("task_status"), "Inconnu"),
+                "outcome": {1: "done", 2: "stopped", 3: "stopped"}.get(task.get("task_status"), ""),
+                "result": results.get(task.get("task_status"), tr("Inconnu")),
                 "timelapse": url if video == 2 else None,
                 "timelapse_to_render": url if video == 1 else None,
                 "timelapse_s": task.get("time_lapse_video_duration") or None,
@@ -834,15 +835,15 @@ class Printer:
 
     def render_timelapse(self, url: str) -> None:
         if not any(t["timelapse_to_render"] == url for t in self.history()):
-            raise AppError("Ce timelapse n'est pas à créer", 404)
+            raise AppError(tr("Ce timelapse n'est pas à créer"), 404)
         self.request(RENDER_TIMELAPSE, {"url": url})
 
     def timelapse(self, url: str) -> Generator[bytes]:
         """Relaie une vidéo. L'imprimante ne répond rien si elle a disparu."""
         if not self.status().get("idle"):
-            raise AppError("L'imprimante ne donne aucune vidéo pendant qu'elle travaille. Réessaie ensuite.", 409)
+            raise AppError(tr("L'imprimante ne donne aucune vidéo pendant qu'elle travaille. Réessaie ensuite."), 409)
         if not any(t["timelapse"] == url for t in self.history()):
-            raise AppError("Timelapse introuvable", 404)
+            raise AppError(tr("Timelapse introuvable"), 404)
         client = httpx.Client(timeout=httpx.Timeout(10, read=15))
         try:
             # L'imprimante veut des espaces en %20 : avec « + », elle ne répond rien.
@@ -850,10 +851,10 @@ class Printer:
             response = client.send(client.build_request(
                 "GET", f"http://{self.host}:{self.settings.http_port}/download?{query}"), stream=True)
             if response.status_code != 200:
-                raise AppError("Timelapse introuvable", 404)
+                raise AppError(tr("Timelapse introuvable"), 404)
         except httpx.HTTPError:
             client.close()
-            raise AppError("La vidéo n'est plus sur l'imprimante", 404) from None
+            raise AppError(tr("La vidéo n'est plus sur l'imprimante"), 404) from None
         except AppError:
             client.close()
             raise
@@ -876,7 +877,7 @@ class _Exclusive:
 
     def __enter__(self) -> None:
         if not self._lock.acquire(blocking=False):
-            raise AppError("Une autre opération est en cours sur l'imprimante", 409)
+            raise AppError(tr("Une autre opération est en cours sur l'imprimante"), 409)
 
     def __exit__(self, *_: object) -> None:
         self._lock.release()

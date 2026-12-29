@@ -24,6 +24,7 @@ from PIL import Image
 from . import bambu, flush, shape
 from .errors import AppError
 from .presets import Preset, PresetStore
+from .words import tr
 
 SETTINGS = "Metadata/project_settings.config"
 MODEL_SETTINGS = "Metadata/model_settings.config"
@@ -57,11 +58,11 @@ def _open(path: Path) -> zipfile.ZipFile:
     try:
         archive = zipfile.ZipFile(path)
     except (zipfile.BadZipFile, OSError):
-        raise AppError("Ce fichier 3MF est illisible ou abîmé") from None
+        raise AppError(tr("Ce fichier 3MF est illisible ou abîmé")) from None
     infos = archive.infolist()
     if len(infos) > MAX_ENTRIES or sum(i.file_size for i in infos) > MAX_UNPACKED:
         archive.close()
-        raise AppError("Ce fichier 3MF est trop volumineux une fois décompressé", 413)
+        raise AppError(tr("Ce fichier 3MF est trop volumineux une fois décompressé"), 413)
     return archive
 
 
@@ -69,7 +70,7 @@ def _read(archive: zipfile.ZipFile, name: str, limit: int) -> bytes:
     with archive.open(name) as handle:
         data = handle.read(limit + 1)
     if len(data) > limit:
-        raise AppError(f"{name} est anormalement gros dans ce 3MF", 413)
+        raise AppError(tr("{1} est anormalement gros dans ce 3MF", name), 413)
     return data
 
 
@@ -77,24 +78,22 @@ def _settings(archive: zipfile.ZipFile) -> dict[str, Any]:
     names = set(archive.namelist())
     if any(n.startswith("Metadata/Slic3r_PE") for n in names):
         raise AppError(
-            "Ce 3MF vient de PrusaSlicer : ses réglages ne sont pas repris. "
-            "Télécharge plutôt le STL du modèle.", 422)
+            tr("Ce 3MF vient de PrusaSlicer : ses réglages ne sont pas repris. Télécharge plutôt le STL du modèle."), 422)
     if SETTINGS not in names:
         raise AppError(
-            "Ce 3MF ne contient pas de réglages ElegooSlicer. Utilise le STL, ou ouvre-le "
-            "dans ElegooSlicer et enregistre-le comme projet.", 422)
+            tr("Ce 3MF ne contient pas de réglages ElegooSlicer. Utilise le STL, ou ouvre-le dans ElegooSlicer et enregistre-le comme projet."), 422)
     try:
         config = json.loads(_read(archive, SETTINGS, MAX_SETTINGS))
     except ValueError:
-        raise AppError("Les réglages de ce 3MF sont illisibles", 422) from None
+        raise AppError(tr("Les réglages de ce 3MF sont illisibles"), 422) from None
     if not isinstance(config, dict):
-        raise AppError("Les réglages de ce 3MF sont illisibles", 422)
+        raise AppError(tr("Les réglages de ce 3MF sont illisibles"), 422)
     return config
 
 
 def _check_target(config: dict[str, Any], nozzle: str) -> None:
     if not config.get("printer_model"):
-        raise AppError("Ce projet ne dit pas pour quelle imprimante il est prévu. Utilise le STL.", 422)
+        raise AppError(tr("Ce projet ne dit pas pour quelle imprimante il est prévu. Utilise le STL."), 422)
     diameters = config.get("nozzle_diameter") or []
     if diameters and float(diameters[0]) != float(nozzle):
         raise NozzleMismatch(str(diameters[0]), nozzle)
@@ -105,7 +104,7 @@ class NozzleMismatch(AppError):
 
     def __init__(self, wanted: str, mounted: str):
         super().__init__(
-            f"Ce projet est prévu pour une buse de {wanted} mm, la tienne est réglée sur {mounted} mm.", 422)
+            tr("Ce projet est prévu pour une buse de {1} mm, la tienne est réglée sur {2} mm.", wanted, mounted), 422)
         self.extra = {"nozzle_wanted": wanted}
 
 
@@ -169,7 +168,7 @@ def _used_filaments(archive: zipfile.ZipFile, config: dict[str, Any], count: int
         try:
             root = ElementTree.fromstring(_read(archive, MODEL_SETTINGS, 50 * 1024**2))
         except ElementTree.ParseError:
-            raise AppError("Les réglages de ce 3MF sont illisibles", 422) from None
+            raise AppError(tr("Les réglages de ce 3MF sont illisibles"), 422) from None
         for item in root.iter("object"):
             values = [m.get("value") or "" for m in item.iter("metadata")
                       if m.get("key") in OBJECT_FILAMENTS]
@@ -284,7 +283,7 @@ def prepare(
         original = config.get("filament_colour") or []
         count = len(original)
         if len(filaments) != count:
-            raise AppError(f"Il faut choisir {count} filament(s), un par couleur du projet")
+            raise AppError(tr("Il faut choisir {1} filament(s), un par couleur du projet", count))
         if bambu.needs_conversion(config, model):
             result = _convert(
                 archive, target, config, presets, filaments, plate, colours or original, rules, changes or {}, single)
@@ -416,7 +415,7 @@ def _convert(
                 _read(archive, LAYER_GCODE, MAX_SETTINGS), str(machine.get("machine_pause_gcode") or "M600"))
             out.writestr(LAYER_GCODE, data)
             if removed:
-                warnings.append("Le G-code personnalisé ajouté par l'auteur à certaines couches a été retiré")
+                warnings.append(tr("Le G-code personnalisé ajouté par l'auteur à certaines couches a été retiré"))
         for info in archive.infolist():
             if info.is_dir():
                 continue
@@ -440,7 +439,7 @@ def _rewrite_model(
         while (at := buffer.find(marker)) < 0:
             chunk = src.read(1024 * 1024)
             if not chunk:
-                raise AppError("Ce 3MF ne contient aucune pièce à imprimer", 422)
+                raise AppError(tr("Ce 3MF ne contient aucune pièce à imprimer"), 422)
             dst.write(buffer[:-len(marker)])
             buffer = buffer[-len(marker):] + chunk
         dst.write(buffer[:at])

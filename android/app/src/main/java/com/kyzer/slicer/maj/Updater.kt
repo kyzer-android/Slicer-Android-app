@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import com.kyzer.slicer.BuildConfig
+import com.kyzer.slicer.R
+import com.kyzer.slicer.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -99,7 +101,7 @@ class Updater(private val context: Context, private val server: () -> String?) {
             try {
                 UpdateState.Ready(v, fetchApk(v))
             } catch (_: IOException) {
-                UpdateState.Required(v, "Le téléchargement a échoué. Vérifie le Wi-Fi, puis réessaie.")
+                UpdateState.Required(v, tr(R.string.the_download_failed_check_the_wi_fi_then_try))
             }
         }
     }
@@ -130,7 +132,7 @@ class Updater(private val context: Context, private val server: () -> String?) {
         }
         if (sha.digest().joinToString("") { "%02x".format(it) } != v.sha256) {
             apk.delete()
-            throw IOException("Empreinte incorrecte")
+            throw IOException(tr(R.string.wrong_checksum))
         }
         return apk
     }
@@ -159,9 +161,9 @@ class Updater(private val context: Context, private val server: () -> String?) {
         try {
             withContext(Dispatchers.IO) { handOver(ready.apk) }
         } catch (_: IOException) {
-            installEnded("Android n'a pas pu préparer l'installation. Vérifie qu'il reste de la place sur le téléphone.")
+            installEnded(tr(R.string.android_couldnt_prepare_the_installation))
         } catch (e: SecurityException) {
-            installEnded("Android a refusé l'installation : ${e.message}")
+            installEnded(tr(R.string.android_refused_the_installation, e.message))
         }
     }
 

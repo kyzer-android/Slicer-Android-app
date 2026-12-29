@@ -26,6 +26,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import java.io.File
 
@@ -33,7 +34,17 @@ import java.io.File
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class JourneyTest {
-    @get:Rule
+    /** Avant le premier écran : les textes attendus ici sont en français, l'émulateur est en anglais. */
+    @get:Rule(order = 0)
+    val french = object : ExternalResource() {
+        override fun before() {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            Prefs(context).language = Language.French.code
+            Language.load(context)
+        }
+    }
+
+    @get:Rule(order = 1)
     val rule = createAndroidComposeRule<MainActivity>()
 
     private val tools = InstrumentationRegistry.getInstrumentation()

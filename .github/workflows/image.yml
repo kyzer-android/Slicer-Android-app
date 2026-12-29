@@ -162,17 +162,21 @@ jobs:
             android/app/build/outputs/androidTest-results
           retention-days: 7
 
-  # Depuis main seulement, et jamais après un essai raté.
+  # « latest » depuis main seulement. Une autre branche publie sous son nom, pour l'essayer sans toucher à « latest ».
+  # Jamais après un essai raté.
   publier:
     needs: [image, essai]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.image.result == 'success' && needs.essai.result != 'failure' }}
+    if: ${{ !cancelled() && needs.image.result == 'success' && needs.essai.result != 'failure' }}
     runs-on: ubuntu-24.04
     permissions:
       packages: write
     steps:
-      - name: Publier « latest »
+      - name: Publier « latest », ou le nom de la branche
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.ref_name }}
         run: |
+          if [ "$GITHUB_REF" = refs/heads/main ]; then tag=latest; else tag=$(printf %s "$BRANCH" | tr -c 'A-Za-z0-9_.-' '-'); fi
+          [ "$GITHUB_REF" = refs/heads/main ] || [ "$tag" != latest ]
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE:$GITHUB_SHA"
+          docker buildx imagetools create -t "$IMAGE:$tag" "$IMAGE:$GITHUB_SHA"

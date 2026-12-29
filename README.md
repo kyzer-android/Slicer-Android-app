@@ -1,5 +1,7 @@
 # Slicer Android app
 
+**Français** · [English](README.en.md)
+
 **Mon Elegoo** : trancher et imprimer depuis un téléphone sur une **Elegoo Centauri Carbon 2**, en Wi-Fi, sans cloud.
 
 - `android/` : l'appli (Android 10 ou plus récent).
@@ -125,6 +127,15 @@ La zone de la pièce, tour de purge comprise, est mesurée à chaque impression.
 
 Pour cela, le serveur retire `FROM_SLICER=1` de la mesure dans le G-code et recharge la carte de la pièce après la ligne de purge. Avec cette mention, le firmware d'Elegoo ignore les deux quand ce nivellement complet n'est pas demandé ([signalé à Elegoo](https://github.com/elegooofficial/CentauriCarbon2/issues/14)).
 
+### Langues
+
+L'appli est en français et en anglais. Elle suit la langue du téléphone, et l'anglais sert pour toutes celles qu'elle n'a pas ; « Langue », dans les réglages, permet d'en imposer une. Le journal du serveur et sa page de test restent en français.
+
+- **Appli** : `android/app/src/main/res/values/strings.xml` (anglais) et `values-fr/strings.xml` (français).
+- **Serveur** : les textes sont en français dans le code, entre `tr(…)`, et en anglais dans `server/app/english.py`. L'appli annonce sa langue à chaque demande (`Accept-Language`) ; la réponse et les notifications suivent.
+
+Des tests vérifient que rien ne manque dans une des deux langues.
+
 ## Installation
 
 Il faut une machine **x86-64** avec Docker (ElegooSlicer n'existe pas pour ARM) et environ 3 Go d'espace disque.
@@ -141,7 +152,7 @@ Il faut une machine **x86-64** avec Docker (ElegooSlicer n'existe pas pour ARM) 
 
 Mettre la stack à jour met aussi l'appli à jour : à l'ouverture, elle reste bloquée tant que la nouvelle version n'est pas installée.
 
-L'appli et l'image sont construites et testées par GitHub Actions, lancé à la main, puis publiées depuis `main` sur `ghcr.io/kyzer-android/slicer-android-app`. Pour la construire toi-même : `docker build -t slicer-centauri server`.
+L'appli et l'image sont construites et testées par GitHub Actions, lancé à la main, puis publiées depuis `main` sur `ghcr.io/kyzer-android/slicer-android-app`. Une autre branche publie sous son nom (`:anglais`, par exemple), sans toucher à `:latest`. Pour la construire toi-même : `docker build -t slicer-centauri server`.
 
 > **Réseau local uniquement.** L'API est en HTTP simple et commande une machine qui chauffe. Ne l'expose pas sur Internet.
 
@@ -151,7 +162,7 @@ L'imprimante accepte environ quatre connexions en même temps. ElegooSlicer, Hom
 
 ## API
 
-Toutes les routes `/api` demandent l'en-tête `Authorization: Bearer API_TOKEN`. Les lectures (`GET`) acceptent aussi `?token=`, pour les images. Une erreur renvoie `{"error": "message"}`.
+Toutes les routes `/api` demandent l'en-tête `Authorization: Bearer API_TOKEN`. Les lectures (`GET`) acceptent aussi `?token=`, pour les images. Une erreur renvoie `{"error": "message"}`, en anglais si la demande porte `Accept-Language: en`.
 
 | Route | Rôle |
 |---|---|

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import AppError
+from .words import tr
 
 TYPES = ("machine", "process", "filament")
 # Seuls ces dossiers servent à une Carbon 2 ; lire les autres marques
@@ -62,7 +63,7 @@ class PresetStore:
             return self._user[key], True
         if key in self._system:
             return self._system[key], False
-        raise AppError(f"Profil {kind} introuvable : {name}", 404)
+        raise AppError(tr("Profil {1} introuvable : {2}", kind, name), 404)
 
     def resolve(self, kind: str, name: str) -> Preset:
         """Le profil complet, avec tous ses parents fusionnés."""
@@ -70,7 +71,7 @@ class PresetStore:
         current: str | None = name
         while current:
             if len(chain) >= MAX_DEPTH or any(current == seen for seen, _, _ in chain):
-                raise AppError(f"Héritage en boucle dans le profil {name}")
+                raise AppError(tr("Héritage en boucle dans le profil {1}", name))
             data, is_user = self._find(kind, current)
             chain.append((current, data, is_user))
             current = data.get("inherits") or None
@@ -118,7 +119,7 @@ class PresetStore:
         """Comme resolve(), mais refuse un profil prévu pour une autre machine."""
         full = self.resolve(kind, name)
         if kind != "machine" and self.machine not in (full.get("compatible_printers") or []):
-            raise AppError(f"Le profil « {name} » n'est pas prévu pour {self.machine}")
+            raise AppError(tr("Le profil « {1} » n'est pas prévu pour {2}", name, self.machine))
         return full
 
     def closest_process(self, layer_height: str) -> Preset:
@@ -156,18 +157,18 @@ class PresetStore:
     def add_user(self, raw: bytes, kind: str) -> str:
         """Enregistre un profil exporté d'ElegooSlicer (.json)."""
         if kind not in ("process", "filament"):
-            raise AppError("Le type doit être process ou filament")
+            raise AppError(tr("Le type doit être process ou filament"))
         if len(raw) > MAX_PRESET_BYTES:
-            raise AppError("Profil trop volumineux", 413)
+            raise AppError(tr("Profil trop volumineux"), 413)
         try:
             data = json.loads(raw)
         except ValueError:
-            raise AppError("Ce fichier n'est pas un profil JSON valide") from None
+            raise AppError(tr("Ce fichier n'est pas un profil JSON valide")) from None
         if not isinstance(data, dict) or not isinstance(data.get("name"), str) or not data["name"]:
-            raise AppError("Ce fichier n'est pas un profil ElegooSlicer (champ « name » absent)")
+            raise AppError(tr("Ce fichier n'est pas un profil ElegooSlicer (champ « name » absent)"))
         name = data["name"]
         if (kind, name) in self._system:
-            raise AppError(f"« {name} » est déjà le nom d'un profil officiel : renomme le tien")
+            raise AppError(tr("« {1} » est déjà le nom d'un profil officiel : renomme le tien", name))
         folder = self.user_root / kind
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / (re.sub(r"[^\w .@+-]+", "_", name)[:120] + ".json")

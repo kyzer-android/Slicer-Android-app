@@ -62,13 +62,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyzer.slicer.Favourite
+import com.kyzer.slicer.Language
 import com.kyzer.slicer.Pieces
 import com.kyzer.slicer.R
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.net.ApiError
 import com.kyzer.slicer.net.Tray
+import com.kyzer.slicer.tr
 import kotlinx.coroutines.delay
-import java.util.Locale
 
 /** Un écran défilant, avec les marges de l'appli. */
 @Composable
@@ -131,7 +132,7 @@ fun Spool(colour: String, size: Dp, active: Boolean = false) = Canvas(Modifier.s
 /** L'image d'une pièce, ou un cube si l'imprimante n'en a pas. [onClick] l'ouvre en 3D. */
 @Composable
 fun Piece(picture: Bitmap?, modifier: Modifier, description: String? = null, onClick: (() -> Unit)? = null) {
-    val touch = if (onClick == null) Modifier else Modifier.clickable(onClickLabel = "Voir en 3D", role = Role.Button, onClick = onClick)
+    val touch = if (onClick == null) Modifier else Modifier.clickable(onClickLabel = tr(R.string.view_in_3d), role = Role.Button, onClick = onClick)
     Box(modifier.background(if (picture == null) Palette.Control else Palette.Piece).then(touch), Alignment.Center) {
         if (picture == null) {
             Icon(painterResource(R.drawable.ic_print), contentDescription = null, Modifier.size(38.dp), tint = Color(0xFFA9A9B0))
@@ -284,7 +285,7 @@ fun PickRow(
             Text(value)
             if (detail != null) Muted(detail)
         }
-        Text("Changer", color = if (enabled) Palette.AccentText else Palette.Disabled, fontWeight = FontWeight.Medium)
+        Text(tr(R.string.change), color = if (enabled) Palette.AccentText else Palette.Disabled, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -306,7 +307,7 @@ fun <T> PickDialog(title: String, options: List<T>, selected: T?, label: (T) -> 
                 }
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("Fermer") } },
+        confirmButton = { TextButton(onDismiss) { Text(tr(R.string.close)) } },
     )
 }
 
@@ -317,14 +318,14 @@ fun ConfirmDialog(title: String, text: String, action: String, onDismiss: () -> 
         title = { Text(title) },
         text = { Text(text) },
         confirmButton = { TextButton({ onDismiss(); onConfirm() }) { Text(action) } },
-        dismissButton = { TextButton(onDismiss) { Text("Annuler") } },
+        dismissButton = { TextButton(onDismiss) { Text(tr(R.string.cancel)) } },
     )
 }
 
 /** Le profil d'une bobine, sans le nom de la machine qui le suit. */
-fun profileName(preset: String?): String = preset?.let { "Profil ${it.substringBefore(" @")}" } ?: "Profil à choisir"
+fun profileName(preset: String?): String = preset?.let { tr(R.string.profile, it.substringBefore(" @")) } ?: tr(R.string.profile_to_choose)
 
-fun missingSpool(material: String) = "Aucune bobine${if (material.isEmpty()) "" else " de $material"} dans le CANVAS."
+fun missingSpool(material: String) = tr(R.string.no_spool_in_the_canvas, if (material.isEmpty()) "" else tr(R.string.text, material))
 
 /** Choix d'une bobine, dans un panneau qui monte du bas : sa vraie couleur, son emplacement et ce qu'elle contient. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -339,8 +340,8 @@ fun TraySheet(trays: List<Tray>, selected: Int?, material: String, onDismiss: ()
         dragHandle = null,
     ) {
         Row(Modifier.fillMaxWidth().background(Palette.Band).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Choisir la bobine", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-            CloseButton("Fermer", onClick = onDismiss)
+            Text(tr(R.string.choose_the_spool), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            CloseButton(tr(R.string.close), onClick = onDismiss)
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             trays.forEach { tray ->
@@ -360,7 +361,7 @@ fun TraySheet(trays: List<Tray>, selected: Int?, material: String, onDismiss: ()
                     if (tray.loaded) RadioButton(chosen, onClick = null)
                 }
             }
-            if (trays.isEmpty()) Text("${missingSpool(material)} Charge-en une : elle apparaîtra ici toute seule.", Modifier.padding(16.dp))
+            if (trays.isEmpty()) Text(tr(R.string.load_one_it_will_appear_here_by_itself, missingSpool(material)), Modifier.padding(16.dp))
         }
     }
 }
@@ -374,8 +375,8 @@ fun duration(seconds: Int?): String {
 /** « 0:07 », pour une vidéo. */
 fun clock(seconds: Int): String = "${seconds / 60}:${"%02d".format(seconds % 60)}"
 
-fun megabytes(bytes: Long): String = String.format(Locale.FRANCE, "%.1f Mo", bytes / 1_000_000.0)
+fun megabytes(bytes: Long): String = String.format(Language.current.locale, tr(R.string.n_1f_mb), bytes / 1_000_000.0)
 
 fun degrees(value: Double?): String = if (value == null) "–" else "${Math.round(value)}"
 
-fun grams(value: Double?): String = if (value == null) "–" else String.format(Locale.FRANCE, if (value < 10) "%.1f g" else "%.0f g", value)
+fun grams(value: Double?): String = if (value == null) "–" else String.format(Language.current.locale, if (value < 10) "%.1f g" else "%.0f g", value)

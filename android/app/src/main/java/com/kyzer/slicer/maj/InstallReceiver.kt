@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import com.kyzer.slicer.R
+import com.kyzer.slicer.tr
 
 /** Réponses de l'installateur d'Android : demande de confirmation, puis résultat. */
 class InstallReceiver : BroadcastReceiver() {
@@ -14,8 +16,8 @@ class InstallReceiver : BroadcastReceiver() {
             // Android ferme l'app pour la remplacer : rien à faire.
             PackageInstaller.STATUS_SUCCESS -> Unit
             PackageInstaller.STATUS_FAILURE_ABORTED -> onEnd?.invoke(null)
-            PackageInstaller.STATUS_FAILURE_STORAGE -> onEnd?.invoke("Il n'y a pas assez de place sur le téléphone.")
-            else -> onEnd?.invoke("Android a refusé l'installation : ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "raison inconnue"}")
+            PackageInstaller.STATUS_FAILURE_STORAGE -> onEnd?.invoke(tr(R.string.there_isnt_enough_space_on_the_phone))
+            else -> onEnd?.invoke(tr(R.string.android_refused_the_installation, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: tr(R.string.unknown_reason)))
         }
     }
 

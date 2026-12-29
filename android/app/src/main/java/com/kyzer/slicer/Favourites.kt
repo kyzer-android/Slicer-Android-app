@@ -95,7 +95,7 @@ private fun modelTitle(site: Site?, announced: String, headings: List<String>): 
         null -> text
     }.trim()
     val general = own.isEmpty() || (site != null && own.startsWith(site.label, ignoreCase = true))
-    return (if (general) headings.firstOrNull() else own).orEmpty().ifEmpty { "Modèle ${site?.label.orEmpty()}".trim() }.take(MAX_TITLE)
+    return (if (general) headings.firstOrNull() else own).orEmpty().ifEmpty { tr(R.string.model, site?.label.orEmpty()).trim() }.take(MAX_TITLE)
 }
 
 private const val MAX_TITLE = 200

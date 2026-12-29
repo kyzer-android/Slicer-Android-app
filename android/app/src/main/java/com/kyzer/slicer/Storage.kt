@@ -13,7 +13,7 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 
-/** Adresse et jeton du serveur, et l'affichage choisi pour les favoris, gardés dans l'espace privé de l'appli (jamais sauvegardé ailleurs). */
+/** Adresse et jeton du serveur, la langue et l'affichage choisi pour les favoris, gardés dans l'espace privé de l'appli (jamais sauvegardé ailleurs). */
 class Prefs(context: Context) {
     private val prefs = context.getSharedPreferences("serveur", Context.MODE_PRIVATE)
     var server: String
@@ -22,6 +22,10 @@ class Prefs(context: Context) {
     var token: String
         get() = prefs.getString("jeton", "").orEmpty()
         set(value) = prefs.edit().putString("jeton", value).apply()
+    /** « fr », « en », ou vide pour suivre le téléphone. */
+    var language: String
+        get() = prefs.getString("langue", "") ?: ""
+        set(value) = prefs.edit().putString("langue", value).apply()
     var favouritesGrid: Boolean
         get() = prefs.getBoolean("favoris-grille", false)
         set(value) = prefs.edit().putBoolean("favoris-grille", value).apply()
@@ -33,14 +37,14 @@ suspend fun importFile(context: Context, uri: Uri): Pair<File, String> = withCon
         val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: uri.lastPathSegment ?: "piece"
         val file = File(context.cacheDir, "modele")
-        val input = context.contentResolver.openInputStream(uri) ?: throw ApiError("Impossible d'ouvrir ce fichier")
+        val input = context.contentResolver.openInputStream(uri) ?: throw ApiError(tr(R.string.cant_open_this_file))
         input.use { source -> file.outputStream().use(source::copyTo) }
         val head = file.inputStream().use { stream -> ByteArray(2).also { stream.read(it) } }
         file to modelName(name, head)
     } catch (_: IOException) {
-        throw ApiError("Impossible de lire ce fichier")
+        throw ApiError(tr(R.string.cant_read_this_file))
     } catch (_: SecurityException) {
-        throw ApiError("Android refuse l'accès à ce fichier. Ouvre-le depuis l'appli.")
+        throw ApiError(tr(R.string.android_refuses_access_to_this_file_open_it))
     }
 }
 
@@ -53,8 +57,8 @@ fun modelName(name: String, head: ByteArray): String {
     return when {
         clean.endsWith(".3mf", ignoreCase = true) || clean.endsWith(".stl", ignoreCase = true) -> clean
         Unreadable.any { clean.endsWith(it, ignoreCase = true) } ->
-            throw ApiError("Le format .${clean.substringAfterLast('.').lowercase()} n'est pas pris en charge. Choisis le 3MF ou le STL.")
-        clean.endsWith(".gcode", ignoreCase = true) -> throw ApiError("C'est un G-code déjà tranché. Il faut le STL ou le 3MF du modèle.")
+            throw ApiError(tr(R.string.the_format_isnt_supported_choose_the_3mf_or, clean.substringAfterLast('.').lowercase()))
+        clean.endsWith(".gcode", ignoreCase = true) -> throw ApiError(tr(R.string.this_is_g_code_that_is_already_sliced_you))
         zip -> "$clean.3mf"
         else -> "$clean.stl"
     }
@@ -69,10 +73,10 @@ suspend fun video(context: Context, url: String, download: suspend (OutputStream
     try {
         folder.mkdirs()
         temporary.outputStream().use { download(it) }
-        if (!temporary.renameTo(file)) throw IOException("Renommage impossible")
+        if (!temporary.renameTo(file)) throw IOException(tr(R.string.renaming_failed))
     } catch (_: IOException) {
         temporary.delete()
-        throw ApiError("Impossible de garder la vidéo sur le téléphone. Vérifie la place libre.")
+        throw ApiError(tr(R.string.cant_keep_the_video_on_the_phone_check_the))
     }
     folder.listFiles().orEmpty().sortedByDescending { it.lastModified() }.drop(KEPT_VIDEOS).forEach { it.delete() }
     file
@@ -94,14 +98,14 @@ suspend fun save(context: Context, name: String, mime: String, video: Boolean, w
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
     val resolver = context.contentResolver
-    val uri = resolver.insert(collection, values) ?: throw ApiError("Impossible d'enregistrer sur le téléphone")
+    val uri = resolver.insert(collection, values) ?: throw ApiError(tr(R.string.cant_save_to_the_phone))
     try {
-        val out = resolver.openOutputStream(uri) ?: throw ApiError("Impossible d'enregistrer sur le téléphone")
+        val out = resolver.openOutputStream(uri) ?: throw ApiError(tr(R.string.cant_save_to_the_phone))
         out.use { write(it) }
         resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
         uri
     } catch (e: Exception) {
         resolver.delete(uri, null, null)
-        throw if (e is IOException) ApiError("Impossible d'enregistrer sur le téléphone") else e
+        throw if (e is IOException) ApiError(tr(R.string.cant_save_to_the_phone)) else e
     }
 }

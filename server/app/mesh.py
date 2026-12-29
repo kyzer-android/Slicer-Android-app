@@ -22,6 +22,7 @@ from xml.etree import ElementTree
 from . import shape
 from .errors import AppError
 from .thumbnail import Matrix
+from .words import tr
 
 MAGIC = b"P3D1"
 LIGHT = 150_000  # triangles : environ 1 Mo une fois compressé
@@ -59,7 +60,7 @@ class Mesh:
 
 def from_stl(path: Path) -> Mesh:
     if path.stat().st_size > shape.MAX_GEOMETRY:
-        raise AppError("Pièce trop lourde pour être affichée en 3D", 413)
+        raise AppError(tr("Pièce trop lourde pour être affichée en 3D"), 413)
     mesh, known = Mesh(), {}  # type: tuple[Mesh, dict[Point, int]]
     corners = mesh.triangles[0]
     for point in _stl_corners(path):
@@ -92,7 +93,7 @@ def from_project(path: Path, plate: int) -> Mesh:
         config = json.loads(archive.read(shape.CONFIG)) if shape.CONFIG in names else {}
         placed = shape.placed(archive, config, settings, plate)
         if not placed:
-            raise AppError("Cette pièce ne peut pas être affichée en 3D", 422)
+            raise AppError(tr("Cette pièce ne peut pas être affichée en 3D"), 422)
         slots = _slots(settings)
         mesh = Mesh()
         for name in sorted({part[0] for part in placed}):
@@ -135,7 +136,7 @@ def _add(mesh: Mesh, points: array[float], corners: array[int], paint: dict[int,
     first = len(mesh.points) // 3
     count = len(points) // 3
     if max(corners) >= count:
-        raise AppError("Cette pièce ne peut pas être affichée en 3D", 422)
+        raise AppError(tr("Cette pièce ne peut pas être affichée en 3D"), 422)
     xs, ys, zs = points[0::3], points[1::3], points[2::3]
     moved = array("f", bytes(len(points) * 4))
     for axis in range(3):
@@ -226,7 +227,7 @@ def pack(mesh: Mesh, colours: list[str], limit: int) -> bytes:
     """Le fichier compressé que lit l'appli."""
     mesh = lighter(mesh, limit)
     if not mesh.count:
-        raise AppError("Cette pièce ne peut pas être affichée en 3D", 422)
+        raise AppError(tr("Cette pièce ne peut pas être affichée en 3D"), 422)
     p = mesh.points
     axes = [p[axis::3] for axis in range(3)]
     low = [min(axis) for axis in axes]

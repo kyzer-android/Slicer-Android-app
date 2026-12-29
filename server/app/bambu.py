@@ -22,6 +22,7 @@ from xml.etree import ElementTree
 
 from .errors import AppError
 from .presets import Preset
+from .words import tr
 
 # Ce que l'auteur a voulu pour sa pièce, repris tel quel s'il est compris.
 INTENT = frozenset("""
@@ -326,9 +327,9 @@ def author_cooling(source: dict[str, Any], config: dict[str, Any], filaments: li
 def describe(source: dict[str, Any], process: dict[str, Any]) -> dict[str, Any]:
     """Ce que l'appli montre avant de trancher."""
     shown = (
-        ("Paroi extérieure", "outer_wall_speed", "mm/s"), ("Paroi intérieure", "inner_wall_speed", "mm/s"),
-        ("Remplissage", "sparse_infill_speed", "mm/s"), ("Surface du dessus", "top_surface_speed", "mm/s"),
-        ("Première couche", "initial_layer_speed", "mm/s"), ("Accélération", "default_acceleration", "mm/s²"),
+        (tr("Paroi extérieure"), "outer_wall_speed", "mm/s"), (tr("Paroi intérieure"), "inner_wall_speed", "mm/s"),
+        (tr("Remplissage"), "sparse_infill_speed", "mm/s"), (tr("Surface du dessus"), "top_surface_speed", "mm/s"),
+        (tr("Première couche"), "initial_layer_speed", "mm/s"), (tr("Accélération"), "default_acceleration", "mm/s²"),
     )
     speeds = []
     for label, key, unit in shown:
@@ -394,7 +395,7 @@ def bed(config: dict[str, Any]) -> Bed:
     try:
         xs, ys = zip(*(map(float, corner.split("x")) for corner in corners), strict=True)
     except ValueError:
-        raise AppError("Le plateau de ce projet est illisible", 422) from None
+        raise AppError(tr("Le plateau de ce projet est illisible"), 422) from None
     left, right, front, back = min(xs), max(xs), min(ys), max(ys)
     return Bed(right - left, back - front, ((left + right) / 2, (front + back) / 2))
 

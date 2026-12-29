@@ -22,6 +22,7 @@ from typing import Any
 from PIL import Image
 
 from .errors import AppError
+from .words import tr
 
 MAX_FAVOURITES = 1000
 MAX_FOLDERS = 100
@@ -63,7 +64,7 @@ class Favourites:
             others = [item for item in self._items if item["id"] != key]
             folder = next((item.get("folder") for item in self._items if item["id"] == key), None)
             if len(others) >= MAX_FAVOURITES:
-                raise AppError(f"Tu as déjà {MAX_FAVOURITES} favoris : enlève-en avant d'en ajouter", 409)
+                raise AppError(tr("Tu as déjà {1} favoris : enlève-en avant d'en ajouter", MAX_FAVOURITES), 409)
             self.folder.mkdir(parents=True, exist_ok=True)
             if image:
                 self._picture(key).write_bytes(image)
@@ -78,9 +79,9 @@ class Favourites:
         """Range un favori dans un dossier, ou l'en sort. Sa place dans la liste ne change pas."""
         with self._lock:
             if folder is not None and all(f["id"] != folder for f in self._folders):
-                raise AppError("Ce dossier n'existe plus", 404)
+                raise AppError(tr("Ce dossier n'existe plus"), 404)
             if all(item["id"] != key for item in self._items):
-                raise AppError("Ce favori n'existe plus", 404)
+                raise AppError(tr("Ce favori n'existe plus"), 404)
             self._save([{**item, "folder": folder} if item["id"] == key else item for item in self._items])
 
     # ── Dossiers ────────────────────────────────────────────────────────────
@@ -92,16 +93,16 @@ class Favourites:
     def _free_name(self, name: str, but: str | None = None) -> str:
         name = " ".join(name.split())
         if not name:
-            raise AppError("Donne un nom à ce dossier")
+            raise AppError(tr("Donne un nom à ce dossier"))
         if any(folder["name"].casefold() == name.casefold() for folder in self._folders if folder["id"] != but):
-            raise AppError(f"Tu as déjà un dossier « {name} »", 409)
+            raise AppError(tr("Tu as déjà un dossier « {1} »", name), 409)
         return name
 
     def add_folder(self, name: str) -> str:
         with self._lock:
             name = self._free_name(name)
             if len(self._folders) >= MAX_FOLDERS:
-                raise AppError(f"Tu as déjà {MAX_FOLDERS} dossiers : supprimes-en avant d'en créer", 409)
+                raise AppError(tr("Tu as déjà {1} dossiers : supprimes-en avant d'en créer", MAX_FOLDERS), 409)
             key = secrets.token_hex(6)
             self._save_folders([*self._folders, {"id": key, "name": name}])
             return key
@@ -110,7 +111,7 @@ class Favourites:
         with self._lock:
             name = self._free_name(name, but=key)
             if all(folder["id"] != key for folder in self._folders):
-                raise AppError("Ce dossier n'existe plus", 404)
+                raise AppError(tr("Ce dossier n'existe plus"), 404)
             self._save_folders([{**folder, "name": name} if folder["id"] == key else folder for folder in self._folders])
 
     def remove_folder(self, key: str) -> None:
@@ -121,7 +122,7 @@ class Favourites:
     def picture(self, key: str) -> Path:
         path = self._picture(key)
         if not path.is_file():
-            raise AppError("Ce favori n'a pas d'image", 404)
+            raise AppError(tr("Ce favori n'a pas d'image"), 404)
         return path
 
 
@@ -159,4 +160,4 @@ def _jpeg(data: bytes) -> bytes:
             flat.save(out, "JPEG", quality=85)
             return out.getvalue()
     except (OSError, ValueError, Image.DecompressionBombError):
-        raise AppError("Image du favori illisible") from None
+        raise AppError(tr("Image du favori illisible")) from None

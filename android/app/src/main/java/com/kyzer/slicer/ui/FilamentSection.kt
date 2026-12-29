@@ -73,25 +73,26 @@ import com.kyzer.slicer.net.Catalogue
 import com.kyzer.slicer.net.Material
 import com.kyzer.slicer.net.Status
 import com.kyzer.slicer.net.Tray
+import com.kyzer.slicer.tr
 import com.kyzer.slicer.withBrand
 import org.json.JSONObject
 
 /** L'imprimante et ses bobines. Pendant une impression, on regarde ; au repos, on peut changer de filament. */
 @Composable
-fun FilamentSection(status: Status, ui: Ui, model: SlicerViewModel) = Section("Filament") {
+fun FilamentSection(status: Status, ui: Ui, model: SlicerViewModel) = Section(tr(R.string.filament)) {
     if (status.trays.isEmpty()) {
-        Muted("CANVAS débranché. Seul le TPU en bobine directe peut s'imprimer.")
+        Muted(tr(R.string.canvas_unplugged_only_tpu_on_a_direct_spool))
         return@Section
     }
     SpoolDrawing(status.trays, onPick = if (ui.busy == null) model::showSpool else null)
     if (status.idle) {
-        MainButton("Changer de filament", ui.busy == null, model::changeSpool)
-        Muted("Touche une bobine pour voir ses détails.", Modifier.fillMaxWidth(), TextAlign.Center)
+        MainButton(tr(R.string.change_filament), ui.busy == null, model::changeSpool)
+        Muted(tr(R.string.tap_a_spool_to_see_its_details), Modifier.fillMaxWidth(), TextAlign.Center)
     } else {
-        status.trays.firstOrNull { it.active }?.let { Muted("Bobine ${it.id + 1} en cours · ${it.title}", Modifier.fillMaxWidth(), TextAlign.Center) }
+        status.trays.firstOrNull { it.active }?.let { Muted(tr(R.string.spool_in_use, it.id + 1, it.title), Modifier.fillMaxWidth(), TextAlign.Center) }
     }
     HorizontalDivider(color = Palette.Control)
-    SwitchRow("Relais automatique", status.autoRefill, detail = "Passe à une bobine identique quand l'une est vide") {
+    SwitchRow(tr(R.string.auto_refill), status.autoRefill, detail = tr(R.string.switches_to_an_identical_spool_when_one_runs)) {
         model.command("auto-refill", JSONObject().put("on", it))
     }
 }
@@ -164,7 +165,7 @@ fun SpoolDrawing(trays: List<Tray>, selected: Int? = null, pickEmpty: Boolean = 
             Text("CANVAS", color = Palette.Muted, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
         }
         Box(Modifier.offset(unit * 262f, unit * 92f).size(unit * 60f, unit * 20f), Alignment.Center) {
-            Text("Tête", color = Palette.Muted, fontSize = 12.sp, lineHeight = 14.sp)
+            Text(tr(R.string.head), color = Palette.Muted, fontSize = 12.sp, lineHeight = 14.sp)
         }
         shown.forEach { tray ->
             val (x, y) = Places[tray.id]
@@ -187,12 +188,12 @@ fun SpoolDrawing(trays: List<Tray>, selected: Int? = null, pickEmpty: Boolean = 
 @Composable
 private fun SpoolDisc(tray: Tray, marked: Boolean, modifier: Modifier, onPick: ((Tray) -> Unit)?) {
     val colour = (if (tray.loaded) parseColour(tray.colour) else null) ?: Color(0xFF2B2B2F)
-    val content = if (!tray.loaded) "Vide" else tray.material.ifBlank { "?" }
+    val content = if (!tray.loaded) tr(R.string.empty) else tray.material.ifBlank { "?" }
     Box(
         modifier.clip(CircleShape)
             .then(if (marked) Modifier.border(4.dp, Palette.AccentBright, CircleShape) else Modifier)
             .then(if (onPick != null) Modifier.clickable(role = Role.Button) { onPick(tray) } else Modifier)
-            .semantics { contentDescription = "Bobine ${tray.id + 1}, ${if (tray.loaded) tray.title.ifBlank { "contenu inconnu" } else "vide"}" }
+            .semantics { contentDescription = tr(R.string.spool, tray.id + 1, if (tray.loaded) tray.title.ifBlank { tr(R.string.unknown_content) } else tr(R.string.empty_2)) }
             .padding(4.dp),
         Alignment.Center,
     ) {
@@ -218,27 +219,27 @@ fun Sheet(title: String, onClose: () -> Unit, onBack: (() -> Unit)? = null, cont
     dragHandle = null,
 ) {
     Row(Modifier.fillMaxWidth().background(Palette.Band).padding(start = if (onBack == null) 16.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), contentDescription = "Retour") }
+        if (onBack != null) IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), contentDescription = tr(R.string.back)) }
         Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-        CloseButton("Fermer", onClick = onClose)
+        CloseButton(tr(R.string.close), onClick = onClose)
     }
     content()
 }
 
 /** Ce que l'imprimante sait d'une bobine. */
 @Composable
-fun SpoolDetails(tray: Tray, idle: Boolean, free: Boolean, model: SlicerViewModel) = Sheet("Bobine ${tray.id + 1}", model::closeDetails) {
+fun SpoolDetails(tray: Tray, idle: Boolean, free: Boolean, model: SlicerViewModel) = Sheet(tr(R.string.spool_2, tray.id + 1), model::closeDetails) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
         Spool(tray.colour, 110.dp)
         Column(Modifier.fillMaxWidth()) {
-            Detail("Marque", if (tray.brand.equals("Generic", ignoreCase = true)) "Générique" else tray.brand)
-            Detail("Matière", tray.material)
-            Detail("Type exact", tray.name)
-            Detail("Couleur", colourName(tray.colour).orEmpty(), tray.colour)
-            Detail("Profil de tranchage", tray.preset?.substringBefore(" @") ?: "Aucun")
+            Detail(tr(R.string.brand), if (tray.brand.equals("Generic", ignoreCase = true)) tr(R.string.generic) else tray.brand)
+            Detail(tr(R.string.material), tray.material)
+            Detail(tr(R.string.exact_type), tray.name)
+            Detail(tr(R.string.color), colourName(tray.colour).orEmpty(), tray.colour)
+            Detail(tr(R.string.slicing_profile), tray.preset?.substringBefore(" @") ?: tr(R.string.none))
         }
         // Rien ne se modifie pendant une impression.
-        if (idle) PlainButton("Modifier", Modifier.fillMaxWidth(), free) { model.describeSpool(tray) }
+        if (idle) PlainButton(tr(R.string.edit), Modifier.fillMaxWidth(), free) { model.describeSpool(tray) }
     }
 }
 
@@ -247,7 +248,7 @@ private fun Detail(label: String, value: String, colour: String? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), color = Palette.Muted)
         if (colour != null && value.isNotBlank()) Swatch(colour, 22.dp)
-        if (value.isBlank()) Text("Non renseigné", color = Palette.Disabled) else Text(value, fontWeight = FontWeight.Medium)
+        if (value.isBlank()) Text(tr(R.string.not_set), color = Palette.Disabled) else Text(value, fontWeight = FontWeight.Medium)
     }
     HorizontalDivider(color = Palette.Control)
 }
@@ -265,10 +266,10 @@ fun SpoolSheet(change: SpoolChange, ui: Ui, model: SlicerViewModel) {
     var family by remember { mutableStateOf<String?>(null) }
     val menu = choosing && form != null
     val title = when {
-        form != null && choosing -> "${if (form.brand == "Generic") "Générique" else form.brand} · ${family ?: "Matière"}"
-        change.step == SpoolStep.Choose -> "Changer de filament"
-        change.step == SpoolStep.Describe -> "Bobine $number"
-        else -> "Changer la bobine $number"
+        form != null && choosing -> "${if (form.brand == "Generic") tr(R.string.generic) else form.brand} · ${family ?: tr(R.string.material)}"
+        change.step == SpoolStep.Choose -> tr(R.string.change_filament)
+        change.step == SpoolStep.Describe -> tr(R.string.spool_2, number)
+        else -> tr(R.string.change_spool, number)
     }
     // Un seul panneau, dont le contenu change : en rouvrir un à chaque sous-menu le ferait clignoter.
     Sheet(title, model::closeSpool, onBack = if (menu) ({ if (family != null) family = null else choosing = false }) else null) {
@@ -284,12 +285,12 @@ fun SpoolSheet(change: SpoolChange, ui: Ui, model: SlicerViewModel) {
         } else Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(14.dp)) {
             when (change.step) {
                 SpoolStep.Choose -> {
-                    Announce("Quelle bobine ?", "Touche celle que tu veux changer, ou un emplacement vide.")
+                    Announce(tr(R.string.which_spool), tr(R.string.tap_the_one_you_want_to_change_or_an_empty))
                     SpoolDrawing(change.trays, pickEmpty = true, onPick = if (ui.busy == null) model::pickSpool else null)
                 }
                 SpoolStep.Unloading -> {
                     SpoolDrawing(change.trays, change.slot)
-                    Announce("Déchargement…", "La buse chauffe, puis le fil sort de la tête. Attends avant de tirer.")
+                    Announce(tr(R.string.unloading), tr(R.string.the_nozzle_heats_up_then_the_filament_comes))
                     LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.AccentBright, trackColor = Palette.Control)
                     ui.status?.takeIf { !it.idle }?.let { Muted(step(it), Modifier.fillMaxWidth(), TextAlign.Center) }
                 }
@@ -297,14 +298,14 @@ fun SpoolSheet(change: SpoolChange, ui: Ui, model: SlicerViewModel) {
                     SpoolDrawing(change.trays, change.slot)
                     val empty = change.tray?.loaded == false
                     Announce(
-                        if (empty) "Mets la bobine $number" else "Tu peux retirer la bobine $number",
-                        (if (empty) "Pose-la, puis glisse" else "Enlève le fil et la bobine, pose la nouvelle, puis glisse") + " son fil dans l'entrée $number du CANVAS.",
+                        if (empty) tr(R.string.insert_spool, number) else tr(R.string.you_can_remove_spool, number),
+                        (if (empty) tr(R.string.put_it_in_place_then_slide) else tr(R.string.take_out_the_filament_and_the_spool_put_the)) + tr(R.string.its_filament_into_canvas_slot, number),
                     )
-                    if (change.scanned) ChipNote("Puce lue par l'imprimante", change.tray?.title.orEmpty(), done = true)
-                    MainButton("Bobine insérée", onClick = model::spoolInserted)
+                    if (change.scanned) ChipNote(tr(R.string.tag_read_by_the_printer), change.tray?.title.orEmpty(), done = true)
+                    MainButton(tr(R.string.spool_inserted), onClick = model::spoolInserted)
                 }
                 SpoolStep.Describe -> if (form != null && catalogue != null) {
-                    if (change.tray?.loaded == false) Warning("Le CANVAS ne détecte pas de fil dans l'entrée $number. Enfonce-le jusqu'à ce qu'il soit entraîné.")
+                    if (change.tray?.loaded == false) Warning(tr(R.string.the_canvas_detects_no_filament_in_slot_push, number))
                     Describe(form, change.saved(form, catalogue), catalogue, ui.busy == null, { choosing = true }, model)
                 }
             }
@@ -324,7 +325,7 @@ private fun MaterialMenu(
         families.forEach { (family, all) ->
             val only = all.singleOrNull()
             if (only != null) MenuRow(family, only.name.takeIf { it != family }, only.name == selected) { onPick(only.name) }
-            else MenuRow(family, "${all.size} types", null) { onOpen(family) }
+            else MenuRow(family, tr(R.string.types, all.size), null) { onOpen(family) }
         }
     }
 }
@@ -369,18 +370,18 @@ private fun ChipNote(title: String, text: String, done: Boolean = false) = Row(
 @Composable
 private fun Describe(form: SpoolForm, saved: Boolean, catalogue: Catalogue, free: Boolean, onMaterial: () -> Unit, model: SlicerViewModel) {
     if (form.read) {
-        ChipNote("Puce lue par l'imprimante", "${form.brand} ${form.name}. Rien à remplir.", done = true)
+        ChipNote(tr(R.string.tag_read_by_the_printer), tr(R.string.nothing_to_fill_in, form.brand, form.name), done = true)
     } else {
-        ChipNote("Lire la puce RFID", "Passe la bobine devant le CANVAS et valide sur l'imprimante. Sinon, choisis ici :")
+        ChipNote(tr(R.string.read_the_rfid_tag), tr(R.string.hold_the_spool_in_front_of_the_canvas_and))
     }
-    Choices(catalogue.brands.map { it to if (it == "Generic") "Générique" else it }, form.brand, free) { brand ->
+    Choices(catalogue.brands.map { it to if (it == "Generic") tr(R.string.generic) else it }, form.brand, free) { brand ->
         model.editSpool { it.withBrand(brand, catalogue) }
     }
     Box(Modifier.clip(MaterialTheme.shapes.medium).background(Palette.Inset).padding(horizontal = 14.dp)) {
-        PickRow("Matière", form.name, free, onClick = onMaterial)
+        PickRow(tr(R.string.material), form.name, free, onClick = onMaterial)
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Muted("Couleur")
+        Muted(tr(R.string.color))
         // La couleur d'une puce n'est pas toujours dans la liste : on la garde, en premier.
         val colours = (if (form.colour in catalogue.colours) emptyList() else listOf(form.colour)) + catalogue.colours
         colours.chunked(8).forEach { row ->
@@ -394,15 +395,15 @@ private fun Describe(form: SpoolForm, saved: Boolean, catalogue: Catalogue, free
     }
     val preset = catalogue.materials.firstOrNull { it.name == form.name }?.presets?.get(form.brand)
     Muted(
-        if (preset == null) "ElegooSlicer n'a aucun profil pour cette matière : elle ne pourra pas être tranchée." else "Profil de tranchage : ${preset.substringBefore(" @")}",
+        if (preset == null) tr(R.string.elegooslicer_has_no_profile_for_this) else tr(R.string.slicing_profile_2, preset.substringBefore(" @")),
         Modifier.fillMaxWidth(), TextAlign.Center,
     )
-    if (saved) MainButton("Terminé", free, model::closeSpool) else MainButton("Enregistrer", free, model::saveSpool)
+    if (saved) MainButton(tr(R.string.done), free, model::closeSpool) else MainButton(tr(R.string.save), free, model::saveSpool)
 }
 
 @Composable
 private fun ColourDot(colour: String, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) = Box(
-    modifier.height(42.dp).selectable(selected, enabled, Role.RadioButton, onClick).semantics { contentDescription = "Couleur $colour" },
+    modifier.height(42.dp).selectable(selected, enabled, Role.RadioButton, onClick).semantics { contentDescription = tr(R.string.color_2, colour) },
     Alignment.Center,
 ) {
     if (selected) Box(Modifier.size(38.dp).clip(CircleShape).background(Palette.AccentBright))

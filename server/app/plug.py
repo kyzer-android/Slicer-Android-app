@@ -22,6 +22,7 @@ import paho.mqtt.client as mqtt
 from .errors import AppError
 from .printer import Printer
 from .store import Store
+from .words import tr
 
 LOG = logging.getLogger("plug")
 
@@ -124,7 +125,7 @@ class Plug:
             config = self.store.plug
             if not config["host"] or self._stop.is_set():
                 return
-            self._error = "Connexion à Home Assistant en cours"
+            self._error = tr("Connexion à Home Assistant en cours")
             client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"mon-elegoo-{random.randint(1000, 9999)}")
             client.username_pw_set(config["user"], config["password"])
             client.reconnect_delay_set(2, 60)
@@ -143,7 +144,7 @@ class Plug:
                 return
             self._connected = not reason.is_failure
             if reason.is_failure:
-                self._error = "Home Assistant refuse la connexion. Vérifie l'identifiant et le mot de passe."
+                self._error = tr("Home Assistant refuse la connexion. Vérifie l'identifiant et le mot de passe.")
                 LOG.warning("prise : connexion refusée (%s)", reason)
                 return
             self._error = ""
@@ -155,14 +156,14 @@ class Plug:
     def _on_connect_fail(self, client: mqtt.Client, _data: Any) -> None:
         with self._lock:
             if client is self._client:
-                self._error = "Home Assistant est injoignable. Vérifie son adresse, et que Mosquitto est démarré."
+                self._error = tr("Home Assistant est injoignable. Vérifie son adresse, et que Mosquitto est démarré.")
 
     def _on_disconnect(self, client: mqtt.Client, _data: Any, _flags: Any, reason: Any, _props: Any) -> None:
         with self._lock:
             if client is not self._client:
                 return
             self._connected, self._on = False, None
-            self._error = self._error or "Connexion à Home Assistant perdue"
+            self._error = self._error or tr("Connexion à Home Assistant perdue")
 
     def _on_message(self, client: mqtt.Client, _data: Any, message: mqtt.MQTTMessage) -> None:
         try:
@@ -221,9 +222,9 @@ class Plug:
         if self._error:
             return self._error
         if self._listed.is_set() and not self._plug:
-            return "La prise choisie n'existe plus dans Zigbee2MQTT."
+            return tr("La prise choisie n'existe plus dans Zigbee2MQTT.")
         if not self._reachable:
-            return "La prise ne répond plus sur le réseau Zigbee."
+            return tr("La prise ne répond plus sur le réseau Zigbee.")
         return ""
 
     def status(self) -> dict[str, Any] | None:
@@ -251,7 +252,7 @@ class Plug:
         with self._lock:
             error = self._error
             if not error and not self._listed.is_set():
-                error = "Zigbee2MQTT ne répond pas. Vérifie qu'il est démarré et relié à ce serveur MQTT."
+                error = tr("Zigbee2MQTT ne répond pas. Vérifie qu'il est démarré et relié à ce serveur MQTT.")
             plugs = [{"id": key, "name": plug["name"]} for key, plug in self._found.items()]
         return {"online": not error, "error": error, "plugs": sorted(plugs, key=lambda p: p["name"].lower())}
 
@@ -279,7 +280,7 @@ class Plug:
         if not self.printer.online:
             if not force:
                 raise ForceNeeded(
-                    "L'imprimante ne répond pas : la température de la buse est inconnue.", 409)
+                    tr("L'imprimante ne répond pas : la température de la buse est inconnue."), 409)
             self._send(False)
             return
         if not self.printer.fresh().get("idle"):
@@ -304,7 +305,7 @@ class Plug:
             if self._order is None:
                 return
             self._order = None
-            self._notice = f"Extinction annulée : {reason}." if reason else ""
+            self._notice = tr("Extinction annulée : {1}.", reason) if reason else ""
         LOG.info("extinction annulée %s", reason)
 
     def _cut_when_cool(self, order: Order | None = None) -> bool:
@@ -315,10 +316,10 @@ class Plug:
             status = self.printer.fresh()
             if not status.get("idle"):
                 raise AppError(
-                    f"L'imprimante travaille ({status.get('step') or status.get('state')}). Attends la fin.", 409)
+                    tr("L'imprimante travaille ({1}). Attends la fin.", status.get("step") or status.get("state")), 409)
             nozzle = status["nozzle"]["current"]
             if not isinstance(nozzle, (int, float)):
-                raise AppError("L'imprimante ne donne pas la température de la buse. Réessaie.", 502)
+                raise AppError(tr("L'imprimante ne donne pas la température de la buse. Réessaie."), 502)
             if nozzle > COOL or self.hold():
                 return False
             # La chambre chaude ne risque rien : par forte chaleur, elle ne bloque pas l'extinction sans fin.
@@ -334,10 +335,10 @@ class Plug:
                 raise AppError(problem, 503)
             plug, client = self._plug, self._client
             if not plug or not client:
-                raise AppError("La prise n'est pas encore prête. Réessaie dans un instant.", 503)
+                raise AppError(tr("La prise n'est pas encore prête. Réessaie dans un instant."), 503)
             client.publish(f"{plug['topic']}/set", json.dumps({plug["property"]: plug["on" if on else "off"]}))
             if not self._changed.wait_for(lambda: self._on is on, REPLY):
-                raise AppError("La prise n'a pas confirmé. Vérifie son état dans Home Assistant.", 504)
+                raise AppError(tr("La prise n'a pas confirmé. Vérifie son état dans Home Assistant."), 504)
 
     # ── Attente du refroidissement ──────────────────────────────────────────
 
@@ -362,15 +363,15 @@ class Plug:
             status = self.printer.fresh()
             # Après une impression, la machine crée encore la vidéo du timelapse.
             if not status.get("idle") and not status.get("rendering") and (status.get("printing") or not order.chamber):
-                self.cancel("l'imprimante s'est remise au travail")
+                self.cancel(tr("l'imprimante s'est remise au travail"))
                 return
             if (status["nozzle"]["target"] or 0) > 0:
-                self.cancel("la buse a été remise en chauffe")
+                self.cancel(tr("la buse a été remise en chauffe"))
                 return
             if status.get("idle") and self._cut_when_cool(order):
                 return
         if self._too_long(order):
-            self.cancel("la buse n'a pas refroidi à temps")
+            self.cancel(tr("la buse n'a pas refroidi à temps"))
 
     def _watch_print(self, order: Order) -> None:
         """Attend la fin de l'impression, même arrêtée ou longtemps en pause."""
