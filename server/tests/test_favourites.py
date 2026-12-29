@@ -59,6 +59,61 @@ def test_a_bad_favourite_is_refused(client: TestClient) -> None:
     assert client.get("/api/favourites", headers={"Authorization": "Bearer non"}).status_code == 401
 
 
+def test_favourites_go_into_folders(client: TestClient, settings: Settings) -> None:
+    assert client.get("/api/folders").json() == []  # aucun n'est créé d'avance
+    for key, body in (("makerworld-2593518", VASE), ("nexprint-G7905802", HOOK)):
+        client.put(f"/api/favourites/{key}", json=body)
+    deco = client.post("/api/folders", json={"name": "  Déco  maison "}).json()
+    assert deco["folders"] == [{"id": deco["id"], "name": "Déco maison"}]
+    tools = client.post("/api/folders", json={"name": "atelier"}).json()
+    client.post("/api/folders", json={"name": "Écrous"})
+    assert [f["name"] for f in client.get("/api/folders").json()] == ["atelier", "Déco maison", "Écrous"]
+
+    def places(c: TestClient = client) -> dict[str, str | None]:
+        return {f["id"]: f["folder"] for f in c.get("/api/favourites").json()}
+
+    assert set(places().values()) == {None}
+    vase = "/api/favourites/makerworld-2593518"
+    moved = client.put(f"{vase}/folder", json={"folder": deco["id"]}).json()
+    assert [f["id"] for f in moved] == ["nexprint-G7905802", "makerworld-2593518"]  # l'ordre ne bouge pas
+    # Remis à jour depuis sa page, il reste dans son dossier.
+    client.put(vase, json={**VASE, "title": "Vase"})
+    assert places() == {"makerworld-2593518": deco["id"], "nexprint-G7905802": None}
+
+    assert client.put(f"/api/folders/{deco['id']}", json={"name": "Salon"}).status_code == 200
+    with TestClient(create_app(settings), headers={"Authorization": f"Bearer {TOKEN}"}) as again:
+        assert [f["name"] for f in again.get("/api/folders").json()] == ["atelier", "Écrous", "Salon"]
+        assert places(again)["makerworld-2593518"] == deco["id"]
+
+    # Un dossier supprimé rend ses favoris, sans en perdre.
+    assert len(client.delete(f"/api/folders/{deco['id']}").json()) == 2
+    assert places() == {"makerworld-2593518": None, "nexprint-G7905802": None}
+    client.put(f"{vase}/folder", json={"folder": tools["id"]})
+    client.put(f"{vase}/folder", json={"folder": None})
+    assert places()["makerworld-2593518"] is None
+
+
+def test_a_bad_folder_is_refused(client: TestClient) -> None:
+    first = client.post("/api/folders", json={"name": "Jouets"}).json()["id"]
+    assert client.post("/api/folders", json={"name": "jouets "}).status_code == 409
+    assert client.post("/api/folders", json={"name": "   "}).status_code == 400
+    assert client.post("/api/folders", json={"name": "x" * 41}).status_code == 422
+    assert client.put(f"/api/folders/{first}", json={"name": "JOUETS"}).status_code == 200  # le sien
+    assert client.put("/api/folders/000000000000", json={"name": "Autre"}).status_code == 404
+    assert client.put("/api/favourites/makerworld-1/folder", json={"folder": first}).status_code == 404
+    client.put("/api/favourites/makerworld-1", json=VASE)
+    assert client.put("/api/favourites/makerworld-1/folder", json={"folder": "000000000000"}).status_code == 404
+    assert client.get("/api/folders", headers={"Authorization": "Bearer non"}).status_code == 401
+
+
+def test_favourites_from_before_folders_are_kept(settings: Settings) -> None:
+    folder = settings.data_dir / "favourites"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "liste.json").write_text('[{"id": "makerworld-1", "url": "https://makerworld.com/models/1", "title": "Ancien", "added": 1}]')
+    with TestClient(create_app(settings), headers={"Authorization": f"Bearer {TOKEN}"}) as old:
+        assert [(f["title"], f["folder"]) for f in old.get("/api/favourites").json()] == [("Ancien", None)]
+
+
 def test_the_last_side_survives_a_restart(settings: Settings) -> None:
     store = Store(settings)
     assert store.plate == "textured"

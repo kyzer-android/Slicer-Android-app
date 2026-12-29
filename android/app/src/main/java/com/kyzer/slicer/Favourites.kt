@@ -4,9 +4,20 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** Un modèle mis de côté. [key] nomme le site et le modèle, comme « makerworld-2593518 ». */
-data class Favourite(val key: String, val url: String, val title: String, val hasPicture: Boolean, val added: Long) {
+data class Favourite(
+    val key: String, val url: String, val title: String, val hasPicture: Boolean, val added: Long,
+    /** Le dossier où il est rangé, s'il l'est. */
+    val folder: String? = null,
+) {
     val site get() = siteOf(url)
 }
+
+/** Un dossier de favoris, créé par l'utilisateur. */
+data class Folder(val id: String, val name: String)
+
+/** Ce que contient un dossier ; pour null, les favoris non rangés, dont ceux d'un dossier supprimé depuis un autre téléphone. */
+fun List<Favourite>.inside(folder: Folder?, folders: List<Folder>): List<Favourite> =
+    filter { favourite -> folders.firstOrNull { it.id == favourite.folder } == folder }
 
 /** Une page de modèle, quelle que soit sa langue : « makerworld.com/fr/models/2593518-vase », « nexprint.com/models/G7901686 ». */
 private val ModelPage = Regex("https://(?:www\\.)?(makerworld|nexprint)\\.com/(?:[a-z]{2}(?:-[A-Za-z]{2,4})?/)?models/([A-Za-z]{0,3}\\d{1,20})(?:[-/?#].*)?")

@@ -1,14 +1,18 @@
 package com.kyzer.slicer.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -16,41 +20,77 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kyzer.slicer.Favourite
+import com.kyzer.slicer.Folder
 import com.kyzer.slicer.R
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
+import com.kyzer.slicer.inside
 
-/** Les modèles mis de côté, des deux sites. Ouvert depuis l'accueil ou depuis le navigateur. */
+private const val MAX_FOLDER_NAME = 40
+
+/** Le dossier à nommer : [folder] s'il existe déjà, sinon un nouveau, où ranger [favourite]. */
+private class Naming(val folder: Folder? = null, val favourite: Favourite? = null)
+
+/** Les modèles mis de côté, des deux sites, avec leurs dossiers. Ouvert depuis l'accueil ou depuis le navigateur. */
 @Composable
 fun FavouritesScreen(ui: Ui, snackbar: SnackbarHostState, model: SlicerViewModel) {
-    BackHandler(onBack = model::closeFavourites)
+    val folders = ui.folders
+    val open = folders.firstOrNull { it.id == ui.folder }
+    val leave = { if (open != null) model.openFolder(null) else model.closeFavourites() }
+    val free = ui.busy == null
+    var moving by remember { mutableStateOf<Favourite?>(null) }
+    var removing by remember { mutableStateOf<Favourite?>(null) }
+    var changing by remember { mutableStateOf<Folder?>(null) }
+    var deleting by remember { mutableStateOf<Folder?>(null) }
+    var naming by remember { mutableStateOf<Naming?>(null) }
+    BackHandler(onBack = leave)
     Surface(Modifier.fillMaxSize(), color = Palette.Background, contentColor = Palette.Text) {
         Column(Modifier.fillMaxSize()) {
             Surface(color = Palette.Bar, contentColor = Palette.Text) {
@@ -58,53 +98,201 @@ fun FavouritesScreen(ui: Ui, snackbar: SnackbarHostState, model: SlicerViewModel
                     Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 56.dp).padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(model::closeFavourites) { Icon(painterResource(R.drawable.ic_back), contentDescription = "Retour") }
-                    Text("Favoris", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                    IconButton(leave) { Icon(painterResource(R.drawable.ic_back), contentDescription = "Retour") }
+                    Text(
+                        open?.name ?: "Favoris", Modifier.weight(1f).semantics { heading() },
+                        style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (open == null) {
+                        IconButton({ naming = Naming() }, enabled = free && ui.favourites != null) {
+                            Icon(painterResource(R.drawable.ic_folder_add), contentDescription = "Nouveau dossier")
+                        }
+                    }
+                    IconButton({ model.showFavouritesGrid(!ui.favouritesGrid) }) {
+                        Icon(
+                            painterResource(if (ui.favouritesGrid) R.drawable.ic_list else R.drawable.ic_grid),
+                            contentDescription = if (ui.favouritesGrid) "Afficher en liste" else "Afficher en grille",
+                        )
+                    }
                 }
             }
             val favourites = ui.favourites
-            if (favourites.isNullOrEmpty()) {
-                Muted(
-                    if (favourites == null) ui.serverError ?: "Lecture…"
-                    else "Aucun favori. Sur la page d'un modèle, touche l'étoile en haut pour l'ajouter ici.",
-                    Modifier.weight(1f).padding(16.dp),
-                )
+            val shown = favourites.orEmpty().inside(open, folders)
+            val empty = when {
+                favourites == null -> ui.serverError ?: "Lecture…"
+                shown.isNotEmpty() -> null
+                open != null -> "Ce dossier est vide. Pour y ranger un favori, garde le doigt appuyé dessus."
+                folders.isEmpty() -> "Aucun favori. Sur la page d'un modèle, touche l'étoile en haut pour l'ajouter ici."
+                else -> null
+            }
+            if (empty != null) {
+                Muted(empty, Modifier.weight(1f).padding(16.dp))
             } else {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(favourites, key = { it.key }) { FavouriteTile(it, ui.busy == null, model) }
+                val space = Arrangement.spacedBy(if (ui.favouritesGrid) 6.dp else 10.dp)
+                // Un dossier s'ouvre en haut, quelle que soit la position dans la liste qu'on quitte.
+                key(open?.id) {
+                    LazyVerticalGrid(
+                        GridCells.Fixed(if (ui.favouritesGrid) 3 else 1), Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(12.dp), verticalArrangement = space, horizontalArrangement = space,
+                    ) {
+                        if (open == null) {
+                            items(folders, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { folder ->
+                                FolderTile(folder, favourites.orEmpty().count { it.folder == folder.id }, { model.openFolder(folder) }) { if (free) changing = folder }
+                            }
+                        }
+                        items(shown, key = { it.key }) { favourite ->
+                            val onOpen = { model.openFavourite(favourite) }
+                            val onHold = { if (free) moving = favourite }
+                            if (ui.favouritesGrid) FavouriteSquare(favourite, model, onOpen, onHold)
+                            else FavouriteTile(favourite, free, model, onOpen, onHold) { removing = favourite }
+                        }
+                    }
                 }
             }
             SnackbarHost(snackbar)
             Box(Modifier.navigationBarsPadding())
         }
     }
+    moving?.let { favourite ->
+        val inside = folders.firstOrNull { it.id == favourite.folder }
+        val done = { moving = null }
+        Sheet("Déplacer vers…", done) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+                Muted(favourite.title, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                folders.forEach { folder ->
+                    SheetRow(R.drawable.ic_files, folder.name, chosen = folder == inside) {
+                        done()
+                        if (folder != inside) model.moveFavourite(favourite, folder)
+                    }
+                }
+                SheetRow(R.drawable.ic_folder_add, "Nouveau dossier") { done(); naming = Naming(favourite = favourite) }
+                if (inside != null) SheetRow(R.drawable.ic_back, "Sortir du dossier") { done(); model.moveFavourite(favourite, null) }
+                // En liste, la corbeille est déjà sur la tuile.
+                if (ui.favouritesGrid) SheetRow(R.drawable.ic_trash, "Enlever des favoris") { done(); removing = favourite }
+            }
+        }
+    }
+    changing?.let { folder ->
+        val done = { changing = null }
+        Sheet(folder.name, done) {
+            Column(Modifier.padding(vertical = 8.dp)) {
+                SheetRow(R.drawable.ic_edit, "Renommer") { done(); naming = Naming(folder) }
+                SheetRow(R.drawable.ic_trash, "Supprimer le dossier") { done(); deleting = folder }
+            }
+        }
+    }
+    removing?.let { favourite ->
+        ConfirmDialog("Enlever ce favori ?", "« ${favourite.title} » ne sera plus dans ta liste.", "Enlever", { removing = null }) { model.removeFavourite(favourite.key) }
+    }
+    deleting?.let { folder ->
+        ConfirmDialog(
+            "Supprimer ce dossier ?", "Les favoris de « ${folder.name} » ne sont pas effacés : ils reviennent dans la liste principale.",
+            "Supprimer", { deleting = null },
+        ) { model.removeFolder(folder) }
+    }
+    naming?.let { asked ->
+        NameDialog(asked.folder, folders, { naming = null }) { name ->
+            if (asked.folder != null) model.renameFolder(asked.folder, name) else model.addFolder(name, asked.favourite)
+        }
+    }
+}
+
+/** Toucher ouvre ; garder le doigt appuyé, avec une petite vibration, propose de ranger. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.touch(onHoldLabel: String, onHold: () -> Unit, onOpen: () -> Unit): Modifier {
+    val haptic = LocalHapticFeedback.current
+    return combinedClickable(
+        role = Role.Button, onLongClickLabel = onHoldLabel,
+        onLongClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onHold()
+        },
+        onClick = onOpen,
+    )
 }
 
 @Composable
-private fun FavouriteTile(favourite: Favourite, enabled: Boolean, model: SlicerViewModel) {
-    var removing by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(Palette.Card)
-            .clickable(role = Role.Button) { model.openFavourite(favourite) }.padding(start = 10.dp, top = 10.dp, bottom = 10.dp),
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-    ) {
-        val picture = favouritePicture(model, favourite)
-        Box(Modifier.size(92.dp).clip(MaterialTheme.shapes.small).background(Palette.Control), Alignment.Center) {
-            if (picture == null) {
-                Icon(painterResource(R.drawable.ic_star), contentDescription = null, Modifier.size(28.dp), tint = Palette.Muted)
-            } else {
-                Image(picture.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            }
-        }
-        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-            Text(favourite.title, fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Muted(favourite.site?.label.orEmpty())
-        }
-        IconButton({ removing = true }, enabled = enabled) {
-            Icon(painterResource(R.drawable.ic_trash), "Enlever ${favourite.title} des favoris", Modifier.size(20.dp), tint = Palette.Muted)
+private fun FolderTile(folder: Folder, count: Int, onOpen: () -> Unit, onHold: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(Palette.Card).touch("Renommer ou supprimer", onHold, onOpen)
+        .heightIn(min = 60.dp).padding(horizontal = 14.dp),
+    Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+) {
+    Icon(painterResource(R.drawable.ic_files), contentDescription = null, Modifier.size(26.dp), tint = Palette.AccentText)
+    Text(folder.name, Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Muted(if (count > 1) "$count modèles" else if (count == 1) "1 modèle" else "Vide")
+    Icon(painterResource(R.drawable.ic_next), contentDescription = null, Modifier.size(18.dp), tint = Palette.Muted)
+}
+
+@Composable
+private fun FavouriteTile(favourite: Favourite, enabled: Boolean, model: SlicerViewModel, onOpen: () -> Unit, onHold: () -> Unit, onRemove: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(Palette.Card).touch("Ranger", onHold, onOpen)
+        .padding(start = 10.dp, top = 10.dp, bottom = 10.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    val picture = favouritePicture(model, favourite)
+    Box(Modifier.size(92.dp).clip(MaterialTheme.shapes.small).background(Palette.Control), Alignment.Center) {
+        if (picture == null) {
+            Icon(painterResource(R.drawable.ic_star), contentDescription = null, Modifier.size(28.dp), tint = Palette.Muted)
+        } else {
+            Image(picture.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
     }
-    if (removing) {
-        ConfirmDialog("Enlever ce favori ?", "« ${favourite.title} » ne sera plus dans ta liste.", "Enlever", { removing = false }) { model.removeFavourite(favourite.key) }
+    Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+        Text(favourite.title, fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Muted(favourite.site?.label.orEmpty())
     }
+    IconButton(onRemove, enabled = enabled) {
+        Icon(painterResource(R.drawable.ic_trash), "Enlever ${favourite.title} des favoris", Modifier.size(20.dp), tint = Palette.Muted)
+    }
+}
+
+/** L'image seule, ou le titre si le modèle n'en a pas. */
+@Composable
+private fun FavouriteSquare(favourite: Favourite, model: SlicerViewModel, onOpen: () -> Unit, onHold: () -> Unit) = Box(
+    Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.small).background(Palette.Control).touch("Ranger ou enlever", onHold, onOpen),
+    Alignment.Center,
+) {
+    val picture = favouritePicture(model, favourite)
+    if (picture == null) {
+        Text(favourite.title, Modifier.padding(8.dp), fontSize = 13.sp, lineHeight = 17.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    } else {
+        Image(picture.asImageBitmap(), favourite.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+}
+
+@Composable
+private fun SheetRow(@DrawableRes icon: Int, text: String, chosen: Boolean = false, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().background(if (chosen) Palette.AccentTint else Color.Transparent).clickable(role = Role.Button, onClick = onClick)
+        .heightIn(min = 56.dp).padding(horizontal = 16.dp),
+    Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+) {
+    Icon(painterResource(icon), contentDescription = null, Modifier.size(24.dp), tint = Palette.Muted)
+    Text(text, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (chosen) Muted("Il est ici")
+}
+
+@Composable
+private fun NameDialog(folder: Folder?, folders: List<Folder>, onDismiss: () -> Unit, onName: (String) -> Unit) {
+    var value by remember { mutableStateOf(folder?.name.orEmpty().let { TextFieldValue(it, TextRange(it.length)) }) }
+    val focus = remember { FocusRequester() }
+    val name = value.text.trim()
+    val taken = folders.any { it.id != folder?.id && it.name.equals(name, ignoreCase = true) }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (folder == null) "Nouveau dossier" else "Renommer le dossier") },
+        text = {
+            OutlinedTextField(
+                value, { if (it.text.length <= MAX_FOLDER_NAME) value = it }, Modifier.fillMaxWidth().focusRequester(focus),
+                label = { Text("Nom") }, isError = taken, singleLine = true,
+                supportingText = if (taken) ({ Text("Tu as déjà un dossier de ce nom.") }) else null,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
+        },
+        confirmButton = {
+            TextButton({ onDismiss(); onName(name) }, enabled = name.isNotEmpty() && !taken) { Text(if (folder == null) "Créer" else "Renommer") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("Annuler") } },
+    )
 }

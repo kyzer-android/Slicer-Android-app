@@ -209,7 +209,7 @@ private fun SpoolDisc(tray: Tray, marked: Boolean, modifier: Modifier, onPick: (
 /** Un panneau qui monte du bas, avec son titre, sa croix et, dans un sous-menu, une flèche de retour. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Sheet(title: String, onClose: () -> Unit, onBack: (() -> Unit)? = null, content: @Composable () -> Unit) = ModalBottomSheet(
+fun Sheet(title: String, onClose: () -> Unit, onBack: (() -> Unit)? = null, content: @Composable () -> Unit) = ModalBottomSheet(
     onDismissRequest = onClose,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),

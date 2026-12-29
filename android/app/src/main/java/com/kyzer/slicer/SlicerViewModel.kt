@@ -188,6 +188,11 @@ data class Ui(
     /** Null tant que le serveur ne les a pas donnés. */
     val favourites: List<Favourite>? = null,
     val favouritesOpen: Boolean = false,
+    val folders: List<Folder> = emptyList(),
+    /** Le dossier de favoris ouvert ; null à la racine. */
+    val folder: String? = null,
+    /** Les favoris en grille d'images plutôt qu'en liste. */
+    val favouritesGrid: Boolean = false,
     val archive: Archive? = null,
     /** Les modèles du téléphone ; null tant qu'ils ne sont pas lus. */
     val phoneFiles: List<PhoneFile>? = null,
@@ -224,6 +229,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (api == null) _ui.update { it.copy(tab = Tab.Settings) }
+        _ui.update { it.copy(favouritesGrid = prefs.favouritesGrid) }
         // Les images que la 1.120 téléchargeait pour l'accueil.
         viewModelScope.launch(Dispatchers.IO) { File(app.filesDir, "sites").deleteRecursively() }
     }
@@ -441,16 +447,27 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ Favoris
 
     private fun refreshFavourites() {
-        act { api -> api.favourites().let { new -> _ui.update { it.copy(favourites = new) } } }
+        act { api ->
+            val favourites = api.favourites()
+            val folders = api.folders()
+            _ui.update { it.copy(favourites = favourites, folders = folders) }
+        }
     }
 
     fun openFavourites() {
         if (api == null) return show(Tab.Settings)
-        _ui.update { it.copy(favouritesOpen = true) }
+        _ui.update { it.copy(favouritesOpen = true, folder = null) }
         refreshFavourites()
     }
 
     fun closeFavourites() = _ui.update { it.copy(favouritesOpen = false) }
+
+    fun openFolder(folder: Folder?) = _ui.update { it.copy(folder = folder?.id) }
+
+    fun showFavouritesGrid(on: Boolean) {
+        prefs.favouritesGrid = on
+        _ui.update { it.copy(favouritesGrid = on) }
+    }
 
     /** Dans le navigateur déjà ouvert s'il y en a un : sa flèche retour ramène alors à la page quittée. */
     fun openFavourite(favourite: Favourite) {
@@ -475,6 +492,28 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             api.removeFavourite(key).let { new -> _ui.update { it.copy(favourites = new) } }
             favouritePictures.forget(key)
         }
+    }
+
+    fun moveFavourite(favourite: Favourite, folder: Folder?) {
+        act("Rangement du favori…") { api -> api.moveFavourite(favourite.key, folder?.id).let { new -> _ui.update { it.copy(favourites = new) } } }
+    }
+
+    /** Crée un dossier et, si on le demande, y range [favourite]. */
+    fun addFolder(name: String, favourite: Favourite?) {
+        act("Création du dossier…") { api ->
+            val (id, folders) = api.addFolder(name)
+            _ui.update { it.copy(folders = folders) }
+            if (favourite != null) api.moveFavourite(favourite.key, id).let { new -> _ui.update { it.copy(favourites = new) } }
+        }
+    }
+
+    fun renameFolder(folder: Folder, name: String) {
+        act("Changement de nom…") { api -> api.renameFolder(folder.id, name).let { new -> _ui.update { it.copy(folders = new) } } }
+    }
+
+    /** Ses favoris redeviennent non rangés. */
+    fun removeFolder(folder: Folder) {
+        act("Suppression du dossier…") { api -> api.removeFolder(folder.id).let { new -> _ui.update { it.copy(folders = new) } } }
     }
 
     // ------------------------------------------------------------ Vue 3D

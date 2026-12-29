@@ -1,6 +1,7 @@
 package com.kyzer.slicer
 
 import com.kyzer.slicer.net.readFavourites
+import com.kyzer.slicer.net.readFolders
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -82,5 +83,18 @@ class FavouritesTest {
         assertEquals("https://www.nexprint.com/models/G7901686", sharedLink("Voir https://ailleurs.com/a\n(http://www.nexprint.com/models/G7901686)"))
         assertEquals("makerworld-2593518", modelKey(sharedLink("« $vase »")))
         listOf("", "un vase", "https://www.thingiverse.com/thing:1", "https://ailleurs.com/?u=https://makerworld.com/").forEach { assertNull(sharedLink(it)) }
+    }
+
+    @Test
+    fun `chaque dossier montre ses favoris et la liste principale montre les autres`() {
+        val folders = readFolders(JSONArray("""[{"id":"0123456789ab","name":"Atelier"},{"id":"ba9876543210","name":"Déco"}]"""))
+        assertEquals(listOf("Atelier", "Déco"), folders.map { it.name })
+        fun line(id: String, folder: String?) = JSONObject().put("id", id).put("url", support).put("title", id).put("folder", folder ?: JSONObject.NULL)
+        val all = readFavourites(JSONArray(listOf(line("a-1", null), line("a-2", "0123456789ab"), line("a-3", "ffffffffffff"))))
+        assertEquals(listOf(null, "0123456789ab", "ffffffffffff"), all.map { it.folder })
+        // Le dossier de « a-3 » a été supprimé : le favori revient dans la liste principale.
+        assertEquals(listOf("a-1", "a-3"), all.inside(null, folders).map { it.key })
+        assertEquals(listOf("a-2"), all.inside(folders[0], folders).map { it.key })
+        assertEquals(emptyList<Favourite>(), all.inside(folders[1], folders))
     }
 }

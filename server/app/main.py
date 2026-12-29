@@ -41,6 +41,7 @@ Family = Literal["PLA", "PETG", "ABS", "TPU"]
 Firmness = Literal["soft", "normal", "firm"]
 # « makerworld-2593518 » : le site et le numéro du modèle. Sert aussi de nom de fichier.
 FavouriteId = Annotated[str, Segment(pattern=r"^[a-z]{1,20}-[A-Za-z0-9]{1,40}$")]
+FolderId = Annotated[str, Segment(pattern=r"^[0-9a-f]{12}$")]
 
 
 class Overrides(BaseModel):
@@ -110,6 +111,14 @@ class Favourite(BaseModel):
     url: str = Field(max_length=1000, pattern=r"^https://\S+$")
     title: str = Field(min_length=1, max_length=300)
     image: str | None = Field(None, max_length=11_500_000)  # en base64, soit 8 Mo
+
+
+class FolderName(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+
+
+class FolderChoice(BaseModel):
+    folder: str | None  # null : sorti de son dossier
 
 
 class PresetChoice(BaseModel):
@@ -346,6 +355,29 @@ def create_app(settings: Settings) -> FastAPI:
     @api.get("/favourites/{key}/image")
     def favourite_picture(key: FavouriteId) -> FileResponse:
         return FileResponse(favourites.picture(key), media_type="image/jpeg")
+
+    @api.put("/favourites/{key}/folder")
+    def move_favourite(key: FavouriteId, body: FolderChoice) -> list[dict[str, Any]]:
+        favourites.move(key, body.folder)
+        return favourites.all()
+
+    @api.get("/folders")
+    def list_folders() -> list[dict[str, Any]]:
+        return favourites.folders()
+
+    @api.post("/folders")
+    def add_folder(body: FolderName) -> dict[str, Any]:
+        return {"id": favourites.add_folder(body.name), "folders": favourites.folders()}
+
+    @api.put("/folders/{key}")
+    def rename_folder(key: FolderId, body: FolderName) -> list[dict[str, Any]]:
+        favourites.rename_folder(key, body.name)
+        return favourites.folders()
+
+    @api.delete("/folders/{key}")
+    def remove_folder(key: FolderId) -> list[dict[str, Any]]:
+        favourites.remove_folder(key)
+        return favourites.folders()
 
     # ── Bobines ─────────────────────────────────────────────────────────────
 

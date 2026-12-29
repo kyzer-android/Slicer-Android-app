@@ -1,6 +1,7 @@
 package com.kyzer.slicer.net
 
 import com.kyzer.slicer.Favourite
+import com.kyzer.slicer.Folder
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -413,8 +414,11 @@ fun readSettings(j: JSONObject) = ServerSettings(
 )
 
 fun readFavourites(a: JSONArray) = a.items {
-    Favourite(it.getString("id"), it.getString("url"), it.text("title"), it.optBoolean("image"), it.number("added")?.toLong() ?: 0)
+    Favourite(it.getString("id"), it.getString("url"), it.text("title"), it.optBoolean("image"), it.number("added")?.toLong() ?: 0,
+        folder = it.text("folder").ifEmpty { null })
 }
+
+fun readFolders(a: JSONArray?) = a.items { Folder(it.getString("id"), it.text("name")) }
 
 fun readPlugs(j: JSONObject) = PlugChoices(j.text("error"), j.optJSONArray("plugs").items { PlugChoice(it.text("id"), it.text("name")) })
 

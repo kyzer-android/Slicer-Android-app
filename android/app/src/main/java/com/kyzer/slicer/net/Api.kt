@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import com.kyzer.slicer.Favourite
+import com.kyzer.slicer.Folder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -121,6 +122,23 @@ class Api(val base: String, private val token: String) {
     }
 
     suspend fun removeFavourite(key: String) = call(request("favourites", listOf(key)).delete().build()) { readFavourites(JSONArray(it)) }
+
+    /** Range un favori, ou l'en sort si [folder] est null. */
+    suspend fun moveFavourite(key: String, folder: String?): List<Favourite> {
+        val body = JSONObject().put("folder", folder ?: JSONObject.NULL)
+        return call(request("favourites", listOf(key, "folder")).put(body.toString().toRequestBody(JSON)).build()) { readFavourites(JSONArray(it)) }
+    }
+
+    suspend fun folders() = call(request("folders").build()) { readFolders(JSONArray(it)) }
+
+    /** Renvoie le numéro du nouveau dossier, et tous les dossiers. */
+    suspend fun addFolder(name: String): Pair<String, List<Folder>> =
+        send("POST", "folders", JSONObject().put("name", name)) { it.getString("id") to readFolders(it.getJSONArray("folders")) }
+
+    suspend fun renameFolder(id: String, name: String) =
+        call(request("folders", listOf(id)).put(JSONObject().put("name", name).toString().toRequestBody(JSON)).build()) { readFolders(JSONArray(it)) }
+
+    suspend fun removeFolder(id: String) = call(request("folders", listOf(id)).delete().build()) { readFolders(JSONArray(it)) }
 
     suspend fun favouritePicture(key: String) = bytes(request("favourites", listOf(key, "image")).build())
 

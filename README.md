@@ -33,6 +33,8 @@ Pendant qu'on prépare la pièce, la page du site reste ouverte en arrière-plan
 
 **Favoris** : sur la page d'un modèle, l'étoile en haut l'ajoute à la liste, avec le titre et l'image de la page affichée. La liste s'ouvre depuis l'accueil ou depuis le navigateur. Elle est gardée sur le serveur, dans `/data/favourites`.
 
+Garder le doigt appuyé sur un favori permet de le ranger dans un dossier, d'en créer un ou de l'en sortir. Le même geste sur un dossier le renomme ou le supprime ; ses favoris reviennent alors dans la liste principale. Un bouton, en haut, passe de la liste à une grille d'images. Aucun dossier n'est créé d'avance.
+
 Les images et les logos des tuiles de l'accueil sont dans l'appli : rien n'est demandé aux sites. Nexprint porte le logo d'Elegoo.
 
 ### Fichiers du téléphone
