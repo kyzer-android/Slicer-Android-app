@@ -72,6 +72,8 @@ STEPS = {
     2802: tr("Retour à l'origine"), 2901: tr("Nivellement"), 2902: tr("Nivellement"),
 }
 PAUSED_STEPS = (2502, 2505)
+STOPPING_STEPS = (2503, 2504)
+LEVELING, LEVELING_STEPS = 5, (2901, 2902)
 # Pendant une impression, ces étapes du CANVAS sont celles d'un changement de couleur.
 CHANGE_STEPS = {*range(1150, 1158), *range(1160, 1166)}
 # Images prises mais vidéo pas encore créée, vidéo prête, création échouée.
@@ -120,6 +122,7 @@ class Printer:
         self.store = store
         store.on_printer_change = self.reconnect
         self.stop_asked = False  # depuis la dernière impression commencée
+        self._stop_waiting = False  # demandé, mais la machine finit d'abord ce qu'elle fait
         self.on_status: Callable[[], None] = lambda: None  # après chaque nouvelle de l'imprimante
         self.serial = ""
         self.error = tr("Connexion en cours")
@@ -433,13 +436,19 @@ class Printer:
         fans = raw.get("fans") or {}
         code, step = machine.get("status"), machine.get("sub_status")
         filename = job.get("filename") or ""
+        stopping = ""
+        if self._stop_waiting and code not in (IDLE, RENDERING):
+            stopping = (
+                tr("L'imprimante s'arrêtera à la fin du nivellement.") if code == LEVELING or step in LEVELING_STEPS
+                else tr("L'imprimante s'arrêtera après l'étape en cours."))
         return {
             "online": True,
             "serial": self.serial,
             "name": self._attributes.get("hostname") or self._attributes.get("machine_model"),
             "firmware": (self._attributes.get("software_version") or {}).get("ota_version"),
             "state": STATES.get(code, tr("État inconnu ({1})", code)),
-            "step": _step(code, step, job.get("current_layer")),
+            "step": tr("Arrêt demandé") if stopping else _step(code, step, job.get("current_layer")),
+            "stopping": stopping,
             "step_code": step,
             "idle": code == IDLE,
             "printing": code == PRINTING,
@@ -597,6 +606,7 @@ class Printer:
                 "bedlevel_force": level,
                 "delay_video": timelapse,
             }
+            self._stop_waiting = False
             try:
                 self.request(START, {"storage_media": "local", "filename": name, "config": config})
             except codes.Refused as err:
@@ -665,9 +675,18 @@ class Printer:
         self.request(RESUME, wait=False)
 
     def stop_print(self) -> None:
-        # Envoyé sans contrôle préalable : un arrêt doit passer au plus vite.
-        self.stop_asked = True
-        self.request(STOP)
+        """Demande l'arrêt.
+
+        Envoyé sans contrôle préalable : il doit passer au plus vite. La machine
+        coupe la chauffe, mais ne s'arrête et ne répond qu'une fois finie la
+        commande en cours, comme un nivellement (gcode.cpp, run_script).
+        """
+        self.stop_asked = self._stop_waiting = True
+        try:
+            self.request(STOP, slow=True)
+        except AppError:
+            self._stop_waiting = False
+            raise
 
     # ── Réglages ────────────────────────────────────────────────────────────
 
@@ -741,6 +760,8 @@ class Printer:
         machine, job = self._status.get("machine_status") or {}, self._status.get("print_status") or {}
         before, now = self._journal_step, (machine.get("status"), machine.get("sub_status"))
         self._journal_step = now
+        if now[0] in (IDLE, RENDERING) or now[1] in STOPPING_STEPS:
+            self._stop_waiting = False
         if now != before and PRINTING in (now[0], before[0]):
             LOG.info("étape %s/%s, couche %s : %s", *now, job.get("current_layer"),
                      _step(*now, job.get("current_layer")) or STATES.get(now[0]) or "inconnue")

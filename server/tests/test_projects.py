@@ -135,3 +135,18 @@ def test_custom_preset(client: TestClient) -> None:
 ])
 def test_gcode_names_are_safe(name: str, title: str, expected: str) -> None:
     assert gcode_name(name, title) == expected
+
+
+@pytest.mark.parametrize(("name", "materials", "expected"), [
+    ("Support.stl", ["TPU"], "Support_TPU.gcode"),
+    ("Support.stl", ["PLA", "PLA", "PETG"], "Support_PLA+PETG.gcode"),
+    ("Support tpu.stl", ["TPU"], "Support tpu.gcode"),
+    ("Support TPU95A.stl", ["TPU"], "Support TPU95A.gcode"),
+    ("Support PLA.stl", ["PLA", "PETG"], "Support PLA_PETG.gcode"),
+    ("Support PLA-CF.stl", ["PLA"], "Support PLA-CF_PLA.gcode"),
+    ("Plaque.stl", ["PLA"], "Plaque_PLA.gcode"),
+    ("圣诞.3mf", ["PLA"], "piece_PLA.gcode"),
+    ("a" * 200 + ".stl", ["PETG"], "a" * 75 + "_PETG.gcode"),
+])
+def test_gcode_names_tell_the_material(name: str, materials: list[str], expected: str) -> None:
+    assert gcode_name(name, "", materials) == expected

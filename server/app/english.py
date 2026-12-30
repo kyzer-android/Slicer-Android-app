@@ -650,6 +650,12 @@ ENGLISH = {
         "The slicer produced no G-code: {1}",
     "Le slicer a échoué : {1}":
         "The slicer failed: {1}",
+    "Arrêt demandé":
+        "Stop requested",
+    "L'imprimante s'arrêtera à la fin du nivellement.":
+        "The printer will stop once leveling is done.",
+    "L'imprimante s'arrêtera après l'étape en cours.":
+        "The printer will stop after the current step.",
     "une impression a été lancée":
         "a print was started",
 }

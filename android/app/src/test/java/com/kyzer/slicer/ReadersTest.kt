@@ -260,6 +260,17 @@ class ReadersTest {
     }
 
     @Test
+    fun `un fichier garde ses infos de tranchage, s'il en a`() {
+        val files = readFiles(JSONArray("""[{"filename":"a.gcode","slicing":null},{"filename":"b_TPU.gcode","slicing":
+            {"date":1798700000,"filament":"Elegoo TPU 95A","layer":"0.2","supports":"no","bed":"35"}}]"""))
+        assertNull(files[0].slicing)
+        val slicing = files[1].slicing!!
+        assertEquals(listOf("Elegoo TPU 95A", "0.2", "35", ""), listOf(slicing.filament, slicing.layer, slicing.bed, slicing.walls))
+        assertEquals(1798700000L, slicing.date)
+        assertEquals(false, slicing.supports)
+    }
+
+    @Test
     fun `l'image d'une piece est gardee jusqu'au remplacement du fichier`() {
         val folder = temporary.root
         assertNull(Pieces.storedFor(folder, "cube.gcode"))

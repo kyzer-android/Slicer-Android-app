@@ -119,6 +119,7 @@ private fun Progress(job: PrintJob, status: Status, ui: Ui, model: SlicerViewMod
             Text(tr(R.string.left_ends, duration(left), end))
         }
     }
+    if (status.stopping.isNotEmpty()) Text(status.stopping, color = Palette.RedText, fontWeight = FontWeight.Medium)
     if (stopping) {
         ConfirmDialog(tr(R.string.stop_the_print_2), tr(R.string.it_cant_be_resumed), tr(R.string.stop), { stopping = false }) {
             model.command("stop", JSONObject().put("confirm", true))

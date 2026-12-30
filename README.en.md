@@ -96,6 +96,8 @@ Tapping the picture of a part, in “Print”, in Monitor or in the printer's fi
 
 - As long as the model is on the server, and so during the print, the part is complete.
 - When the print completes, the model and the copy of the G-code are deleted. A light version remains, of about 1 MB at most, in `/data/shapes` (the last 100). Deleting the file from the printer in the app deletes it too.
+- Every G-code sent has its own small text file in `/data/slicings` (`server/app/slicings.py`): filament, profile, layer, walls, infill, supports, temperatures. The app shows it before printing a file again. It stays after the print and goes away with the file deleted in the app.
+- The G-code name ends with the material: `Support_TPU.gcode`, `Support_PLA+PETG.gcode`.
 - The model is kept, among the last 20, if the print is stopped, if the project has several plates or if it has been sliced again since.
 
 Parts sliced outside the app only have their picture.

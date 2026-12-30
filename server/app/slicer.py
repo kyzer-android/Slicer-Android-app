@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 from xml.etree import ElementTree
 
-from . import bambu, conversion, flush, mesh, project3mf, shape, thumbnail
+from . import bambu, conversion, flush, mesh, project3mf, shape, slicings, thumbnail
 from .config import Settings
 from .errors import AppError
 from .presets import PresetStore
@@ -87,17 +87,28 @@ def _new_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
-def gcode_name(name: str, title: str = "") -> str:
+NAME_LENGTH = 80
+
+
+def gcode_name(name: str, title: str = "", materials: list[str] | None = None) -> str:
     """Un nom que l'imprimante accepte à coup sûr : ASCII, sans chemin.
 
     Un nom entièrement en chinois, par exemple, se replie sur le titre du projet.
+    Les matières sont ajoutées à la fin : la même pièce en PLA et en TPU donne
+    deux fichiers. Celles que le nom contient déjà ne sont pas répétées.
     """
+    def finished(stem: str) -> str:
+        missing = [m for m in dict.fromkeys(materials or []) if not re.search(rf"(?<![A-Za-z]){re.escape(m)}(?!-?[A-Za-z])", stem, re.I)]
+        end = re.sub(r"[^A-Za-z0-9+-]+", "", "+".join(missing))
+        end = f"_{end}" if end else ""
+        return stem[:NAME_LENGTH - len(end)].strip(" ._-") + end + ".gcode"
+
     for candidate in (Path(name).stem, title):
         ascii_name = unicodedata.normalize("NFKD", candidate).encode("ascii", "ignore").decode()
-        clean = re.sub(r"[^A-Za-z0-9 .()+-]+", "_", ascii_name).strip(" ._-")[:80].strip(" ._-")
+        clean = re.sub(r"[^A-Za-z0-9 .()+-]+", "_", ascii_name).strip(" ._-")
         if clean:
-            return clean + ".gcode"
-    return "piece.gcode"
+            return finished(clean)
+    return finished("piece")
 
 
 class JobStore:
@@ -233,10 +244,12 @@ class JobStore:
             request["settings"] = self.conversion(
                 request["model_id"], plate_index=request["plate_index"], process=request.get("process"),
                 orient=bool(request.get("orient")), **wanted).settings
+        used = info["used_filaments"][request["plate_index"] - 1] if info["kind"] == "3mf" else [0]
+        materials = [m for slot, name in enumerate(filaments) if slot in used and (m := self._material(name))]
         job_id = _new_id()
         job = {
             "id": job_id, "state": "queued", "created": int(time.time()),
-            "filename": info["filename"], "gcode_name": gcode_name(info["filename"], info["title"]),
+            "filename": info["filename"], "gcode_name": gcode_name(info["filename"], info["title"], materials),
             "request": request, "warnings": [], "nozzle": self.settings.nozzle,
         }
         (self.jobs / job_id).mkdir()
@@ -244,6 +257,10 @@ class JobStore:
         self._queue.put(job_id)
         self._prune(self.jobs)
         return job
+
+    def _material(self, filament: str) -> str:
+        found = self.presets.require("filament", filament).get("filament_type")
+        return str((found[0] if found else "") if isinstance(found, list) else found or "").strip()
 
     @staticmethod
     def _overrides(values: dict[str, Any]) -> dict[str, str]:
@@ -427,7 +444,10 @@ class JobStore:
         stats = read_stats(result, len(filaments))
         shutil.rmtree(work, ignore_errors=True)
         area = read_leveling_area(result)
-        return {"stats": stats, "warnings": warnings, "area": area, "tools": tools}
+        details = slicings.describe(final, tools, request["plate"])
+        if wanted := request.get("conversion"):
+            details["conversion"] = conversion.LABELS[wanted["material"]]
+        return {"stats": stats, "warnings": warnings, "area": area, "tools": tools, "details": details}
 
     def _stl_arguments(
         self, base: list[str], work: Path, model: Path, request: dict[str, Any], filament: dict[str, Any],

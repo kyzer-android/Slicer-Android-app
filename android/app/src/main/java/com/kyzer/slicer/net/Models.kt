@@ -75,6 +75,8 @@ data class Status(
     val idle: Boolean,
     val printing: Boolean,
     val paused: Boolean,
+    /** Arrêt demandé, mais la machine finit d'abord ce qu'elle fait : le serveur dit quoi. Vide sinon. */
+    val stopping: String,
     val faults: List<Fault>,
     val job: PrintJob?,
     val nozzle: Heater,
@@ -188,7 +190,30 @@ data class Job(
 
 data class Launch(val warnings: List<String>)
 
-data class PrinterFile(val name: String, val seconds: Int?, val grams: Double?, val layers: Int?, val created: Long?, val colours: List<ModelFilament>)
+/** Comment un fichier a été tranché. Un réglage inconnu est vide. */
+data class Slicing(
+    val date: Long?,
+    val filament: String,
+    val profile: String,
+    val layer: String,
+    val walls: String,
+    val infill: String,
+    val supports: Boolean?,
+    val nozzle: String,
+    val bed: String,
+    val conversion: String,
+)
+
+/** [slicing] est null si le fichier vient d'ailleurs que de l'appli, ou d'une version qui ne gardait rien. */
+data class PrinterFile(
+    val name: String,
+    val seconds: Int?,
+    val grams: Double?,
+    val layers: Int?,
+    val created: Long?,
+    val colours: List<ModelFilament>,
+    val slicing: Slicing?,
+)
 
 data class HistoryEntry(
     val id: String,
@@ -264,6 +289,7 @@ fun readStatus(j: JSONObject): Status {
         idle = j.optBoolean("idle"),
         printing = j.optBoolean("printing"),
         paused = j.optBoolean("paused"),
+        stopping = j.text("stopping"),
         faults = j.optJSONArray("faults").items { Fault(it.getInt("code"), it.text("message")) },
         job = job?.let {
             PrintJob(it.text("filename"), it.whole("progress") ?: 0, it.whole("layer"), it.whole("layers"), it.whole("remaining_s"), it.whole("elapsed_s"))
@@ -388,8 +414,26 @@ fun readFiles(a: JSONArray) = a.items { f ->
         created = f.number("created")?.toLong(),
         colours = f.optJSONArray("colours").items { ModelFilament(it.whole("tool") ?: 0, it.text("colour"), it.text("material")) }
             .ifEmpty { listOf(ModelFilament(0, "", "")) },
+        slicing = f.optJSONObject("slicing")?.let(::readSlicing),
     )
 }
+
+private fun readSlicing(j: JSONObject) = Slicing(
+    date = j.number("date")?.toLong(),
+    filament = j.text("filament"),
+    profile = j.text("profile"),
+    layer = j.text("layer"),
+    walls = j.text("walls"),
+    infill = j.text("infill"),
+    supports = when (j.text("supports")) {
+        "yes" -> true
+        "no" -> false
+        else -> null
+    },
+    nozzle = j.text("nozzle"),
+    bed = j.text("bed"),
+    conversion = j.text("conversion"),
+)
 
 fun readHistory(a: JSONArray) = a.items {
     HistoryEntry(

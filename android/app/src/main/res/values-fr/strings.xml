@@ -460,4 +460,9 @@
     <string name="automatic">Automatique</string>
     <string name="automatic_follows_the_phones_language">« Automatique » suit la langue du téléphone.</string>
     <string name="one_finger_to_rotate">Un doigt pour tourner, deux pour zoomer et déplacer.\nDeux appuis rapides pour recentrer.</string>
+    <string name="slicing_details">Tranchage</string>
+    <string name="settings_profile">Profil</string>
+    <string name="layer_height">Hauteur de couche</string>
+    <string name="infill_2">Remplissage</string>
+    <string name="conversion">Conversion</string>
 </resources>

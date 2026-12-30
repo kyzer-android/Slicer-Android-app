@@ -64,6 +64,10 @@ def test_stl(real: TestClient) -> None:
     assert (config["sparse_infill_density"], config["wall_loops"], config["enable_support"]) == ("37%", "5", "1")
     assert config["curr_bed_type"] == "Textured PEI Plate"
     assert job["stats"]["layers"] == 50 and job["stats"]["print_time_s"] > 60
+    assert job["gcode_name"] == "cube_PLA.gcode"
+    assert job["details"] == {
+        "filament": "Elegoo PLA", "profile": "0.20mm Standard", "layer": "0.2", "walls": "5", "infill": "37%", "supports": "yes",
+        "nozzle": "210", "bed": "60"}
     assert real.get(f"/api/jobs/{job['id']}/thumbnail").content.startswith(b"\x89PNG")
     assert b"; thumbnail begin 144x144" in real.get(f"/api/jobs/{job['id']}/gcode").content[:100_000]
 
@@ -111,6 +115,8 @@ def test_four_colours_to_tpu(real: TestClient) -> None:
     assert job["warnings"] == [] and job["tools"] == [0] and job["stats"]["filament_changes"] == 0
     assert (config["wall_loops"], config["sparse_infill_density"], config["sparse_infill_pattern"]) == ("4", "30%", "gyroid")
     assert config["layer_height"] == "0.16" and set(config["filament_type"].split(";")) == {"TPU"}
+    assert job["gcode_name"] == "bambu_TPU.gcode"
+    assert (job["details"]["conversion"], job["details"]["bed"], job["details"]["walls"]) == ("TPU", "35", "4")
     assert "M104 S225" in gcode or "M109 S225" in gcode
     assert gcode.count("\nM6211 ") == 1 and "CANVAS_SET_COLOR_TABLE T= CHANNEL=\nM6211 A1 " in gcode
 

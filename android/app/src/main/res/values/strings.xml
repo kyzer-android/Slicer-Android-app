@@ -460,4 +460,9 @@
     <string name="automatic">Automatic</string>
     <string name="automatic_follows_the_phones_language">“Automatic” follows the phone\'s language.</string>
     <string name="one_finger_to_rotate">One finger to rotate, two to zoom and move.\nDouble tap to center again.</string>
+    <string name="slicing_details">Slicing</string>
+    <string name="settings_profile">Profile</string>
+    <string name="layer_height">Layer height</string>
+    <string name="infill_2">Infill</string>
+    <string name="conversion">Conversion</string>
 </resources>

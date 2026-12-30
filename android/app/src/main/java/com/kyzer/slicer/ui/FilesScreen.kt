@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,6 +49,7 @@ import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.HistoryEntry
 import com.kyzer.slicer.net.PrinterFile
+import com.kyzer.slicer.net.Slicing
 import com.kyzer.slicer.tr
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -159,6 +161,30 @@ fun videoText(entry: HistoryEntry): String = when (entry.timelapse) {
     else -> tr(R.string.no_video)
 }
 
+@Composable
+private fun SlicingSection(s: Slicing) = Section(
+    tr(R.string.slicing_details), s.date?.let { SimpleDateFormat("d MMMM, HH:mm", Language.current.locale).format(Date(it * 1000)) },
+) {
+    listOf(
+        "Filament" to s.filament,
+        tr(R.string.settings_profile) to s.profile,
+        tr(R.string.layer_height) to s.layer.withUnit("mm"),
+        tr(R.string.walls) to s.walls,
+        tr(R.string.infill_2) to s.infill,
+        tr(R.string.supports) to (s.supports?.let { if (it) tr(R.string.yes) else tr(R.string.no) } ?: ""),
+        tr(R.string.nozzle) to s.nozzle.withUnit("°C"),
+        tr(R.string.bed) to s.bed.withUnit("°C"),
+        tr(R.string.conversion) to s.conversion,
+    ).filter { (_, value) -> value.isNotEmpty() }.forEach { (label, value) ->
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+            Text(label, color = Palette.Muted)
+            Text(value, Modifier.weight(1f), textAlign = TextAlign.End)
+        }
+    }
+}
+
+private fun String.withUnit(unit: String) = if (isEmpty()) "" else "$this $unit"
+
 /** Relancer un fichier déjà tranché : on associe seulement les bobines. */
 @Composable
 private fun ReprintPage(r: Reprint, ui: Ui, model: SlicerViewModel) = Page {
@@ -178,6 +204,7 @@ private fun ReprintPage(r: Reprint, ui: Ui, model: SlicerViewModel) = Page {
             ) { picking = colour.slot }
         }
     }
+    r.file.slicing?.let { SlicingSection(it) }
     Section(tr(R.string.options)) {
         PlateChoice(r.textured) { value -> model.editReprint { it.copy(textured = value) } }
         SwitchRow(tr(R.string.timelapse), r.timelapse) { value -> model.editReprint { it.copy(timelapse = value) } }

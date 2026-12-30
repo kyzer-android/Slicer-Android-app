@@ -39,6 +39,7 @@ class FakePrinter:
         self.start_works = True
         self.keep_deleted = False
         self.refuse_filament = False
+        self.busy = False  # occupée : un arrêt attend, sans réponse
         self.leveled = {"A", "B"}
         self.start_refusal = 0
         self.unload_time = 0.3
@@ -151,6 +152,8 @@ class FakePrinter:
         if method == 1020 and self.start_works:
             self.status["machine_status"] = {"status": 2, "sub_status": 2901, "progress": 0}
             self.status["print_status"] = {"filename": params["filename"], "current_layer": 0}
+        if method == 1022 and self.busy:
+            return None  # la vraie machine finit d'abord son nivellement
         if method == 1022:
             self.status["machine_status"] = {"status": 1, "sub_status": 0, "progress": 0}
             self.status["print_status"] = {}

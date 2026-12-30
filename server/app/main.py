@@ -33,6 +33,7 @@ from .printer import DIRECT_TRAY, Printer
 from .push import Push
 from .slicer import JobStore
 from .shapes import Shapes
+from .slicings import Slicings
 from .store import Store
 from .timelapse import Timelapse
 from .trays import Trays
@@ -262,6 +263,7 @@ def create_app(settings: Settings) -> FastAPI:
         raise SystemExit(f"Aucun profil trouvé pour {store.current.machine} dans {settings.system_profiles}")
     jobs = JobStore(store, presets)
     shapes = Shapes(settings.data_dir)
+    slicings = Slicings(settings.data_dir)
     printer = Printer(store)
     plug = Plug(store, printer)
     push = Push(store, settings.firebase_credentials)
@@ -518,9 +520,10 @@ def create_app(settings: Settings) -> FastAPI:
         return FileResponse(path, media_type="text/x-gcode", filename=job["gcode_name"])
 
     def send(path: Path, job: dict[str, Any]) -> dict[str, Any]:
-        """Envoie le G-code, et garde de quoi revoir la pièce sous ce nom."""
+        """Envoie le G-code, et garde de quoi revoir la pièce et ses réglages sous ce nom."""
         reply = printer.upload(path, job["gcode_name"], job["stats"]["print_time_s"])
         shapes.keep(job["gcode_name"], jobs.light_shape(job["id"]))
+        slicings.keep(job["gcode_name"], job.get("details"), job.get("finished") or job["created"])
         jobs.sent(job["id"])
         return reply
 
@@ -626,7 +629,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     @api.get("/printer/files")
     def files() -> list[dict[str, Any]]:
-        return printer.files()
+        return [{**f, "slicing": slicings.get(f["filename"] or "")} for f in printer.files()]
 
     @api.get("/printer/files/{name}/thumbnail")
     def file_thumbnail(name: str) -> Response:
@@ -648,6 +651,7 @@ def create_app(settings: Settings) -> FastAPI:
     def delete_file(name: str) -> None:
         printer.delete_file(name)
         shapes.forget(name)
+        slicings.forget(name)
 
     @api.get("/printer/history")
     def history() -> list[dict[str, Any]]:
@@ -680,6 +684,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.jobs = jobs
     app.state.trays = trays
     app.state.shapes = shapes
+    app.state.slicings = slicings
     return app
 
 

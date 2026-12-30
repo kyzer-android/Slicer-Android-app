@@ -97,6 +97,8 @@ Toucher l'image d'une pièce, dans « Imprimer », dans le suivi ou dans les fic
 
 - Tant que le modèle est sur le serveur, donc pendant l'impression, la pièce est complète.
 - Quand l'impression va au bout, le modèle et la copie du G-code sont effacés. Il reste une version légère, d'environ 1 Mo au plus, dans `/data/shapes` (les 100 dernières). Supprimer le fichier de l'imprimante depuis l'appli l'efface aussi.
+- Chaque G-code envoyé a son petit fichier texte dans `/data/slicings` (`server/app/slicings.py`) : filament, profil, couche, parois, remplissage, supports, températures. L'appli l'affiche avant de relancer un fichier. Il reste après l'impression et disparaît avec le fichier supprimé depuis l'appli.
+- Le nom du G-code finit par la matière : `Support_TPU.gcode`, `Support_PLA+PETG.gcode`.
 - Le modèle est gardé, parmi les 20 derniers, si l'impression est arrêtée, si le projet a plusieurs plateaux ou s'il a été tranché de nouveau depuis.
 
 Les pièces tranchées ailleurs que dans l'appli n'ont que leur image.
