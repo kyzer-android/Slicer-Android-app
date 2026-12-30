@@ -304,6 +304,24 @@ def test_nothing_is_sent_while_the_canvas_is_there(phone: TestClient, fake: Fake
     assert not fake.uploads
 
 
+def test_tpu_prints_whatever_the_colour_of_the_part(phone: TestClient, fake: FakePrinter) -> None:
+    """La pièce est de la 2e couleur du projet : la 1re, sans bobine, sert quand même à tout imprimer en TPU."""
+    fake.trays = []
+    fake.start_works = True
+    fake.status.setdefault("extruder", {})["filament_detected"] = 1
+    app = phone.app.state
+    folder = app.jobs.jobs / ("a" * 12)
+    folder.mkdir()
+    (folder / "result.gcode").write_bytes(b"G28\n")
+    app.jobs._write(folder / "job.json", {
+        "id": "a" * 12, "state": "done", "created": 1, "gcode_name": "a.gcode", "nozzle": "0.4", "tools": [0],
+        "stats": {"print_time_s": 5}, "warnings": [],
+        "request": {"model_id": "b" * 12, "plate": "textured", "trays": app.trays.select([None, 99])}})
+    assert phone.get(f"/api/jobs/{'a' * 12}/launch").json().get("warnings") == []
+    assert phone.post(f"/api/jobs/{'a' * 12}/launch", json={"confirm": True}).status_code == 200
+    assert next(p for m, p in fake.commands if m == 1020)["config"]["slot_map"] == []
+
+
 def test_direct_spool_is_not_proposed_for_other_materials(phone: TestClient, fake: FakePrinter) -> None:
     model = phone.post("/api/models", files={"file": ("a.stl", box(30, 30, 30))}).json()
     found = phone.get(f"/api/models/{model['id']}/trays").json()

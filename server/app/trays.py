@@ -142,7 +142,8 @@ class Trays:
                 f"{self.store.current.nozzle} mm. Il faut retrancher.", 409)
         warnings = []
         used = [job["request"]["trays"][tool] for tool in job["tools"]]
-        if any(t["unused"] for t in used):
+        # La bobine directe imprime tout, de quelque couleur que soit la pièce dans le projet.
+        if any(t["unused"] and t["tray_id"] != DIRECT_TRAY for t in used):
             raise AppError("Cette pièce utilise une couleur sans bobine choisie. Il faut retrancher.", 409)
         for before in used:
             now = self.get(before["tray_id"])

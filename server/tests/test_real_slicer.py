@@ -85,14 +85,14 @@ def test_bambu_project(real: TestClient) -> None:
     assert start.index("G180 S7") < start.index("G180 S8\nBED_MESH_PROFILE LOAD=ADAPTIVE\nM400\n")
 
 
-def convert(client: TestClient, model: dict, tray: int, **wanted: object) -> tuple[dict, dict[str, str], str]:
-    """Tranche une pièce convertie, avec la même bobine pour chaque couleur."""
+def convert(client: TestClient, model: dict, tray: int, unused: tuple[int, ...] = (), **wanted: object) -> tuple[dict, dict[str, str], str]:
+    """Tranche une pièce convertie, avec la même bobine pour chaque couleur, sauf celles que le plateau n'utilise pas."""
     trays = client.app.state.trays
     trays.store.remember_trays([{
         "canvas_id": 0, "tray_id": i, "label": f"A{i + 1}", "loaded": True, "active": False,
         "material": m, "name": m, "brand": "ELEGOO", "colour": "#FFFFFF"} for i, m in enumerate(("PETG", "ABS", "PLA"))])
     count = len(model["filaments"]) or 1
-    body = {"model_id": model["id"], "plate": "textured", "trays": [tray] * count, "conversion": wanted}
+    body = {"model_id": model["id"], "plate": "textured", "trays": [None if i in unused else tray for i in range(count)], "conversion": wanted}
     if model["kind"] == "stl":
         body["process"] = "0.20mm Standard @Elegoo CC2 0.4 nozzle"
     job = client.post("/api/jobs", json=body).json()
@@ -113,6 +113,14 @@ def test_four_colours_to_tpu(real: TestClient) -> None:
     assert config["layer_height"] == "0.16" and set(config["filament_type"].split(";")) == {"TPU"}
     assert "M104 S225" in gcode or "M109 S225" in gcode
     assert gcode.count("\nM6211 ") == 1 and "CANVAS_SET_COLOR_TABLE T= CHANNEL=\nM6211 A1 " in gcode
+
+
+def test_a_part_of_the_third_colour_to_tpu(real: TestClient) -> None:
+    """Les autres couleurs du projet n'ont pas de bobine : la pièce, ramenée à la 1re, doit quand même partir."""
+    model = real.post("/api/models", files={"file": ("bambu.3mf", bambu_project(object_settings={"extruder": "3"}))}).json()
+    job, config, _ = convert(real, model, 99, unused=(0, 1, 3), material="TPU")
+    assert job["tools"] == [0] and set(config["filament_type"].split(";")) == {"TPU"}
+    assert real.get(f"/api/jobs/{job['id']}/launch").json().get("warnings") == []
 
 
 def test_abs_and_tpu_projects_to_pla(real: TestClient) -> None:
