@@ -142,7 +142,8 @@ class Trays:
                 tr("Tranché pour une buse de {1} mm, la tienne est réglée sur {2} mm. Il faut retrancher.", job["nozzle"], self.store.current.nozzle), 409)
         warnings = []
         used = [job["request"]["trays"][tool] for tool in job["tools"]]
-        if any(t["unused"] for t in used):
+        # La bobine directe imprime tout, de quelque couleur que soit la pièce dans le projet.
+        if any(t["unused"] and t["tray_id"] != DIRECT_TRAY for t in used):
             raise AppError(tr("Cette pièce utilise une couleur sans bobine choisie. Il faut retrancher."), 409)
         for before in used:
             now = self.get(before["tray_id"])

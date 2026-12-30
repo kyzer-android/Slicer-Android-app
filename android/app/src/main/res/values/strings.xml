@@ -176,7 +176,7 @@
     <string name="elegoo_profile">Elegoo profile</string>
     <string name="undo_the_conversion">Undo the conversion</string>
     <string name="unplug_the_canvas_first">Unplug the CANVAS first</string>
-    <string name="the_printer_still_sees_it_it_could_cut_the">The printer still sees it. It could cut the TPU to load another spool.\n\n1. Turn off the printer.\n2. Unplug the CANVAS connector.\n3. Run the TPU through the adapter to the print head, with the top cover removed.\n4. Turn it back on. On the screen, declare TPU, then load it.\n5. Come back here: your sliced part is waiting.</string>
+    <string name="the_printer_still_sees_it_it_could_cut_the">The printer still sees it. It could cut the TPU to load another spool.\n\n1. Turn off the printer.\n2. Unplug the CANVAS connector.\n3. Run the TPU through the adapter to the print head, with the top cover removed.\n4. Turn it back on. On the screen, declare TPU, then start loading. Once the nozzle is hot, push the filament in by hand until it comes out of the nozzle.\n5. Come back here: your sliced part is waiting.</string>
     <string name="got_it">Got it</string>
     <string name="favorites">Favorites</string>
     <string name="new_folder">New folder</string>

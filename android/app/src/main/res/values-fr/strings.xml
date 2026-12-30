@@ -176,7 +176,7 @@
     <string name="elegoo_profile">profil Elegoo</string>
     <string name="undo_the_conversion">Annuler la conversion</string>
     <string name="unplug_the_canvas_first">Débranche d\'abord le CANVAS</string>
-    <string name="the_printer_still_sees_it_it_could_cut_the">L\'imprimante le voit encore. Elle pourrait couper le TPU pour charger une autre bobine.\n\n1. Éteins l\'imprimante.\n2. Débranche le connecteur du CANVAS.\n3. Fais passer le TPU par l\'adaptateur jusqu\'à la tête, capot retiré.\n4. Rallume. Sur l\'écran, déclare du TPU, puis charge-le.\n5. Reviens ici : ta pièce tranchée t\'attend.</string>
+    <string name="the_printer_still_sees_it_it_could_cut_the">L\'imprimante le voit encore. Elle pourrait couper le TPU pour charger une autre bobine.\n\n1. Éteins l\'imprimante.\n2. Débranche le connecteur du CANVAS.\n3. Fais passer le TPU par l\'adaptateur jusqu\'à la tête, capot retiré.\n4. Rallume. Sur l\'écran, déclare du TPU, puis lance le chargement. Quand la buse est chaude, pousse le fil à la main jusqu\'à ce qu\'il sorte de la buse.\n5. Reviens ici : ta pièce tranchée t\'attend.</string>
     <string name="got_it">J\'ai compris</string>
     <string name="favorites">Favoris</string>
     <string name="new_folder">Nouveau dossier</string>
