@@ -55,8 +55,8 @@ fun MonitorScreen(ui: Ui, model: SlicerViewModel) = Page {
         return@Page
     }
     if (status.faults.isNotEmpty()) FaultSection(status.faults)
-    CameraTile(model.api, ui.camera, model::showCamera)
     val job = status.job
+    CameraTile(model.api, job.takeIf { !status.idle }, ui.camera, model::showCamera)
     Section {
         if (job != null && !status.idle) {
             Progress(job, status, ui, model)

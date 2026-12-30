@@ -64,7 +64,7 @@ fun ControlScreen(ui: Ui, model: SlicerViewModel) = Page {
         AbsentPrinter(ui, model)
         return@Page
     }
-    CameraTile(model.api, ui.camera, model::showCamera)
+    CameraTile(model.api, status.job.takeIf { !status.idle }, ui.camera, model::showCamera)
     Section { SwitchRow(tr(R.string.light), status.light) { model.command("light", JSONObject().put("on", it)) } }
     Section(tr(R.string.temperatures), tr(R.string.current_target)) {
         TemperatureRow(tr(R.string.nozzle), status.nozzle, 320) { model.command("temperature", JSONObject().put("target", "nozzle").put("value", it)) }
