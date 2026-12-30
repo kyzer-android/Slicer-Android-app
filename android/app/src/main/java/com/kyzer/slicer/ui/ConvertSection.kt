@@ -77,7 +77,8 @@ fun UnplugDialog(onDismiss: () -> Unit) = AlertDialog(
                 "1. Éteins l'imprimante.\n" +
                 "2. Débranche le connecteur du CANVAS.\n" +
                 "3. Fais passer le TPU par l'adaptateur jusqu'à la tête, capot retiré.\n" +
-                "4. Rallume. Sur l'écran, déclare du TPU, puis charge-le.\n" +
+                "4. Rallume. Sur l'écran, déclare du TPU, puis lance le chargement. " +
+                "Quand la buse est chaude, pousse le fil à la main jusqu'à ce qu'il sorte de la buse.\n" +
                 "5. Reviens ici : ta pièce tranchée t'attend.",
         )
     },
