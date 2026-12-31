@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from .bambu import SPEED_DEFAULTS, SPEEDS, Bed
+from .bambu import FLOW_DEFAULT, FLOWS, SPEED_DEFAULTS, SPEEDS, Bed
 from .errors import AppError
 from .shape import Shape
 from .words import decimal, tr
@@ -157,6 +157,8 @@ def _forget(out: Plan, old: str, before: dict[str, Any], standard: dict[str, Any
             out.change(tr("Déplacements de la buse"), tr("dans la pièce"), tr("directs"))
     elif old == "TPU":
         usual = {key: standard.get(key) or SPEED_DEFAULTS.get(key) for key in SPEEDS}
+        usual |= {key: standard.get(key) or FLOW_DEFAULT for key in FLOWS}
+        usual["set_other_flow_ratios"] = "0"
         out.settings.update({key: str(value) for key, value in usual.items() if value is not None})
         out.speeds_reset = True
         out.change(tr("Vitesses"), tr("celles du TPU"), tr("profil Elegoo"))

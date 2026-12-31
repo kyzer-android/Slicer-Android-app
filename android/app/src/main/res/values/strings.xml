@@ -368,6 +368,7 @@
     <string name="creators_settings">Creator\'s settings</string>
     <string name="speeds">Speeds</string>
     <string name="color_3">%1$s, color %2$s</string>
+    <string name="the_creator_planned_c_your_spool_uses_c">Nozzle: the creator planned %1$d °C, your spool\'s profile says %2$d °C. The spool\'s value is used.</string>
     <string name="the_arrow_marks_a_creators_speed_brought">The arrow marks a creator\'s speed brought back to your printer\'s Elegoo profile.</string>
     <string name="cooling">Cooling</string>
     <string name="elegoo_profile_as_the_projects_material_is">Elegoo profile, as the project\'s material is unknown</string>

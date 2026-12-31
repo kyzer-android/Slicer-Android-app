@@ -20,6 +20,7 @@ import com.kyzer.slicer.ui.duration
 import com.kyzer.slicer.ui.expected
 import com.kyzer.slicer.ui.fanDown
 import com.kyzer.slicer.ui.materialText
+import com.kyzer.slicer.ui.otherNozzle
 import com.kyzer.slicer.ui.fanUp
 import com.kyzer.slicer.ui.present
 import com.kyzer.slicer.ui.pushProblem
@@ -240,9 +241,13 @@ class ReadersTest {
         val creator = readModel(JSONObject("""{"id":"a","kind":"3mf","filename":"x.3mf","creator":{"speeds":[
             {"label":"Paroi extérieure","unit":"mm/s","used":60,"author":60,"standard":160},
             {"label":"Paroi intérieure","unit":"mm/s","used":200,"author":300,"standard":200}],
-            "cooling":[{"slot":0,"min":60,"max":100,"auxiliary":null}]}}""")).creator!!
+            "cooling":[{"slot":0,"min":60,"max":100,"auxiliary":null,"nozzle":210}]}}""")).creator!!
         assertEquals(listOf("60 mm/s", "300 → 200 mm/s"), creator.speeds.map(::speedText))
         assertNull(creator.cooling[0].auxiliary)
+        assertEquals(210L to 220L, otherNozzle(creator.cooling[0].nozzle, 220.0, true))
+        assertNull(otherNozzle(210.0, 210.0, true))
+        assertNull(otherNozzle(210.0, 240.0, false))
+        assertNull(otherNozzle(null, 220.0, true))
         assertNull(readModel(JSONObject("""{"id":"a","kind":"3mf","filename":"x.3mf","creator":null}""")).creator)
     }
 

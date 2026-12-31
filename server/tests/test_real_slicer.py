@@ -201,8 +201,10 @@ def test_project_of_another_printer(real: TestClient, slicer_dir: Path, printer:
     assert "CC2_START_GCODE" in gcode and "AUTRE" not in gcode
     x0, y0, x1, y1 = job["area"]
     assert 0 < x0 < x1 < 256 and 0 < y0 < y1 < 256
-    # Vitesses : jamais au-dessus du profil de la Carbon 2.
+    # Vitesses et débits : jamais au-dessus du profil de la Carbon 2, ni du créateur.
     standard = real.app.state.jobs.presets.closest_process("0.2")
+    for key in bambu.FLOWS & set(settings):
+        assert float(config[key]) <= min(float(settings[key]), float(standard.get(key) or 1)) + 1e-6, key
     for key in bambu.SPEEDS & set(standard):
         used, limit = bambu.speed(config, key), bambu.speed(standard, key)
         assert used is None or limit is None or used <= limit + 0.01, key
@@ -215,7 +217,7 @@ def other_printer(slicer_dir: Path, printer: str) -> dict:
     if not store.compatible("process"):
         return {}
     process = store.closest_process("0.2")
-    return {k: v for k, v in process.items() if k in bambu.SPEEDS | {"travel_speed", "print_flow_ratio"}}
+    return {k: v for k, v in process.items() if k in bambu.SPEEDS | bambu.FLOWS}
 
 
 def test_project(real: TestClient) -> None:
@@ -299,3 +301,30 @@ def test_painted_zone_is_drawn_where_it_is_printed(real: TestClient, tmp_path: P
     assert lengths[(1, False)] < 0.25 * lengths[(1, True)] and lengths[(0, True)] < 0.25 * lengths[(1, True)]
     # Le tranchage a laissé la version légère, avec ses deux couleurs.
     assert jobs.light_shape(job["id"]).stat().st_size < 5000
+
+
+def test_slow_author_is_never_sped_up(real: TestClient) -> None:
+    """Dans le G-code lui-même : déplacements et surface du dessus."""
+    def travel_and_top(**settings: object) -> tuple[dict[str, str], float, float]:
+        data = family_project("Elegoo Centauri Carbon", gap_fill_target="everywhere", **settings)
+        job, config = run(real, "lent.3mf", data, plate="textured")
+        kind, fastest, feed, top = "", 0.0, 0.0, 0.0
+        for line in real.app.state.jobs.gcode(job["id"])[0].read_text(errors="replace").splitlines():
+            if line.startswith(";TYPE:"):
+                kind = line[6:]
+            elif line.startswith("G1 "):
+                v = {k: float(n) for k, n in re.findall(r"([XYEF])(-?[\d.]+)", line)}
+                feed = v.get("F", feed)
+                if kind and kind != "Custom" and "X" in v and "E" not in v:
+                    fastest = max(fastest, feed / 60)
+                if kind == "Top surface" and "X" in v:
+                    top += max(v.get("E", 0), 0)
+        return config, fastest, top
+
+    config, fastest, top = travel_and_top(travel_speed="200", top_solid_infill_flow_ratio="1")
+    assert (config["travel_speed"], config["top_solid_infill_flow_ratio"]) == ("200", "1")
+    assert fastest <= 200.5
+    config, fastest, more = travel_and_top(travel_speed="900", top_solid_infill_flow_ratio="2")
+    standard = real.app.state.jobs.presets.closest_process("0.2")
+    assert config["travel_speed"] == standard["travel_speed"] and 200 < fastest <= float(standard["travel_speed"]) + 0.5
+    assert more / top == pytest.approx(float(standard["top_solid_infill_flow_ratio"]), abs=0.01)

@@ -49,9 +49,9 @@ Applies to Bambu Studio, ElegooSlicer (Centauri, Neptune...) and OrcaSlicer.
 
 All of the creator's choices are kept: layers, walls, infill, supports, brim, seams, line widths, plates, painted colors, pauses and color changes, including settings specific to one part.
 
-- **Speeds and accelerations**: the creator's, never above the printer's Elegoo profile.
+- **Speeds, accelerations and flow ratios**: the creator's, never above the printer's Elegoo profile. Nothing is ever increased, travel moves and top surface flow included.
 - **Cooling**: the creator's, if the chosen spool is the same material as the project's.
-- **Always Elegoo**: machine G-code and limits, temperatures, flow, retraction and pressure advance.
+- **Always Elegoo**: machine G-code and limits, temperatures, filament flow, retraction, pressure advance and jerk. If the creator planned a different nozzle temperature from your spool's, the app points it out.
 
 The app shows the speeds and cooling used before slicing. Parts are centered on the bed and flushing volumes are recalculated for your spools. The project's custom G-code is removed, with a warning.
 

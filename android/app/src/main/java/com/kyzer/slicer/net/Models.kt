@@ -102,8 +102,8 @@ data class CreatorSpeed(val label: String, val unit: String, val used: Double, v
     val limited get() = author > standard
 }
 
-/** Ventilation voulue par le créateur pour une couleur, en pour cent. */
-data class CreatorCooling(val slot: Int, val min: Double?, val max: Double?, val auxiliary: Double?)
+/** Ventilation voulue par le créateur pour une couleur, en pour cent, et sa température de buse. */
+data class CreatorCooling(val slot: Int, val min: Double?, val max: Double?, val auxiliary: Double?, val nozzle: Double? = null)
 
 data class Creator(val speeds: List<CreatorSpeed>, val cooling: List<CreatorCooling>)
 
@@ -170,7 +170,7 @@ data class Conversion(
 
 data class Process(val name: String, val layerHeight: String, val mine: Boolean)
 
-data class Filament(val name: String, val material: String, val mine: Boolean)
+data class Filament(val name: String, val material: String, val mine: Boolean, val nozzle: Double? = null)
 
 data class Presets(val process: List<Process>, val filaments: List<Filament>)
 
@@ -362,7 +362,7 @@ private fun readCreator(j: JSONObject) = Creator(
         CreatorSpeed(it.text("label"), it.text("unit"), it.getDouble("used"), it.getDouble("author"), it.getDouble("standard"))
     },
     cooling = j.optJSONArray("cooling").items {
-        CreatorCooling(it.getInt("slot"), it.number("min"), it.number("max"), it.number("auxiliary"))
+        CreatorCooling(it.getInt("slot"), it.number("min"), it.number("max"), it.number("auxiliary"), it.number("nozzle"))
     },
 )
 
@@ -391,7 +391,7 @@ fun readConversion(j: JSONObject) = Conversion(
 
 fun readPresets(j: JSONObject) = Presets(
     process = j.optJSONArray("process").items { Process(it.text("name"), it.text("layer_height"), it.optBoolean("user")) },
-    filaments = j.optJSONArray("filament").items { Filament(it.text("name"), it.text("type"), it.optBoolean("user")) },
+    filaments = j.optJSONArray("filament").items { Filament(it.text("name"), it.text("type"), it.optBoolean("user"), it.text("nozzle_temperature").toDoubleOrNull()) },
 )
 
 fun readJob(j: JSONObject) = Job(

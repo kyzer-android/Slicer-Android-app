@@ -4,10 +4,11 @@ Sont repris les projets Bambu Studio, et ceux d'ElegooSlicer ou d'OrcaSlicer fai
 pour une autre machine. On ne corrige pas leur configuration : on repart d'une configuration
 Elegoo complète et on y reporte tous les choix de l'auteur sur la pièce :
 couches, parois, remplissage, supports, coutures, largeurs de ligne...
-- Vitesses et accélérations : celles de l'auteur, sans jamais dépasser le profil
-  Elegoo de l'imprimante.
+- Vitesses, accélérations et débits : ceux de l'auteur, sans jamais dépasser le profil
+  Elegoo de l'imprimante. Rien n'est donc jamais augmenté.
 - Ventilation : celle de l'auteur, si la bobine est de la même matière.
-- Machine, G-code, températures, débit et rétraction : toujours ceux d'Elegoo.
+- Machine, G-code, températures, débit du filament et rétraction : toujours ceux d'Elegoo.
+  Les à-coups (jerk) aussi : son profil les laisse gérer par l'imprimante.
 
 Les différences entre Bambu Studio et ElegooSlicer viennent de la comparaison de leurs
 PrintConfig.cpp (Bambu Studio 2.9 et ElegooSlicer 1.5.3.5).
@@ -53,7 +54,7 @@ line_width initial_layer_line_width outer_wall_line_width inner_wall_line_width
 top_surface_line_width sparse_infill_line_width internal_solid_infill_line_width
 support_line_width skin_infill_line_width skeleton_infill_line_width
 ensure_vertical_shell_thickness top_surface_density bottom_surface_density bridge_angle
-bridge_flow infill_wall_overlap infill_lock_depth infill_shift_step skin_infill_depth
+infill_wall_overlap reduce_infill_retraction infill_lock_depth infill_shift_step skin_infill_depth
 fill_multiline symmetric_infill_y_axis is_infill_first filter_out_gap_fill interface_shells
 seam_gap seam_slope_type seam_slope_conditional seam_slope_entire_loop seam_slope_inner_walls
 seam_slope_min_length seam_slope_start_height seam_slope_steps scarf_angle_threshold
@@ -91,11 +92,39 @@ outer_wall_speed inner_wall_speed sparse_infill_speed internal_solid_infill_spee
 gap_infill_speed bridge_speed small_perimeter_speed initial_layer_speed initial_layer_infill_speed
 support_speed support_interface_speed ironing_speed wipe_speed
 overhang_1_4_speed overhang_2_4_speed overhang_3_4_speed overhang_4_4_speed
+internal_bridge_speed skirt_speed scarf_joint_speed wipe_tower_max_purge_speed
+travel_speed initial_layer_travel_speed
 default_acceleration outer_wall_acceleration inner_wall_acceleration top_surface_acceleration
-initial_layer_acceleration sparse_infill_acceleration
+initial_layer_acceleration sparse_infill_acceleration internal_solid_infill_acceleration
+bridge_acceleration travel_acceleration initial_layer_travel_acceleration
 """.split())
 # Valeur du slicer quand le profil Elegoo ne dit rien.
-SPEED_DEFAULTS = {"small_perimeter_speed": "50%", "sparse_infill_acceleration": "100%"}
+SPEED_DEFAULTS = {
+    "small_perimeter_speed": "50%", "internal_bridge_speed": "150%", "skirt_speed": "50", "scarf_joint_speed": "100%",
+    "wipe_tower_max_purge_speed": "90", "initial_layer_travel_speed": "100%", "sparse_infill_acceleration": "100%",
+    "internal_solid_infill_acceleration": "100%", "bridge_acceleration": "50%", "initial_layer_travel_acceleration": "100%",
+}
+# Ce que désigne un %. Sans précision : la paroi extérieure, ou l'accélération générale.
+SPEED_BASES = {
+    "internal_bridge_speed": "bridge_speed", "initial_layer_travel_speed": "travel_speed",
+    "bridge_acceleration": "outer_wall_acceleration", "initial_layer_travel_acceleration": "travel_acceleration",
+}
+# Une pièce ne peut pas avoir les siennes : le slicer ne les lit que pour tout le plateau.
+WHOLE_PLATE = frozenset("""
+travel_speed initial_layer_travel_speed travel_acceleration initial_layer_travel_acceleration skirt_speed
+wipe_tower_max_purge_speed
+""".split())
+
+# Débits, avec la même règle : le profil Elegoo en met par exemple 9 % de plus sur le dessus.
+FLOWS = frozenset("""
+print_flow_ratio top_solid_infill_flow_ratio bottom_solid_infill_flow_ratio bridge_flow internal_bridge_flow
+""".split())
+# Ceux-là ne comptent que si l'auteur a activé « set_other_flow_ratios ».
+OTHER_FLOWS = frozenset("""
+first_layer_flow_ratio outer_wall_flow_ratio inner_wall_flow_ratio overhang_flow_ratio sparse_infill_flow_ratio
+internal_solid_infill_flow_ratio gap_fill_flow_ratio support_flow_ratio support_interface_flow_ratio
+""".split())
+FLOW_DEFAULT = "1"  # celui du slicer
 
 # Repris de l'auteur, bobine par bobine. La valeur est celle du slicer par défaut.
 COOLING = {
@@ -264,10 +293,10 @@ def speed(config: dict[str, Any], key: str) -> float | None:
     number, percent = float(match.group(1)), match.group(0).endswith("%")
     if key == "wipe_speed":
         return number if percent else None
-    base = "default_acceleration" if key.endswith("_acceleration") else "outer_wall_speed"
+    base = SPEED_BASES.get(key) or ("default_acceleration" if key.endswith("_acceleration") else "outer_wall_speed")
     if number == 0:
         # 0 : pas de valeur propre. Ailleurs, il coupe la fonction ou la rend automatique.
-        inherits = key.startswith("overhang_") or key.endswith("_wall_acceleration")
+        inherits = key.startswith("overhang_") or key.endswith("_wall_acceleration") or key == "travel_acceleration"
         return speed(config, base) if inherits else None
     if percent:
         reference = speed(config, base) if key != base else None
@@ -288,6 +317,25 @@ def capped_speed(key: str, source: dict[str, Any], process: dict[str, Any]) -> s
 def author_speeds(source: dict[str, Any], process: dict[str, Any]) -> dict[str, str]:
     values = {key: capped_speed(key, source, process) for key in SPEEDS if key in source}
     return {key: value for key, value in values.items() if value is not None}
+
+
+def capped_flow(key: str, source: dict[str, Any], process: dict[str, Any]) -> str | None:
+    """Le débit de l'auteur s'il est plus bas que celui d'Elegoo, sinon celui d'Elegoo."""
+    if key in OTHER_FLOWS and _raw(source, "set_other_flow_ratios") != "1":
+        return None
+    author = NUMBER.fullmatch(_raw(source, key))
+    if not author or float(author.group(1)) <= 0:
+        return None
+    standard = str(process.get(key) or FLOW_DEFAULT)
+    return author.group(1) if float(author.group(1)) < float(standard) else standard
+
+
+def author_flows(source: dict[str, Any], process: dict[str, Any]) -> dict[str, str]:
+    values = {key: capped_flow(key, source, process) for key in FLOWS | OTHER_FLOWS if key in source}
+    out = {key: value for key, value in values.items() if value is not None}
+    if _raw(source, "set_other_flow_ratios") == "1":
+        out["set_other_flow_ratios"] = "1"
+    return out
 
 
 def _filament_value(source: dict[str, Any], key: str, slot: int) -> str | None:
@@ -330,6 +378,7 @@ def describe(source: dict[str, Any], process: dict[str, Any]) -> dict[str, Any]:
         (tr("Paroi extérieure"), "outer_wall_speed", "mm/s"), (tr("Paroi intérieure"), "inner_wall_speed", "mm/s"),
         (tr("Remplissage"), "sparse_infill_speed", "mm/s"), (tr("Surface du dessus"), "top_surface_speed", "mm/s"),
         (tr("Première couche"), "initial_layer_speed", "mm/s"), (tr("Accélération"), "default_acceleration", "mm/s²"),
+        (tr("Déplacements à vide"), "travel_speed", "mm/s"),
     )
     speeds = []
     for label, key, unit in shown:
@@ -337,10 +386,14 @@ def describe(source: dict[str, Any], process: dict[str, Any]) -> dict[str, Any]:
         if author is not None and standard is not None:
             speeds.append({"label": label, "unit": unit, "used": min(author, standard),
                            "author": author, "standard": standard})
+    if "top_solid_infill_flow_ratio" in process and (used := capped_flow("top_solid_infill_flow_ratio", source, process)):
+        author, standard = (100 * float(_raw(c, "top_solid_infill_flow_ratio")) for c in (source, process))
+        speeds.append({"label": tr("Débit du dessus"), "unit": "%", "used": 100 * float(used),
+                       "author": author, "standard": standard})
     cooling = []
     for slot in range(len(source.get("filament_colour") or [])):
         values = {name: _filament_value(source, key, slot) for name, key in (
-            ("min", "fan_min_speed"), ("max", "fan_max_speed"), ("auxiliary", "additional_cooling_fan_speed"))}
+            ("min", "fan_min_speed"), ("max", "fan_max_speed"), ("auxiliary", "additional_cooling_fan_speed"), ("nozzle", "nozzle_temperature"))}
         cooling.append({"slot": slot, **{k: float(v) if v else None for k, v in values.items()}})
     return {"speeds": speeds, "cooling": cooling}
 
@@ -353,6 +406,7 @@ def convert_config(
     config: dict[str, Any] = {**process, **machine}
     config.update(author_settings(source))
     config.update(author_speeds(source, process))
+    config.update(author_flows(source, process))
     count = len(filaments)
     for key in {k for preset in filaments for k, v in preset.items() if isinstance(v, list) and len(v) == 1}:
         fallback = defaults.get(key) or next(p[key] for p in filaments if isinstance(p.get(key), list))
@@ -448,9 +502,13 @@ def clean_option(key: str, scope: dict[str, Any], process: dict[str, Any]) -> di
         return dict.fromkeys(FEATURE_FILAMENTS[key], filament) if filament else {}
     if key in PART_FILAMENTS:
         return {} if is_bambu(scope) else {key: str(part_filament(scope.get(key)))}
+    if key in WHOLE_PLATE:
+        return {}
     value = None
     if key in SPEEDS:
         value = capped_speed(key, scope, process)
+    elif key in FLOWS | OTHER_FLOWS:
+        value = capped_flow(key, scope, process)
     elif key in intent(scope):
         value = translate(key, scope.get(key))
     return {} if value is None else {key: value}

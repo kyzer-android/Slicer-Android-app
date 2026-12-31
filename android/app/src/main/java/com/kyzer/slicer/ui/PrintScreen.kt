@@ -88,7 +88,7 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
         } else {
             ModelSection(draft, ui, model)
             TraysSection(draft, ui, model)
-            draft.model.creator?.let { CreatorSection(it, draft) }
+            draft.model.creator?.let { CreatorSection(it, draft, ui) }
             if (!draft.model.project) StlSection(draft, ui, model)
             draft.conversion?.let { ConversionSection(it, draft, ui, model) }
             Section(tr(R.string.options)) {
@@ -280,7 +280,7 @@ fun expected(filament: ModelFilament?): String {
 
 /** Ce qui est repris d'un projet converti, montré avant de trancher. */
 @Composable
-private fun CreatorSection(creator: Creator, draft: Draft) = Section(tr(R.string.creators_settings)) {
+private fun CreatorSection(creator: Creator, draft: Draft, ui: Ui) = Section(tr(R.string.creators_settings)) {
     if (draft.conversion?.speedsReset == true) ValueRow(tr(R.string.speeds), tr(R.string.elegoo_profile)) else creator.speeds.forEach { ValueRow(it.label, speedText(it)) }
     val fans = draft.slots.map { slot -> slot to cooling(creator, draft, slot) }
     if (fans.map { it.second }.distinct().size == 1) {
@@ -289,6 +289,19 @@ private fun CreatorSection(creator: Creator, draft: Draft) = Section(tr(R.string
         fans.forEach { (slot, rows) -> rows.forEach { (label, value) -> ValueRow(tr(R.string.color_3, label, slot + 1), value) } }
     }
     if (creator.speeds.any { it.limited }) Muted(tr(R.string.the_arrow_marks_a_creators_speed_brought))
+    draft.slots.mapNotNull { slot ->
+        val tray = draft.trays?.trays?.firstOrNull { it.id == draft.chosen[slot] } ?: return@mapNotNull null
+        val spool = ui.presets?.filaments?.firstOrNull { it.name == tray.preset }?.nozzle
+        val material = draft.model.filaments.getOrNull(slot)?.material.orEmpty()
+        val planned = creator.cooling.firstOrNull { it.slot == slot }?.nozzle
+        otherNozzle(planned, spool, tray.material.equals(material, ignoreCase = true))
+    }.distinct().forEach { (planned, spool) -> Muted(tr(R.string.the_creator_planned_c_your_spool_uses_c, planned, spool)) }
+}
+
+/** Les deux températures de buse, créateur puis bobine, si elles diffèrent pour une même matière. */
+fun otherNozzle(planned: Double?, spool: Double?, sameMaterial: Boolean): Pair<Long, Long>? {
+    if (planned == null || spool == null || !sameMaterial) return null
+    return (Math.round(planned) to Math.round(spool)).takeIf { it.first != it.second }
 }
 
 fun speedText(s: CreatorSpeed): String =

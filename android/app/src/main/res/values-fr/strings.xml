@@ -368,6 +368,7 @@
     <string name="creators_settings">Réglages du créateur</string>
     <string name="speeds">Vitesses</string>
     <string name="color_3">%1$s, couleur %2$s</string>
+    <string name="the_creator_planned_c_your_spool_uses_c">Buse : le créateur avait prévu %1$d °C, le profil de ta bobine donne %2$d °C. C\'est celui de la bobine qui est utilisé.</string>
     <string name="the_arrow_marks_a_creators_speed_brought">La flèche marque une vitesse du créateur ramenée au profil Elegoo de ton imprimante.</string>
     <string name="cooling">Ventilation</string>
     <string name="elegoo_profile_as_the_projects_material_is">profil Elegoo, car matière du projet inconnue</string>
