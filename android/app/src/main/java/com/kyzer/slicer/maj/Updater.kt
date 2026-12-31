@@ -1,12 +1,16 @@
 package com.kyzer.slicer.maj
 
+import android.Manifest
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import com.kyzer.slicer.BuildConfig
 import com.kyzer.slicer.R
 import com.kyzer.slicer.tr
@@ -146,8 +150,8 @@ class Updater(private val context: Context, private val server: () -> String?) {
     /**
      * Installe la mise à jour, ou ouvre d'abord le réglage qui y autorise l'app.
      *
-     * On remet le fichier directement à l'installateur d'Android, sans « ouvrir avec » : une autre app
-     * (App Manager par exemple) peut s'être déclarée pour les APK, et ne pas savoir lire le nôtre.
+     * La fenêtre d'installation d'Android propose « Ouvrir » à la fin : Android ferme l'appli pour la
+     * remplacer, et elle ne peut pas se rouvrir seule. Sans cette fenêtre, on installe quand même.
      */
     suspend fun install() {
         val ready = _state.value as? UpdateState.Ready ?: return
@@ -155,6 +159,11 @@ class Updater(private val context: Context, private val server: () -> String?) {
             context.startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
+            return
+        }
+        if (openInstaller(ready.apk)) {
+            // La fenêtre peut être refermée sans rien installer : le bouton reste donc utilisable.
+            _state.value = ready.copy(installing = false, error = null)
             return
         }
         _state.value = ready.copy(installing = true, error = null)
@@ -173,6 +182,30 @@ class Updater(private val context: Context, private val server: () -> String?) {
         _state.value = ready.copy(installing = false, error = error)
     }
 
+    /**
+     * Ouvre la fenêtre d'installation d'Android. Faux si elle est introuvable.
+     *
+     * On la désigne nommément, sans « ouvrir avec » : une autre app (App Manager par exemple) peut
+     * s'être déclarée pour les APK, et ne pas savoir lire le nôtre.
+     */
+    private fun openInstaller(apk: File): Boolean {
+        val packages = context.packageManager
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(FileProvider.getUriForFile(context, "${context.packageName}.files", apk), "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val installer = packages.queryIntentActivities(intent, PackageManager.MATCH_SYSTEM_ONLY).map { it.activityInfo.packageName }
+            .firstOrNull { packages.checkPermission(Manifest.permission.INSTALL_PACKAGES, it) == PackageManager.PERMISSION_GRANTED } ?: return false
+        return try {
+            context.startActivity(intent.setPackage(installer))
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /** Remet le fichier à Android sans passer par sa fenêtre. */
     private fun handOver(apk: File) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
