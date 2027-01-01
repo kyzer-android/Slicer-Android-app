@@ -95,9 +95,20 @@ private fun FileTile(file: PrinterFile, ui: Ui, model: SlicerViewModel) =
                     file.colours.filter { it.colour.isNotEmpty() }.take(4).forEach { Swatch(it.colour) }
                 }
             }
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                TextButton({ model.prepareReprint(file) }, enabled = ui.busy == null && ui.status?.idle == true) { Text(tr(R.string.print)) }
-                IconButton({ deleting = true }, enabled = ui.busy == null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                // L'imprimante ne donne aucun fichier pendant qu'elle travaille.
+                val idle = ui.busy == null && ui.status?.idle == true
+                // Tout doit tenir dans une demi-largeur de téléphone.
+                TextButton({ model.prepareReprint(file) }, Modifier.weight(1f), enabled = idle, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(tr(R.string.print), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton({ model.saveFile(file) }, Modifier.size(40.dp), enabled = idle) {
+                    Icon(
+                        painterResource(R.drawable.ic_download), tr(R.string.save_the_g_code_of, file.name.removeSuffix(".gcode")), Modifier.size(20.dp),
+                        tint = if (idle) Palette.Muted else Palette.Muted.copy(alpha = 0.4f),
+                    )
+                }
+                IconButton({ deleting = true }, Modifier.size(40.dp), enabled = ui.busy == null) {
                     Icon(painterResource(R.drawable.ic_trash), tr(R.string.delete_2, file.name.removeSuffix(".gcode")), Modifier.size(20.dp), tint = Palette.Muted)
                 }
             }

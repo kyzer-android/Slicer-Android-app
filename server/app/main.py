@@ -639,6 +639,10 @@ def create_app(settings: Settings) -> FastAPI:
             raise AppError(tr("Aperçu illisible"), 502) from None
         return Response(data, media_type="image/png")
 
+    @api.get("/printer/files/{name}/gcode")
+    def file_gcode(name: str) -> RelayResponse:
+        return RelayResponse(printer.gcode(name), media_type="text/x-gcode")
+
     @api.get("/printer/files/{name}/shape")
     def file_shape(name: str) -> Response:
         """La pièce complète tant que son modèle est là, sinon sa version légère."""

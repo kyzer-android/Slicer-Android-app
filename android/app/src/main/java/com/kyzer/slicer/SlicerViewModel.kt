@@ -891,6 +891,13 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun saveFile(file: PrinterFile) {
+        act(tr(R.string.saving)) { api ->
+            save(getApplication(), file.name, "application/octet-stream", video = false) { api.saveFile(file.name, it) }
+            _ui.update { it.copy(message = tr(R.string.g_code_saved_in_downloads_folder, APP_FOLDER)) }
+        }
+    }
+
     fun prepareReprint(file: PrinterFile) {
         act(tr(R.string.preparing)) { api ->
             val (_, trays) = api.trays()

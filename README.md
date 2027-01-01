@@ -188,6 +188,7 @@ Toutes les routes `/api` demandent l'en-tête `Authorization: Bearer API_TOKEN`.
 | `POST /api/printer/temperature`, `fan`, `light`, `speed`, `auto-refill` | Réglages |
 | `POST /api/printer/home` (`axes`), `move`, `unload` | Origine, déplacements, retrait du filament de la buse, machine au repos seulement |
 | `GET /api/printer/files`, `DELETE /api/printer/files/{nom}` | Fichiers |
+| `GET /api/printer/files/{nom}/gcode` | Récupère un G-code, machine au repos seulement |
 | `GET /api/printer/history`, `timelapse` | Historique et vidéos |
 | `GET /api/camera/stream`, `snapshot` | Caméra (MJPEG, JPEG) |
 

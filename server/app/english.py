@@ -326,6 +326,10 @@ ENGLISH = {
         "The printer gives no video while it is working. Try again afterwards.",
     "Timelapse introuvable":
         "Timelapse not found",
+    "L'imprimante ne donne aucun fichier pendant qu'elle travaille. Réessaie ensuite.":
+        "The printer gives no file while it is working. Try again afterwards.",
+    "Ce fichier n'est plus sur l'imprimante":
+        "This file is no longer on the printer",
     "La vidéo n'est plus sur l'imprimante":
         "The video is no longer on the printer",
     "Une autre opération est en cours sur l'imprimante":

@@ -174,6 +174,9 @@ class Api(val base: String, private val token: String) {
 
     suspend fun saveGcode(job: String, out: OutputStream) = download(request("jobs/$job/gcode").build(), out)
 
+    /** Un G-code déjà sur l'imprimante, tranché ici ou ailleurs. */
+    suspend fun saveFile(name: String, out: OutputStream) = download(request("printer/files", listOf(name, "gcode")).build(), out)
+
     suspend fun saveVideo(url: String, out: OutputStream) =
         download(request("printer/timelapse", query = mapOf("url" to url)).build(), out)
 

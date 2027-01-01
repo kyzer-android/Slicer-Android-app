@@ -187,6 +187,7 @@ Every `/api` route requires the `Authorization: Bearer API_TOKEN` header. Reads 
 | `POST /api/printer/temperature`, `fan`, `light`, `speed`, `auto-refill` | Settings |
 | `POST /api/printer/home` (`axes`), `move`, `unload` | Homing, movements, removing the filament from the nozzle, only with the machine idle |
 | `GET /api/printer/files`, `DELETE /api/printer/files/{name}` | Files |
+| `GET /api/printer/files/{name}/gcode` | Gets a G-code back, only while the printer is idle |
 | `GET /api/printer/history`, `timelapse` | History and videos |
 | `GET /api/camera/stream`, `snapshot` | Camera (MJPEG, JPEG) |
 

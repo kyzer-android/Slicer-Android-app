@@ -210,6 +210,20 @@ def test_colour_change_is_followed(
     assert caplog.text.count("étape 2/1163") == 1
 
 
+def test_gcode_back_from_the_printer(linked: TestClient, fake: FakePrinter) -> None:
+    """Aussi pour un fichier tranché ailleurs, et à l'octet près."""
+    data = b"; ailleurs\nT0\n" + b"G1 X1 Y1 E.1\n" * 60_000
+    upload(linked, data, "01 mobile+PLA.gcode")
+    url = "/api/printer/files/01%20mobile%2BPLA.gcode/gcode"
+    assert linked.get(url).content == data
+    assert linked.get("/api/printer/files/inconnu.gcode/gcode").status_code == 404
+    fake.uploads.clear()  # encore dans la liste, mais l'imprimante ne répond plus rien
+    assert linked.get(url).status_code == 404
+    fake.move(2, 2075)
+    wait_until(lambda: not linked.get("/api/printer/status").json()["idle"])
+    assert linked.get(url).status_code == 409
+
+
 def test_files_and_history(linked: TestClient, fake: FakePrinter) -> None:
     upload(linked, b"T0\n", "ma piece.gcode")
     assert [f["filename"] for f in linked.get("/api/printer/files").json()] == ["ma piece.gcode"]

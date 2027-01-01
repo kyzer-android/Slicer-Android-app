@@ -860,22 +860,36 @@ class Printer:
         self.request(RENDER_TIMELAPSE, {"url": url})
 
     def timelapse(self, url: str) -> Generator[bytes]:
-        """Relaie une vidéo. L'imprimante ne répond rien si elle a disparu."""
+        """Relaie une vidéo."""
         if not self.status().get("idle"):
             raise AppError(tr("L'imprimante ne donne aucune vidéo pendant qu'elle travaille. Réessaie ensuite."), 409)
         if not any(t["timelapse"] == url for t in self.history()):
             raise AppError(tr("Timelapse introuvable"), 404)
+        return self._relay(url, tr("La vidéo n'est plus sur l'imprimante"))
+
+    def gcode(self, name: str) -> Generator[bytes]:
+        """Relaie un G-code, tel qu'il a été envoyé à l'imprimante."""
+        if not self.status().get("idle"):
+            raise AppError(tr("L'imprimante ne donne aucun fichier pendant qu'elle travaille. Réessaie ensuite."), 409)
+        gone = tr("Ce fichier n'est plus sur l'imprimante")
+        if not any(f["filename"] == name for f in self.files()):
+            raise AppError(gone, 404)
+        return self._relay(name, gone)
+
+    def _relay(self, name: str, gone: str) -> Generator[bytes]:
+        """Un fichier de l'imprimante, qui ne répond rien s'il a disparu."""
         client = httpx.Client(timeout=httpx.Timeout(10, read=15))
         try:
             # L'imprimante veut des espaces en %20 : avec « + », elle ne répond rien.
-            query = f"X-Token={quote(self.settings.printer_access_code, safe='')}&file_name={quote(url, safe='')}"
+            query = f"X-Token={quote(self.settings.printer_access_code, safe='')}&file_name={quote(name, safe='')}"
             response = client.send(client.build_request(
                 "GET", f"http://{self.host}:{self.settings.http_port}/download?{query}"), stream=True)
             if response.status_code != 200:
-                raise AppError(tr("Timelapse introuvable"), 404)
+                response.close()
+                raise AppError(gone, 404)
         except httpx.HTTPError:
             client.close()
-            raise AppError(tr("La vidéo n'est plus sur l'imprimante"), 404) from None
+            raise AppError(gone, 404) from None
         except AppError:
             client.close()
             raise

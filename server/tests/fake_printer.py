@@ -12,6 +12,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from urllib.parse import unquote
 
 from tests.mqtt_handler import MqttHandler
 
@@ -217,7 +218,11 @@ class FakePrinter:
                 self.reply(json.dumps({"error_code": code}).encode())
 
             def do_GET(self) -> None:
-                if "file_name=video%2Fma%20piece.mp4" not in self.path:
+                wanted = unquote(self.path.partition("file_name=")[2])
+                if wanted in fake.files and wanted in fake.uploads and f"X-Token={CODE}&" in self.path:
+                    self.reply(fake.uploads[wanted])
+                    return
+                if wanted != "video/ma piece.mp4":
                     time.sleep(1)  # la vraie machine ne répond jamais
                     self.close_connection = True
                     return

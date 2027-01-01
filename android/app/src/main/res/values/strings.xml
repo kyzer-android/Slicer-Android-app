@@ -465,4 +465,5 @@
     <string name="layer_height">Layer height</string>
     <string name="infill_2">Infill</string>
     <string name="conversion">Conversion</string>
+    <string name="save_the_g_code_of">Save the G-code of %1$s</string>
 </resources>
