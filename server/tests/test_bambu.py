@@ -91,7 +91,7 @@ def test_creator_settings_are_described(client: TestClient) -> None:
     assert creator["speeds"] == [
         {"label": "Paroi extérieure", "unit": "mm/s", "used": 60, "author": 60, "standard": 160},
         {"label": "Paroi intérieure", "unit": "mm/s", "used": 200, "author": 300, "standard": 200}]
-    assert creator["cooling"][1] == {"slot": 1, "min": None, "max": None, "auxiliary": 70}
+    assert creator["cooling"][1] == {"slot": 1, "min": None, "max": None, "auxiliary": 70, "nozzle": 220}
 
 
 def test_spool_reserved_for_a_part_of_the_model(client: TestClient, tmp_path: Path) -> None:
@@ -181,10 +181,11 @@ def test_project_of_another_printer(
     kept = ("wall_loops", "sparse_infill_pattern", "only_one_wall_top", "infill_anchor", "gap_fill_target")
     assert [config[key] for key in kept] == ["3", "gyroid", "0", "300%", "topbottom"]
     assert (config["outer_wall_speed"], config["inner_wall_speed"]) == ("60", "200")
-    # La machine, son G-code, le débit et les températures restent ceux de la Carbon 2.
+    # La machine, son G-code et les températures restent ceux de la Carbon 2. Le débit ne monte jamais.
     assert config["printer_settings_id"].startswith("Elegoo Centauri Carbon 2")
     assert config["nozzle_temperature"] == ["210"] * 4
-    assert not {"machine_start_gcode", "change_filament_gcode", "print_flow_ratio", "travel_speed"} & set(config)
+    assert not {"machine_start_gcode", "change_filament_gcode", "travel_speed"} & set(config)
+    assert config["print_flow_ratio"] == "1"
     everything = b"".join(archive.read(n) for n in archive.namelist())
     assert b"AUTRE" not in everything and b'"Application">ElegooSlicer-1.5.3.5<' in everything
     moved = re.findall(r'transform="1 0 0 0 1 0 0 0 1 (\S+) (\S+) 0"', archive.read("3D/3dmodel.model").decode())
@@ -217,3 +218,38 @@ def test_unreadable_bed(client: TestClient) -> None:
     data = family_project("Elegoo Centauri 2", printable_area=["rond"])
     model = client.post("/api/models", files={"file": ("a.3mf", data)})
     assert model.status_code == 422 and "plateau" in model.json()["error"]
+
+
+SLOW = {
+    "travel_speed": "250", "initial_layer_travel_speed": "50%", "internal_bridge_speed": "40", "skirt_speed": "20",
+    "travel_acceleration": "3000", "bridge_acceleration": "20%", "internal_solid_infill_acceleration": "2500",
+    "outer_wall_acceleration": "1000"}
+
+
+def test_travel_moves_are_never_sped_up() -> None:
+    standard = {**PROCESS, "travel_speed": "500", "travel_acceleration": "0", "bridge_speed": "50"}
+    assert bambu.author_speeds(SLOW, standard) == {
+        "travel_speed": "250", "initial_layer_travel_speed": "125", "internal_bridge_speed": "40", "skirt_speed": "20",
+        "travel_acceleration": "3000", "bridge_acceleration": "200", "internal_solid_infill_acceleration": "2500",
+        "outer_wall_acceleration": "1000"}
+    fast = bambu.author_speeds({"travel_speed": "900", "travel_acceleration": "20000", "skirt_speed": "80"}, standard)
+    assert fast == {"travel_speed": "500", "travel_acceleration": "0", "skirt_speed": "50"}
+
+
+def test_flows_are_never_increased() -> None:
+    standard = {"print_flow_ratio": "0.97", "top_solid_infill_flow_ratio": "1.09"}
+    author = {"print_flow_ratio": "1", "top_solid_infill_flow_ratio": "1", "bridge_flow": "1.2", "outer_wall_flow_ratio": "0.9"}
+    kept = {"print_flow_ratio": "0.97", "top_solid_infill_flow_ratio": "1", "bridge_flow": "1"}
+    assert bambu.author_flows(author, standard) == kept
+    assert bambu.author_flows({**author, "set_other_flow_ratios": "1"}, standard) == {
+        **kept, "outer_wall_flow_ratio": "0.9", "set_other_flow_ratios": "1"}
+    assert bambu.author_flows({"print_flow_ratio": "0"}, standard) == {}
+
+
+def test_flow_and_temperature_are_described() -> None:
+    found = bambu.describe(
+        {"top_solid_infill_flow_ratio": "1", "filament_colour": ["#000000"], "nozzle_temperature": ["210"]},
+        {"top_solid_infill_flow_ratio": "1.09"})
+    assert found["speeds"] == [
+        {"label": "Débit du dessus", "unit": "%", "used": 100, "author": 100, "standard": pytest.approx(109)}]
+    assert found["cooling"][0]["nozzle"] == 210

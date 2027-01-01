@@ -49,9 +49,9 @@ Vaut pour Bambu Studio, ElegooSlicer (Centauri, Neptune...) et OrcaSlicer.
 
 Tous les choix du créateur sont repris : couches, parois, remplissage, supports, bordure, coutures, largeurs de ligne, plateaux, couleurs peintes, pauses et changements de couleur, y compris les réglages propres à une pièce.
 
-- **Vitesses et accélérations** : celles du créateur, sans jamais dépasser le profil Elegoo de l'imprimante.
+- **Vitesses, accélérations et débits** : ceux du créateur, sans jamais dépasser le profil Elegoo de l'imprimante. Rien n'est jamais augmenté, déplacements à vide et débit du dessus compris.
 - **Ventilation** : celle du créateur, si la bobine choisie est de la même matière que celle du projet.
-- **Toujours Elegoo** : G-code et limites de la machine, températures, débit, rétraction et avance de pression.
+- **Toujours Elegoo** : G-code et limites de la machine, températures, débit du filament, rétraction, avance de pression et à-coups. Si le créateur avait prévu une autre température de buse que celle de ta bobine, l'appli le signale.
 
 L'appli montre les vitesses et la ventilation retenues avant de trancher. Les pièces sont recentrées sur le plateau et les volumes de purge recalculés pour tes bobines. Le G-code personnalisé du projet est retiré, avec un avertissement.
 

@@ -36,6 +36,10 @@ ENGLISH = {
         "First layer",
     "Accélération":
         "Acceleration",
+    "Déplacements à vide":
+        "Travel moves",
+    "Débit du dessus":
+        "Top surface flow",
     "Le plateau de ce projet est illisible":
         "This project's plate can't be read",
     "Caméra indisponible":

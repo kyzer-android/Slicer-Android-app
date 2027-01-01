@@ -390,8 +390,8 @@ def _convert(
     config["curr_bed_type"] = PLATES[plate]
 
     names = set(archive.namelist())
-    known = (set(source) | set(process) | bambu.intent(source) | bambu.SPEEDS | set(bambu.FEATURE_FILAMENTS)
-             | bambu.PART_FILAMENTS) \
+    known = (set(source) | set(process) | bambu.intent(source) | bambu.SPEEDS | bambu.FLOWS | bambu.OTHER_FLOWS
+             | set(bambu.FEATURE_FILAMENTS) | bambu.PART_FILAMENTS) \
         - {"extruder", "name"}
     plates: list[list[tuple[str, str]]] = [[]]
     settings = None
