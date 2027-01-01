@@ -2,12 +2,14 @@ package com.kyzer.slicer
 
 import com.kyzer.slicer.net.Api
 import com.kyzer.slicer.net.ApiError
+import com.kyzer.slicer.net.FileSort
 import com.kyzer.slicer.net.ModelTrays
 import com.kyzer.slicer.net.Storage
 import com.kyzer.slicer.net.Tray
 import com.kyzer.slicer.net.arranged
 import com.kyzer.slicer.net.otherProfile
 import com.kyzer.slicer.net.readConversion
+import com.kyzer.slicer.net.readDetails
 import com.kyzer.slicer.net.readFiles
 import com.kyzer.slicer.net.readHistory
 import com.kyzer.slicer.net.readJob
@@ -272,11 +274,27 @@ class ReadersTest {
     @Test
     fun `les fichiers se rangent par date ou par nom`() {
         val files = readFiles(JSONArray("""[{"filename":"b.gcode","created":5},{"filename":"C.gcode"},{"filename":"a.gcode","created":9,"original":true}]"""))
-        assertEquals(listOf("a.gcode", "b.gcode", "C.gcode"), files.arranged(byName = true).map { it.name })
-        assertEquals(listOf("a.gcode", "b.gcode", "C.gcode"), files.arranged(byName = false).map { it.name })
+        assertEquals(listOf("a.gcode", "b.gcode", "C.gcode"), files.arranged(FileSort.Name).map { it.name })
+        assertEquals(listOf("a.gcode", "b.gcode", "C.gcode"), files.arranged(FileSort.Recent).map { it.name })
         val older = files.map { if (it.name == "a.gcode") it.copy(created = 1) else it }
-        assertEquals(listOf("b.gcode", "a.gcode", "C.gcode"), older.arranged(byName = false).map { it.name })
+        assertEquals(listOf("b.gcode", "a.gcode", "C.gcode"), older.arranged(FileSort.Recent).map { it.name })
         assertEquals(listOf(false, false, true), files.map { it.original })
+        // La taille compte le G-code et le modèle gardé sur le serveur.
+        val sized = readFiles(JSONArray("""[{"filename":"petit","size":9},{"filename":"gros","size":2,"server_size":50},{"filename":"moyen","size":30}]"""))
+        assertEquals(listOf("gros", "moyen", "petit"), sized.arranged(FileSort.Size).map { it.name })
+    }
+
+    @Test
+    fun `la fiche d'une piece, complete ou presque vide`() {
+        val full = readDetails(JSONObject("""{"kind":"3mf","title":"Cube","designer":"Moi","plate":2,"plates":3,"objects":["A","","B"],
+            "size":[40,40.5,10],"filaments":[{"slot":1,"colour":"#FFFFFF","material":"PLA"}],"pictures":2,"shared":["x.gcode"],"license":null}"""))
+        assertEquals(listOf("A", "B"), full.objects)
+        assertEquals(listOf(40.0, 40.5, 10.0), full.size)
+        assertEquals(listOf(2, 3, 2), listOf(full.plate, full.plates, full.photos))
+        assertEquals("", full.license)
+        val stl = readDetails(JSONObject("""{"kind":"stl","filename":"pied.stl","size":[],"objects":[]}"""))
+        assertFalse(stl.project)
+        assertTrue(stl.size.isEmpty() && stl.filaments.isEmpty() && stl.photos == 0)
     }
 
     @Test

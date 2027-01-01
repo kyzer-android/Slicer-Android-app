@@ -122,6 +122,8 @@ ENGLISH = {
         "This server version doesn't contain the app",
     "Connexion en cours":
         "Connecting",
+    "Image introuvable":
+        "Picture not found",
     "Choisis une matière":
         "Choose a material",
     "Aucun profil connu pour cette matière : {1}. Convertis la pièce dans une autre.":

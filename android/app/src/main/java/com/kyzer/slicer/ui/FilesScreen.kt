@@ -1,15 +1,17 @@
 package com.kyzer.slicer.ui
 
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,13 +19,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,16 +41,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -52,12 +55,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyzer.slicer.FileSheet
 import com.kyzer.slicer.Language
 import com.kyzer.slicer.R
 import com.kyzer.slicer.Reprint
 import com.kyzer.slicer.SlicerViewModel
 import com.kyzer.slicer.Ui
+import com.kyzer.slicer.net.FileSort
 import com.kyzer.slicer.net.HistoryEntry
+import com.kyzer.slicer.net.ModelDetails
 import com.kyzer.slicer.net.PrinterFile
 import com.kyzer.slicer.net.Slicing
 import com.kyzer.slicer.net.arranged
@@ -68,20 +74,23 @@ import java.util.Date
 
 @Composable
 fun FilesScreen(ui: Ui, model: SlicerViewModel) {
-    ui.reprint?.let { return ReprintPage(it, ui, model) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    // Avant les autres pages : en revenant d'une fiche, la liste est là où on l'avait laissée.
+    val grid = rememberLazyGridState()
+    ui.reprint?.let { return ReprintPage(it, ui, model) }
+    ui.sheet?.let { sheet -> ui.files?.firstOrNull { it.name == sheet.name }?.let { return FilePage(it, sheet, ui, model) } }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 12.dp), Arrangement.spacedBy(12.dp)) {
         // Toucher un onglet relit aussi la liste sur l'imprimante.
         Choices(listOf(0 to tr(R.string.on_the_printer), 1 to tr(R.string.history)), tab) { tab = it; model.refreshFiles() }
         if (tab == 0) FilesHeader(ui, model)
-        val files = remember(ui.files, ui.filesByName) { ui.files?.arranged(ui.filesByName) }
+        val files = remember(ui.files, ui.fileSort) { ui.files?.arranged(ui.fileSort) }
         val history = ui.history
         when {
             (if (tab == 0) files else history) == null -> Muted(if (ui.serverError != null || ui.status?.online == false) tr(R.string.printer_not_connected) else tr(R.string.loading))
             tab == 0 && files.isNullOrEmpty() -> Muted(tr(R.string.no_files_in_the_printers_memory))
             tab == 1 && history.isNullOrEmpty() -> Muted(tr(R.string.no_prints_in_the_history))
             tab == 0 -> LazyVerticalGrid(
-                GridCells.Fixed(if (ui.filesGrid) 2 else 1), Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 12.dp),
+                GridCells.Fixed(if (ui.filesGrid) 2 else 1), Modifier.weight(1f).fillMaxWidth(), grid, contentPadding = PaddingValues(bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) { items(files.orEmpty(), key = { it.name }) { FileTile(it, ui, model) } }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -108,11 +117,29 @@ private fun FilesHeader(ui: Ui, model: SlicerViewModel) = Column(verticalArrange
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Muted(ui.files?.size?.let { if (it > 1) tr(R.string.files_count, it) else "" }.orEmpty(), Modifier.weight(1f))
-        TextButton({ model.sortFiles(!ui.filesByName) }) { Text(if (ui.filesByName) tr(R.string.sorted_by_name) else tr(R.string.newest_first)) }
+        SortButton(ui.fileSort, model::sortFiles)
         IconButton({ model.showFilesGrid(!ui.filesGrid) }) {
             Icon(
                 painterResource(if (ui.filesGrid) R.drawable.ic_list else R.drawable.ic_grid),
                 contentDescription = if (ui.filesGrid) tr(R.string.show_as_a_list) else tr(R.string.show_as_a_grid),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SortButton(sort: FileSort, onSort: (FileSort) -> Unit) = Box {
+    var open by remember { mutableStateOf(false) }
+    fun label(s: FileSort) = when (s) {
+        FileSort.Recent -> tr(R.string.newest_first)
+        FileSort.Name -> tr(R.string.sorted_by_name)
+        FileSort.Size -> tr(R.string.sorted_by_size)
+    }
+    TextButton({ open = true }) { Text(label(sort)) }
+    DropdownMenu(open, { open = false }) {
+        FileSort.entries.forEach { choice ->
+            DropdownMenuItem(
+                { Text(label(choice), color = if (choice == sort) Palette.AccentText else Palette.Text) }, { open = false; onSort(choice) },
             )
         }
     }
@@ -147,17 +174,18 @@ private fun SelectionBar(selection: Set<String>, ui: Ui, model: SlicerViewModel)
     }
 }
 
-/** En grille ou en ligne. Garder le doigt appuyé commence une sélection ; toucher coche ensuite. */
+/** En grille ou en ligne. L'image ouvre la vue 3D, le nom ouvre la fiche. Garder le doigt appuyé commence une sélection ; toucher coche ensuite. */
 @Composable
 private fun FileTile(file: PrinterFile, ui: Ui, model: SlicerViewModel) =
     Surface(shape = MaterialTheme.shapes.medium, color = Palette.Card, contentColor = Palette.Text) {
         val picture = filePicture(model, file.name, file.created)
         val hold = { if (ui.selection == null) model.toggleFile(file.name) }
+        val open = { model.openFile(file) }
         Box {
             if (ui.filesGrid) {
                 Column {
                     Piece(picture, Modifier.fillMaxWidth().height(132.dp), onHold = hold) { model.viewFile(file.name, picture) }
-                    FileText(file, Modifier.fillMaxWidth().held(hold).padding(start = 12.dp, end = 12.dp, top = 10.dp), dated = false)
+                    FileText(file, Modifier.fillMaxWidth().touch(tr(R.string.select), hold, open).padding(start = 12.dp, end = 12.dp, top = 10.dp), dated = false)
                     FileButtons(file, ui, model)
                     if (file.original) SliceAgainButton(file, ui, model, Modifier.fillMaxWidth())
                 }
@@ -165,7 +193,7 @@ private fun FileTile(file: PrinterFile, ui: Ui, model: SlicerViewModel) =
                 Column {
                     Row(Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                         Piece(picture, Modifier.size(64.dp).clip(MaterialTheme.shapes.medium), onHold = hold) { model.viewFile(file.name, picture) }
-                        FileText(file, Modifier.weight(1f).held(hold), dated = true)
+                        FileText(file, Modifier.weight(1f).touch(tr(R.string.select), hold, open), dated = true)
                     }
                     FileButtons(file, ui, model) { if (file.original) SliceAgainButton(file, ui, model) }
                 }
@@ -224,13 +252,92 @@ private fun FileButtons(file: PrinterFile, ui: Ui, model: SlicerViewModel, more:
             Icon(painterResource(R.drawable.ic_trash), tr(R.string.delete_2, file.name.removeSuffix(".gcode")), Modifier.size(20.dp), tint = Palette.Muted)
         }
     }
-    if (deleting) {
-        ConfirmDialog(
-            tr(R.string.delete_this_file),
-            tr(R.string.will_be_deleted_from_the_printer, file.name) + if (file.original) tr(R.string.its_model_too) else "",
-            tr(R.string.delete), { deleting = false },
-        ) { model.deleteFile(file) }
+    if (deleting) DeleteDialog(file, model) { deleting = false }
+}
+
+@Composable
+private fun DeleteDialog(file: PrinterFile, model: SlicerViewModel, onDismiss: () -> Unit) = ConfirmDialog(
+    tr(R.string.delete_this_file),
+    tr(R.string.will_be_deleted_from_the_printer, file.name) + if (file.original) tr(R.string.its_model_too) else "",
+    tr(R.string.delete), onDismiss,
+) { model.deleteFile(file) }
+
+/** La fiche d'une pièce : ce que dit son 3MF, la place qu'elle prend, et comment elle a été tranchée. */
+@Composable
+private fun FilePage(file: PrinterFile, sheet: FileSheet, ui: Ui, model: SlicerViewModel) {
+    BackHandler(enabled = ui.viewer == null, onBack = model::closeFile)
+    val picture = filePicture(model, file.name, file.created)
+    val details = sheet.details
+    val title = details?.title?.ifEmpty { null } ?: file.name.removeSuffix(".gcode")
+    var deleting by remember { mutableStateOf(false) }
+    Page {
+        PieceSection(
+            picture, title, details?.designer?.ifEmpty { null }?.let { tr(R.string.by_designer, it) },
+            file.seconds, file.grams, file.layers, onClose = model::closeFile, onView = { model.viewFile(file.name, picture) },
+        )
+        if (details != null && details.photos > 0) Photos(details.photos, sheet.photos) { model.viewPhoto(title, it) }
+        Section(tr(R.string.space_used)) {
+            Facts(listOf(tr(R.string.on_the_printer_g_code) to space(file.bytes), tr(R.string.on_the_server_model) to space(file.serverBytes)))
+            if (!details?.shared.isNullOrEmpty()) {
+                Muted(tr(R.string.same_model_as, details?.shared.orEmpty().joinToString { it.removeSuffix(".gcode") }))
+            }
+        }
+        when {
+            details != null -> ModelFacts(details)
+            sheet.loading -> Muted(tr(R.string.reading_the_model))
+            !file.original -> Muted(tr(R.string.no_model_on_the_server))
+        }
+        file.slicing?.let { SlicingSection(it) }
+        MainButton(tr(R.string.print), ui.busy == null && ui.status?.idle == true) { model.prepareReprint(file) }
+        if (file.original) PlainButton(tr(R.string.slice_again), Modifier.fillMaxWidth(), ui.busy == null) { model.sliceAgain(file) }
+        PlainButton(tr(R.string.delete), Modifier.fillMaxWidth(), ui.busy == null, R.drawable.ic_trash) { deleting = true }
     }
+    if (deleting) DeleteDialog(file, model) { deleting = false }
+}
+
+/** Les photos du créateur, à faire défiler. Toucher en ouvre une en grand. */
+@Composable
+private fun Photos(count: Int, photos: Map<Int, Bitmap>, onOpen: (Bitmap) -> Unit) = LazyRow(
+    Modifier.fillMaxWidth().height(190.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+) {
+    items(count) { index ->
+        val photo = photos[index]
+        if (photo == null) {
+            Box(Modifier.size(190.dp).clip(MaterialTheme.shapes.medium).background(Palette.Card))
+        } else {
+            Image(
+                photo.asImageBitmap(), tr(R.string.creators_photo, index + 1),
+                Modifier.height(190.dp).aspectRatio(photo.width / photo.height.toFloat()).clip(MaterialTheme.shapes.medium)
+                    .clickable(role = Role.Button) { onOpen(photo) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModelFacts(d: ModelDetails) {
+    Section(if (d.project) tr(R.string.the_3mf) else tr(R.string.the_stl)) {
+        Facts(
+            listOf(
+                tr(R.string.file) to d.filename,
+                tr(R.string.settings_profile) to d.profile,
+                tr(R.string.made_with) to d.application,
+                tr(R.string.planned_for) to d.printer,
+                tr(R.string.dimensions) to if (d.size.size == 3) tr(R.string.mm_by_mm, *d.size.map { String.format(Language.current.locale, "%.1f", it) }.toTypedArray()) else "",
+                tr(R.string.plate) to if (d.plates > 1) tr(R.string.of, d.plate, d.plates) else "",
+                tr(R.string.parts) to if (d.objects.size > 4) "${d.objects.size}" else d.objects.joinToString(),
+                tr(R.string.date) to d.date,
+                tr(R.string.license) to d.license,
+            ),
+        )
+        d.filaments.forEach { f ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Swatch(f.colour)
+                Text(listOf(f.material, f.name).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { tr(R.string.unknown_filament) })
+            }
+        }
+    }
+    if (d.description.isNotEmpty()) Section(tr(R.string.description)) { Text(d.description, style = MaterialTheme.typography.bodyMedium) }
 }
 
 @Composable
@@ -238,19 +345,6 @@ private fun SliceAgainButton(file: PrinterFile, ui: Ui, model: SlicerViewModel, 
     TextButton({ model.sliceAgain(file) }, modifier, enabled = ui.busy == null, contentPadding = PaddingValues(horizontal = 8.dp)) {
         Text(tr(R.string.slice_again), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-
-/** Réagit au doigt laissé appuyé, avec une petite vibration, sans rien faire quand on touche. */
-@Composable
-private fun Modifier.held(onHold: () -> Unit): Modifier {
-    val haptic = LocalHapticFeedback.current
-    val latest by rememberUpdatedState(onHold)
-    return pointerInput(Unit) {
-        detectTapGestures(onLongPress = {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            latest()
-        })
-    }
-}
 
 @Composable
 private fun HistoryTile(entry: HistoryEntry, ui: Ui, model: SlicerViewModel) =
@@ -320,7 +414,13 @@ private fun SlicingSection(s: Slicing) = Section(
         tr(R.string.nozzle) to s.nozzle.withUnit("°C"),
         tr(R.string.bed) to s.bed.withUnit("°C"),
         tr(R.string.conversion) to s.conversion,
-    ).filter { (_, value) -> value.isNotEmpty() }.forEach { (label, value) ->
+    ).let { Facts(it) }
+}
+
+/** Un nom et sa valeur par ligne. Une valeur vide n'est pas montrée. */
+@Composable
+private fun Facts(facts: List<Pair<String, String>>) {
+    facts.filter { (_, value) -> value.isNotEmpty() }.forEach { (label, value) ->
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
             Text(label, color = Palette.Muted)
             Text(value, Modifier.weight(1f), textAlign = TextAlign.End)

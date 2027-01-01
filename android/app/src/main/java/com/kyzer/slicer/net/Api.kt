@@ -100,6 +100,12 @@ class Api(val base: String, private val token: String) {
     suspend fun original(name: String): Pair<Model, Int> =
         call(request("printer/files", listOf(name, "model")).build()) { JSONObject(it).let { j -> readModel(j.getJSONObject("model")) to j.getInt("plate_index") } }
 
+    /** La fiche d'une pièce. La première fois, le serveur la mesure : une grosse pièce demande quelques secondes. */
+    suspend fun fileDetails(name: String): ModelDetails = call(request("printer/files", listOf(name, "details")).build(), slow) { readDetails(JSONObject(it)) }
+
+    /** Une photo mise par le créateur dans son 3MF, ou rien si elle est illisible. */
+    suspend fun filePhoto(name: String, index: Int): Bitmap? = picture(request("printer/files", listOf(name, "photos", "$index")).build())
+
     /** Renvoie ceux que l'imprimante a gardés. */
     suspend fun deleteFiles(names: Collection<String>): List<String> =
         send("POST", "printer/files/delete", JSONObject().put("filenames", JSONArray(names)), slow) { j ->

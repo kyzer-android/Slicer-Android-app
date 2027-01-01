@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 from xml.etree import ElementTree
 
-from . import bambu, conversion, flush, mesh, project3mf, shape, slicings, thumbnail
+from . import bambu, conversion, details, flush, mesh, project3mf, shape, slicings, thumbnail
 from .config import Settings
 from .errors import AppError
 from .originals import Originals
@@ -346,6 +346,49 @@ class JobStore:
             raise AppError(tr("Le modèle de cette pièce n'est plus sur le serveur. Ouvre de nouveau son 3MF ou son STL."), 404)
         return self.model(found["model_id"])[0], found["plate_index"]
 
+    def details(self, name: str) -> dict[str, Any]:
+        """Ce que le modèle d'un fichier dit de lui. Mesurer une grosse pièce est long : c'est fait une fois."""
+        info, plate = self.original(name)
+        model = self.model(info["id"])[1]
+        kept = self.models / info["id"] / f"details-{plate}.json"
+        try:
+            found = json.loads(kept.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            try:
+                found = details.read(model, plate) if info["kind"] == "3mf" else {"title": "", "objects": [], "pictures": 0}
+            except (zipfile.BadZipFile, KeyError, OSError):
+                raise AppError(tr("Ce fichier 3MF est illisible ou abîmé")) from None
+            try:
+                found["size"] = details.extent(self._mesh(info, model, plate))
+            except AppError:
+                found["size"] = []  # trop lourde, ou illisible
+            self._write(kept, found)
+        used = info["used_filaments"][plate - 1] if info["kind"] == "3mf" else []
+        return {
+            **found, "kind": info["kind"], "filename": info["filename"], "plate": plate, "plates": info["plates"],
+            "printer": info.get("source_printer") or "", "filaments": [f for f in info["filaments"] if f["slot"] in used],
+            "shared": sorted(n for n, m in self.originals.models_by_name().items() if m == info["id"] and n != name),
+        }
+
+    def photo(self, name: str, index: int) -> bytes:
+        info, _ = self.original(name)
+        if info["kind"] != "3mf":
+            raise AppError(tr("Image introuvable"), 404)
+        return details.photo(self.model(info["id"])[1], index)
+
+    def spaces(self) -> dict[str, int]:
+        """La place que prend ici chaque fichier de l'imprimante : son modèle et, avant la fin de l'impression, sa copie."""
+        models: dict[str, int] = {}
+        out: dict[str, int] = {}
+        for name, model_id in self.originals.models_by_name().items():
+            if model_id not in models:
+                models[model_id] = weight(self.models / model_id)
+            out[name] = models[model_id]
+        for job in self.list_jobs():
+            if job.get("sent"):
+                out[job["gcode_name"]] = out.get(job["gcode_name"], 0) + weight(self.jobs / job["id"])
+        return out
+
     def forget(self, name: str) -> None:
         """Ce fichier n'est plus sur l'imprimante : son modèle part avec lui, sauf s'il sert à un autre."""
         found = self.originals.get(name)
@@ -605,6 +648,16 @@ class JobStore:
         folders = sorted((p for p in root.iterdir() if p.is_dir() and p.name not in busy), key=lambda p: p.stat().st_mtime, reverse=True)
         for folder in folders[self.settings.keep_jobs:]:
             shutil.rmtree(folder, ignore_errors=True)
+
+
+def weight(folder: Path) -> int:
+    total = 0
+    for path in folder.rglob("*"):
+        try:
+            total += path.stat().st_size if path.is_file() else 0
+        except OSError:
+            pass  # effacé entre-temps
+    return total
 
 
 # ── Lecture du G-code ───────────────────────────────────────────────────────

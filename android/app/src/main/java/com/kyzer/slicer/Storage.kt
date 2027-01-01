@@ -7,6 +7,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import com.kyzer.slicer.net.ApiError
+import com.kyzer.slicer.net.FileSort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -32,9 +33,9 @@ class Prefs(context: Context) {
     var filesGrid: Boolean
         get() = prefs.getBoolean("fichiers-grille", true)
         set(value) = prefs.edit().putBoolean("fichiers-grille", value).apply()
-    var filesByName: Boolean
-        get() = prefs.getBoolean("fichiers-par-nom", false)
-        set(value) = prefs.edit().putBoolean("fichiers-par-nom", value).apply()
+    var fileSort: FileSort
+        get() = FileSort.entries.firstOrNull { it.name == prefs.getString("fichiers-tri", "") } ?: FileSort.Recent
+        set(value) = prefs.edit().putString("fichiers-tri", value.name).apply()
 }
 
 /** Copie un fichier partagé dans le cache, avec un nom dont l'extension est sûre. */

@@ -226,11 +226,65 @@ data class PrinterFile(
     val colours: List<ModelFilament>,
     val slicing: Slicing?,
     val original: Boolean = false,
+    /** Le poids du G-code sur l'imprimante, et ce que la pièce prend sur le serveur, en octets. */
+    val bytes: Long = 0,
+    val serverBytes: Long = 0,
 )
 
-/** Par nom, ou les plus récents d'abord. Un fichier sans date passe à la fin. */
-fun List<PrinterFile>.arranged(byName: Boolean): List<PrinterFile> =
-    if (byName) sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }) else sortedByDescending { it.created ?: 0 }
+enum class FileSort { Recent, Name, Size }
+
+/** Les plus récents ou les plus gros d'abord, ou par nom. Un fichier sans date passe à la fin. */
+fun List<PrinterFile>.arranged(sort: FileSort): List<PrinterFile> = when (sort) {
+    FileSort.Recent -> sortedByDescending { it.created ?: 0 }
+    FileSort.Name -> sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+    FileSort.Size -> sortedByDescending { it.bytes + it.serverBytes }
+}
+
+/** Ce que le modèle d'origine dit de la pièce. Un texte absent est vide. */
+data class ModelDetails(
+    val project: Boolean,
+    val title: String,
+    val filename: String,
+    val designer: String,
+    val description: String,
+    val license: String,
+    val profile: String,
+    val application: String,
+    val printer: String,
+    val date: String,
+    val plate: Int,
+    val plates: Int,
+    val objects: List<String>,
+    /** Largeur, profondeur et hauteur de tout le plateau, en mm ; vide si la pièce n'a pas pu être mesurée. */
+    val size: List<Double>,
+    val filaments: List<ModelFilament>,
+    val photos: Int,
+    /** Les autres G-codes qui viennent du même modèle. */
+    val shared: List<String>,
+)
+
+fun readDetails(j: JSONObject): ModelDetails {
+    fun texts(key: String) = j.optJSONArray(key).let { a -> (0 until (a?.length() ?: 0)).map { a!!.getString(it) } }
+    return ModelDetails(
+        project = j.text("kind") == "3mf",
+        title = j.text("title"),
+        filename = j.text("filename"),
+        designer = j.text("designer"),
+        description = j.text("description"),
+        license = j.text("license"),
+        profile = j.text("profile"),
+        application = j.text("application"),
+        printer = j.text("printer"),
+        date = j.text("date"),
+        plate = j.whole("plate") ?: 1,
+        plates = j.whole("plates") ?: 1,
+        objects = texts("objects").filter { it.isNotEmpty() },
+        size = j.optJSONArray("size").let { a -> (0 until (a?.length() ?: 0)).map { a!!.getDouble(it) } },
+        filaments = j.optJSONArray("filaments").items { ModelFilament(it.whole("slot") ?: 0, it.text("colour"), it.text("material"), it.text("name")) },
+        photos = j.whole("pictures") ?: 0,
+        shared = texts("shared"),
+    )
+}
 
 /** Le profil de cette bobine n'est pas celui du tranchage : les températures du fichier peuvent ne pas lui aller. */
 fun otherProfile(slicing: Slicing?, tray: Tray): Boolean {
@@ -440,6 +494,8 @@ fun readFiles(a: JSONArray) = a.items { f ->
             .ifEmpty { listOf(ModelFilament(0, "", "")) },
         slicing = f.optJSONObject("slicing")?.let(::readSlicing),
         original = f.optBoolean("original"),
+        bytes = f.number("size")?.toLong() ?: 0,
+        serverBytes = f.number("server_size")?.toLong() ?: 0,
     )
 }
 

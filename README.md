@@ -101,7 +101,8 @@ Si la buse est chaude, le serveur coupe la chauffe et attend 50 °C, car l'arrê
 - **Retrancher** rouvre le modèle d'un G-code. Le serveur garde donc ce modèle, avec son plateau, tant qu'un de ses G-codes est sur l'imprimante (`server/app/originals.py`). Il part avec le dernier, supprimé depuis l'appli ou, à la lecture suivante de la liste, depuis l'écran de l'imprimante. Une liste vide ou incomplète n'efface rien.
 - Garder le doigt appuyé sur un fichier en sélectionne plusieurs, à supprimer d'un coup. Celui en cours d'impression est laissé.
 - En haut, la place prise sur l'imprimante (commande 1048, seulement documentée par la communauté ; sans réponse, le poids des G-codes) et sur le serveur.
-- Grille ou liste, tri par date ou par nom : le choix est gardé sur le téléphone.
+- Grille ou liste, tri par date, par nom ou par taille : le choix est gardé sur le téléphone. La taille compte le G-code et le modèle gardé sur le serveur.
+- Toucher le nom d'une pièce ouvre sa fiche : place occupée, réglages du tranchage et, si son modèle est encore là, ce que le créateur a écrit dans le 3MF (auteur, description, licence, photos...), avec les dimensions de l'ensemble posé sur le plateau (`server/app/details.py`).
 
 ### Vue 3D
 
@@ -202,6 +203,7 @@ Toutes les routes `/api` demandent l'en-tête `Authorization: Bearer API_TOKEN`.
 | `GET /api/printer/files`, `DELETE /api/printer/files/{nom}` | Fichiers |
 | `POST /api/printer/files/delete` (`filenames`) | Supprime plusieurs fichiers, renvoie ceux qui restent |
 | `GET /api/printer/files/{nom}/model` | Le modèle d'origine, pour retrancher |
+| `GET /api/printer/files/{nom}/details`, `photos/{n}` | La fiche d'une pièce, et les photos de son créateur |
 | `GET /api/storage` | Place prise sur l'imprimante et le serveur |
 | `GET /api/printer/files/{nom}/gcode` | Récupère un G-code, machine au repos seulement |
 | `GET /api/printer/history`, `timelapse` | Historique et vidéos |

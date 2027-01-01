@@ -100,7 +100,8 @@ If the nozzle is hot, the server turns off the heating and waits for 50 °C, bec
 - **Slice again** reopens the model of a G-code. The server therefore keeps this model, with its plate, as long as one of its G-codes is on the printer (`server/app/originals.py`). It goes away with the last one, deleted in the app or, the next time the list is read, on the printer's own screen. An empty or incomplete list deletes nothing.
 - Touch and hold a file to select several, and delete them at once. The one being printed is left alone.
 - At the top, the space used on the printer (command 1048, only documented by the community; without an answer, the weight of the G-codes) and on the server.
-- Grid or list, sorted by date or by name: the choice is kept on the phone.
+- Grid or list, sorted by date, name or size: the choice is kept on the phone. The size counts the G-code and the model kept on the server.
+- Tapping a part's name opens its page: space used, slicing settings and, if its model is still there, what the creator wrote in the 3MF (author, description, license, photos...), with the dimensions of everything placed on the plate (`server/app/details.py`).
 
 ### 3D view
 
@@ -201,6 +202,7 @@ Every `/api` route requires the `Authorization: Bearer API_TOKEN` header. Reads 
 | `GET /api/printer/files`, `DELETE /api/printer/files/{name}` | Files |
 | `POST /api/printer/files/delete` (`filenames`) | Deletes several files, returns those that remain |
 | `GET /api/printer/files/{name}/model` | The original model, to slice again |
+| `GET /api/printer/files/{name}/details`, `photos/{n}` | A part's page, and its creator's photos |
 | `GET /api/storage` | Space used on the printer and the server |
 | `GET /api/printer/files/{name}/gcode` | Gets a G-code back, only while the printer is idle |
 | `GET /api/printer/history`, `timelapse` | History and videos |

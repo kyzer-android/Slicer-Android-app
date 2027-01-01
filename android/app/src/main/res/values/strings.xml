@@ -491,4 +491,24 @@
     <string name="sliced_for_this_spool_uses">Sliced for %1$s, but %2$s is set to %3$s. The file keeps its temperatures: slice it again if they don\'t suit.</string>
     <string name="n_0f_mb">%.0f MB</string>
     <string name="n_1f_gb">%.1f GB</string>
+    <string name="sorted_by_size">Sort: size</string>
+    <string name="by_designer">by %1$s</string>
+    <string name="space_used">Space used</string>
+    <string name="on_the_printer_g_code">Printer (G-code)</string>
+    <string name="on_the_server_model">Server (model and preview)</string>
+    <string name="same_model_as">The model is also used by: %1$s. Deleting only one of these files doesn\'t free its space on the server.</string>
+    <string name="reading_the_model">Reading the model…</string>
+    <string name="no_model_on_the_server">This part\'s model isn\'t on the server: it was sliced before 1.143, or outside the app.</string>
+    <string name="creators_photo">Creator\'s photo %1$s</string>
+    <string name="the_3mf">The 3MF</string>
+    <string name="the_stl">The STL</string>
+    <string name="file">File</string>
+    <string name="made_with">Made with</string>
+    <string name="dimensions">Dimensions</string>
+    <string name="mm_by_mm">%1$s × %2$s × %3$s mm</string>
+    <string name="parts">Objects</string>
+    <string name="date">Date</string>
+    <string name="license">License</string>
+    <string name="description">Description</string>
+    <string name="planned_for">Made for</string>
 </resources>

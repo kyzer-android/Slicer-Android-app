@@ -11,21 +11,23 @@ import com.kyzer.slicer.maj.Updater
 import com.kyzer.slicer.net.Api
 import com.kyzer.slicer.net.ApiError
 import com.kyzer.slicer.net.Catalogue
+import com.kyzer.slicer.net.Conversion
+import com.kyzer.slicer.net.FileSort
 import com.kyzer.slicer.net.HistoryEntry
 import com.kyzer.slicer.net.Job
 import com.kyzer.slicer.net.Launch
 import com.kyzer.slicer.net.Model
+import com.kyzer.slicer.net.ModelDetails
 import com.kyzer.slicer.net.ModelTrays
+import com.kyzer.slicer.net.PlugChoices
 import com.kyzer.slicer.net.Presets
 import com.kyzer.slicer.net.PrinterFile
-import com.kyzer.slicer.net.Conversion
-import com.kyzer.slicer.net.PlugChoices
-import com.kyzer.slicer.net.suits
 import com.kyzer.slicer.net.PrinterTest
 import com.kyzer.slicer.net.ServerSettings
 import com.kyzer.slicer.net.Status
 import com.kyzer.slicer.net.Storage
 import com.kyzer.slicer.net.Tray
+import com.kyzer.slicer.net.suits
 import com.kyzer.slicer.ui.outdated
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job as Coroutine
@@ -147,6 +149,9 @@ data class Reprint(
         copy(trays = new, chosen = chosen.filter { (slot, id) -> new.any { it.id == id && it.loaded && accepts(slot, it) } })
 }
 
+/** La fiche ouverte d'un fichier de l'imprimante. [details] manque tant qu'il se charge, ou si son modèle n'est plus sur le serveur. */
+data class FileSheet(val name: String, val loading: Boolean, val details: ModelDetails? = null, val photos: Map<Int, Bitmap> = emptyMap())
+
 /** Un timelapse ouvert dans le lecteur. */
 data class Video(val name: String, val file: File)
 
@@ -190,7 +195,8 @@ data class Ui(
     val storage: Storage? = null,
     /** Les fichiers en grille plutôt qu'en liste. */
     val filesGrid: Boolean = true,
-    val filesByName: Boolean = false,
+    val fileSort: FileSort = FileSort.Recent,
+    val sheet: FileSheet? = null,
     /** Les fichiers cochés ; null hors de la sélection. */
     val selection: Set<String>? = null,
     val reprint: Reprint? = null,
@@ -252,7 +258,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (api == null) _ui.update { it.copy(tab = Tab.Settings) }
-        _ui.update { it.copy(favouritesGrid = prefs.favouritesGrid, filesGrid = prefs.filesGrid, filesByName = prefs.filesByName) }
+        _ui.update { it.copy(favouritesGrid = prefs.favouritesGrid, filesGrid = prefs.filesGrid, fileSort = prefs.fileSort) }
         // Les images que la 1.120 téléchargeait pour l'accueil.
         viewModelScope.launch(Dispatchers.IO) { File(app.filesDir, "sites").deleteRecursively() }
     }
@@ -264,7 +270,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ Général
 
     fun show(tab: Tab) {
-        _ui.update { it.copy(tab = tab, selection = null) }
+        _ui.update { it.copy(tab = tab, selection = null, sheet = null) }
         when (tab) {
             Tab.Files -> refreshFiles()
             Tab.Settings -> refreshSettings()
@@ -944,10 +950,39 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(filesGrid = on) }
     }
 
-    fun sortFiles(byName: Boolean) {
-        prefs.filesByName = byName
-        _ui.update { it.copy(filesByName = byName) }
+    fun sortFiles(sort: FileSort) {
+        prefs.fileSort = sort
+        _ui.update { it.copy(fileSort = sort) }
     }
+
+    private var reading: Coroutine? = null
+
+    /** La fiche d'une pièce, puis les photos de son créateur, une à une. */
+    fun openFile(file: PrinterFile) {
+        reading?.cancel()
+        _ui.update { it.copy(sheet = FileSheet(file.name, loading = file.original)) }
+        if (!file.original) return
+        fun sheet(change: (FileSheet) -> FileSheet) = _ui.update { ui -> ui.copy(sheet = ui.sheet?.let { if (it.name == file.name) change(it) else it }) }
+        reading = act { api ->
+            val details = try {
+                api.fileDetails(file.name)
+            } finally {
+                sheet { it.copy(loading = false) }
+            }
+            sheet { it.copy(details = details) }
+            repeat(details.photos) { index ->
+                api.filePhoto(file.name, index)?.let { photo -> sheet { it.copy(photos = it.photos + (index to photo)) } }
+            }
+        }
+    }
+
+    fun closeFile() {
+        reading?.cancel()
+        _ui.update { it.copy(sheet = null) }
+    }
+
+    /** Une photo du créateur, en grand. */
+    fun viewPhoto(title: String, photo: Bitmap) = _ui.update { it.copy(viewer = Viewer(title, photo, null)) }
 
     /** Coche ou décoche un fichier ; le premier ouvre la sélection. */
     fun toggleFile(name: String) = _ui.update { ui ->
@@ -965,7 +1000,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         if (names.isEmpty()) return
         act(tr(R.string.deleting)) { api ->
             val kept = api.deleteFiles(names)
-            api.files().let { new -> _ui.update { it.copy(files = new, selection = null) } }
+            api.files().let { new -> _ui.update { it.copy(files = new, selection = null, sheet = it.sheet?.takeIf { s -> s.name !in names || s.name in kept }) } }
             if (kept.isNotEmpty()) _ui.update { it.copy(message = tr(R.string.kept_by_the_printer, kept.joinToString { name -> name.removeSuffix(".gcode") })) }
             loadStorage(api)
         }
@@ -979,7 +1014,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             val textured = api.status().textured
             pending = null
             _ui.update {
-                it.copy(tab = Tab.Print, reprint = null, selection = null, nozzleWanted = null, archive = null, browser = null, favouritesOpen = false, phoneOpen = false)
+                it.copy(tab = Tab.Print, reprint = null, selection = null, sheet = null, nozzleWanted = null, archive = null, browser = null, favouritesOpen = false, phoneOpen = false)
             }
             prepare(api, Draft(model, plateIndex = plate, textured = textured))
         }

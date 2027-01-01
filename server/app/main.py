@@ -32,7 +32,7 @@ from .plug import Plug
 from .presets import MAX_PRESET_BYTES, PresetStore
 from .printer import DIRECT_TRAY, MAX_FILES, Printer
 from .push import Push
-from .slicer import JobStore
+from .slicer import JobStore, weight
 from .shapes import Shapes
 from .slicings import Slicings
 from .store import Store
@@ -660,10 +660,21 @@ def create_app(settings: Settings) -> FastAPI:
         if there and len(found) < MAX_FILES and not working and not printer.working:
             for name in known - there:  # supprimé depuis l'écran de l'imprimante
                 forget(name)
-        models = jobs.originals.models_by_name()
+        models, spaces = jobs.originals.models_by_name(), jobs.spaces()
         return [{
             **f, "slicing": slicings.get(f["filename"] or ""), "original": f["filename"] in models,
+            "server_size": spaces.get(f["filename"], 0) + shapes.weight(f["filename"] or ""),
         } for f in found]
+
+    @api.get("/printer/files/{name}/details")
+    def file_details(name: str) -> dict[str, Any]:
+        """Ce que le modèle d'origine dit de la pièce."""
+        return jobs.details(name)
+
+    @api.get("/printer/files/{name}/photos/{index}")
+    def file_photo(name: str, index: int) -> Response:
+        """Une photo mise par le créateur dans son 3MF."""
+        return Response(jobs.photo(name, index), media_type="image/jpeg")
 
     @api.get("/printer/files/{name}/model")
     def file_model(name: str) -> dict[str, Any]:
@@ -688,13 +699,7 @@ def create_app(settings: Settings) -> FastAPI:
             on_printer = printer.disk() or {"used": sum(f["size"] or 0 for f in printer.files()), "total": None}
         except AppError:
             pass  # éteinte
-        used = 0
-        for path in settings.data_dir.rglob("*"):
-            try:
-                used += path.stat().st_size if path.is_file() else 0
-            except OSError:
-                pass  # effacé entre-temps
-        return {"printer": on_printer, "server": {"used": used, "free": shutil.disk_usage(settings.data_dir).free}}
+        return {"printer": on_printer, "server": {"used": weight(settings.data_dir), "free": shutil.disk_usage(settings.data_dir).free}}
 
     @api.get("/printer/files/{name}/thumbnail")
     def file_thumbnail(name: str) -> Response:

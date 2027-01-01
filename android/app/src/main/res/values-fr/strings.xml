@@ -491,4 +491,24 @@
     <string name="sliced_for_this_spool_uses">Tranché pour %1$s, mais %2$s est réglée sur %3$s. Le fichier garde ses températures : retranche-le si elles ne vont pas.</string>
     <string name="n_0f_mb">%.0f Mo</string>
     <string name="n_1f_gb">%.1f Go</string>
+    <string name="sorted_by_size">Tri : taille</string>
+    <string name="by_designer">par %1$s</string>
+    <string name="space_used">Place occupée</string>
+    <string name="on_the_printer_g_code">Imprimante (G-code)</string>
+    <string name="on_the_server_model">Serveur (modèle et aperçu)</string>
+    <string name="same_model_as">Le modèle sert aussi à : %1$s. Supprimer un seul de ces fichiers ne libère pas sa place sur le serveur.</string>
+    <string name="reading_the_model">Lecture du modèle…</string>
+    <string name="no_model_on_the_server">Le modèle de cette pièce n\'est pas sur le serveur : elle a été tranchée avant la 1.143, ou ailleurs que dans l\'appli.</string>
+    <string name="creators_photo">Photo %1$s du créateur</string>
+    <string name="the_3mf">Le 3MF</string>
+    <string name="the_stl">Le STL</string>
+    <string name="file">Fichier</string>
+    <string name="made_with">Fait avec</string>
+    <string name="dimensions">Dimensions</string>
+    <string name="mm_by_mm">%1$s × %2$s × %3$s mm</string>
+    <string name="parts">Objets</string>
+    <string name="date">Date</string>
+    <string name="license">Licence</string>
+    <string name="description">Description</string>
+    <string name="planned_for">Prévu pour</string>
 </resources>

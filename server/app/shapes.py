@@ -35,5 +35,11 @@ class Shapes:
         os.utime(path)  # les pièces regardées restent les dernières effacées
         return path.read_bytes()
 
+    def weight(self, name: str) -> int:
+        try:
+            return self._path(name).stat().st_size
+        except OSError:
+            return 0
+
     def forget(self, name: str) -> None:
         self._path(name).unlink(missing_ok=True)
