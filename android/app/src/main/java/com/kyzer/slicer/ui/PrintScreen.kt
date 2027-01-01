@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -26,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -44,13 +48,17 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.kyzer.slicer.Draft
+import com.kyzer.slicer.Goal
 import com.kyzer.slicer.PhoneFiles
 import com.kyzer.slicer.R
 import com.kyzer.slicer.Site
 import com.kyzer.slicer.SlicerViewModel
+import com.kyzer.slicer.Tab
 import com.kyzer.slicer.Ui
 import com.kyzer.slicer.net.Creator
 import com.kyzer.slicer.net.CreatorSpeed
@@ -67,6 +75,10 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
     // Une fois tranché, on amène à l'écran le bouton Imprimer et les avertissements éventuels.
     LaunchedEffect(draft?.launch, draft?.launchError) {
         if (draft?.launch != null || draft?.launchError != null) scroll.animateScrollTo(scroll.maxValue)
+    }
+    // Les bobines apparaissent sous le bouton qu'on vient de toucher, et le fichier rangé à la fin du tranchage.
+    LaunchedEffect(draft?.spools, draft?.goal == Goal.Save && draft.job?.done == true) {
+        if (draft?.spools == true || (draft?.goal == Goal.Save && draft.job?.done == true)) scroll.animateScrollTo(scroll.maxValue)
     }
     if (draft != null) LaunchedEffect(draft.model.id, draft.look, draft.trays == null, draft.job == null) { model.drawPiece() }
     Page(scroll) {
@@ -87,7 +99,6 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
             }
         } else {
             ModelSection(draft, ui, model)
-            TraysSection(draft, ui, model)
             draft.model.creator?.let { CreatorSection(it, draft, ui) }
             if (!draft.model.project) StlSection(draft, ui, model)
             draft.conversion?.let { ConversionSection(it, draft, ui, model) }
@@ -150,7 +161,7 @@ fun PieceSection(
 ) = Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = Palette.Card, contentColor = Palette.Text) {
     Column {
         Box {
-            Piece(picture, Modifier.fillMaxWidth().height(196.dp), tr(R.string.preview_of_the_part), onView)
+            Piece(picture, Modifier.fillMaxWidth().height(196.dp), tr(R.string.preview_of_the_part), onClick = onView)
             CloseButton(tr(R.string.choose_another_file), Modifier.align(Alignment.TopEnd), onClose)
         }
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(6.dp)) {
@@ -376,44 +387,119 @@ private fun Action(draft: Draft, ui: Ui, model: SlicerViewModel) {
     when {
         job == null || job.failed -> {
             if (job != null) Section { Warning(job.error) }
-            if (!draft.ready) Muted(tr(R.string.first_choose_a_spool_for_each_color))
             ConvertButton(draft, ui, model)
-            MainButton(tr(R.string.slice), draft.ready && ui.busy == null, model::slice)
+            if (draft.spools) {
+                TraysSection(draft, ui, model)
+                if (!draft.ready) Muted(tr(R.string.first_choose_a_spool_for_each_color))
+                MainButton(tr(R.string.slice), draft.ready && ui.busy == null) { model.slice(Goal.Print) }
+                PlainButton(tr(R.string.back), Modifier.fillMaxWidth(), ui.busy == null) { model.setLaunch { it.copy(spools = false) } }
+            } else {
+                MainButton(tr(R.string.slice_and_print), ui.busy == null) { model.setLaunch { it.copy(spools = true) } }
+                SaveButton(draft, ui, model)
+            }
         }
         draft.slicing -> Section {
             Text(if (job.state == "queued") tr(R.string.waiting_for_the_slicer) else tr(R.string.slicing))
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.AccentBright, trackColor = Palette.Control)
         }
+        draft.goal == Goal.Save -> Saving(draft, ui, model)
         else -> Launching(draft, ui, model)
     }
 }
 
+/** Trancher pour plus tard : aucune bobine, seulement la matière si le modèle ne la dit pas. */
+@Composable
+private fun SaveButton(draft: Draft, ui: Ui, model: SlicerViewModel) {
+    var choosing by remember { mutableStateOf(false) }
+    PlainButton(tr(R.string.slice_and_save), Modifier.fillMaxWidth(), ui.busy == null) {
+        if (draft.materialUnknown) { model.needPresets(); choosing = true } else model.slice(Goal.Save)
+    }
+    if (choosing) {
+        val usual = listOf("PLA", "PETG", "TPU", "ABS", "ASA")
+        val materials = ui.presets?.filaments.orEmpty().map { it.material }.filter { it.isNotEmpty() }.distinct()
+            .sortedWith(compareBy({ usual.indexOf(it).let { i -> if (i < 0) usual.size else i } }, { it }))
+        PickDialog(tr(R.string.in_which_material), materials, null, { it }, { choosing = false }) { choosing = false; model.slice(Goal.Save, it) }
+    }
+}
+
+/** La pièce tranchée pour plus tard : rangée sur l'imprimante, ou sur le téléphone si elle n'est pas disponible. */
+@Composable
+private fun Saving(draft: Draft, ui: Ui, model: SlicerViewModel) {
+    val job = draft.job ?: return
+    if (job.warnings.isNotEmpty()) Section { job.warnings.forEach { Warning(it) } }
+    if (draft.saved) {
+        Section { Text(tr(R.string.stored_on_the_printer_as, job.gcodeName.removeSuffix(".gcode"))) }
+        MainButton(tr(R.string.see_in_files), ui.busy == null) { model.show(Tab.Files) }
+    } else {
+        val ready = printerReady(ui)
+        MainButton(tr(R.string.save_on_the_printer), ready && ui.busy == null, model::store)
+    }
+    PlainButton(tr(R.string.save_to_the_phone), Modifier.fillMaxWidth(), ui.busy == null, onClick = model::saveGcode)
+}
+
+/** L'imprimante peut recevoir un fichier. Sinon, dit pourquoi. */
+@Composable
+private fun printerReady(ui: Ui): Boolean {
+    val status = ui.status
+    val ready = status != null && present(status) && status.idle
+    if (!ready) Muted(if (status != null && present(status)) tr(R.string.the_printer_is_busy, step(status).lowercase()) else tr(R.string.printer, absence(status).lowercase()))
+    return ready
+}
+
 @Composable
 private fun Launching(draft: Draft, ui: Ui, model: SlicerViewModel) {
-    var confirm by remember { mutableStateOf(false) }
+    TraysSection(draft, ui, model)
     val launch = draft.launch
     val warnings = draft.job?.warnings.orEmpty() + launch?.warnings.orEmpty() + listOfNotNull(draft.launchError)
     if (warnings.isNotEmpty()) Section { warnings.forEach { Warning(it) } }
     if (draft.launchError != null) {
-        MainButton(tr(R.string.slice_again), draft.ready && ui.busy == null, model::slice)
+        MainButton(tr(R.string.slice_again), draft.ready && ui.busy == null) { model.slice(Goal.Print) }
         return
     }
-    val status = ui.status
-    val ready = status != null && present(status) && status.idle
-    if (!ready) Muted(if (status != null && present(status)) tr(R.string.the_printer_is_busy, step(status).lowercase()) else tr(R.string.printer, absence(status).lowercase()))
-    MainButton(tr(R.string.print), ready && launch != null && ui.busy == null) { confirm = true }
+    val ready = printerReady(ui)
+    MainButton(tr(R.string.print), ready && launch != null && ui.busy == null) { model.setLaunch { it.copy(asking = true) } }
     PlainButton(tr(R.string.save_the_g_code), Modifier.fillMaxWidth(), ui.busy == null, onClick = model::saveGcode)
-    if (confirm && ready) LaunchDialog(draft.job?.stats?.seconds, draft.job?.stats?.grams, draft.textured, draft.direct, ui, { confirm = false }) { model.launchPrint() }
+    if (draft.asking && ready && launch != null) {
+        LaunchDialog(draft.job?.stats?.seconds, draft.job?.stats?.grams, draft.textured, draft.direct, warnings, ui, model, { model.setLaunch { it.copy(asking = false) } }) { model.launchPrint() }
+    }
 }
 
-/** La dernière vérification avant de lancer. [direct] : le filament ne passe pas par le CANVAS, qui doit alors être débranché. */
+/**
+ * La dernière vérification avant de lancer, avec le plateau filmé par la caméra.
+ * [direct] : le filament ne passe pas par le CANVAS, qui doit alors être débranché.
+ */
 @Composable
-fun LaunchDialog(seconds: Int?, grams: Double?, textured: Boolean, direct: Boolean, ui: Ui, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+fun LaunchDialog(
+    seconds: Int?, grams: Double?, textured: Boolean, direct: Boolean, warnings: List<String>, ui: Ui, model: SlicerViewModel,
+    onDismiss: () -> Unit, onConfirm: () -> Unit,
+) {
     if (direct && ui.status?.canvas == true) return UnplugDialog(onDismiss)
-    ConfirmDialog(
-        tr(R.string.start_the_print),
-        tr(R.string.time_of_filament_check_that_the_bed_is_empty, duration(seconds), grams(grams), if (textured) tr(R.string.the_textured_one) else tr(R.string.the_smooth_one)) +
-            if (direct) tr(R.string.canvas_unplugged_all_good_also_check_that) else "",
-        tr(R.string.print), onDismiss, onConfirm,
-    )
+    Dialog(onDismiss) {
+        Surface(shape = MaterialTheme.shapes.medium, color = Palette.Card, contentColor = Palette.Text) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val camera = rememberCamera(model.api)
+                val picture = camera.frame
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(if (picture == null) 16 / 9f else picture.width / picture.height.toFloat()).background(Color.Black),
+                    Alignment.Center,
+                ) {
+                    // Sans image, on peut quand même aller voir le plateau et lancer.
+                    if (picture != null) Image(picture.asImageBitmap(), tr(R.string.camera_view_of_the_bed), Modifier.fillMaxSize())
+                    else Muted(camera.error ?: tr(R.string.opening_the_camera), Modifier.padding(horizontal = 24.dp), TextAlign.Center)
+                }
+                Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), Arrangement.spacedBy(10.dp)) {
+                    Text(tr(R.string.is_the_bed_ready), style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        tr(R.string.time_of_filament_check_that_the_bed_is_empty, duration(seconds), grams(grams), if (textured) tr(R.string.the_textured_one) else tr(R.string.the_smooth_one)) +
+                            if (direct) tr(R.string.canvas_unplugged_all_good_also_check_that) else "",
+                    )
+                    warnings.forEach { Warning(it) }
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End)) {
+                        TextButton(onDismiss) { Text(tr(R.string.cancel)) }
+                        TextButton({ onDismiss(); onConfirm() }) { Text(tr(R.string.print)) }
+                    }
+                }
+            }
+        }
+    }
 }

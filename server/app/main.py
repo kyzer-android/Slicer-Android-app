@@ -8,6 +8,7 @@ import hmac
 import inspect
 import json
 import logging
+import shutil
 import time
 from collections.abc import AsyncIterator, Callable, Generator
 from contextlib import asynccontextmanager
@@ -29,7 +30,7 @@ from .errors import AppError
 from .favourites import Favourites
 from .plug import Plug
 from .presets import MAX_PRESET_BYTES, PresetStore
-from .printer import DIRECT_TRAY, Printer
+from .printer import DIRECT_TRAY, MAX_FILES, Printer
 from .push import Push
 from .slicer import JobStore
 from .shapes import Shapes
@@ -74,6 +75,9 @@ class JobRequest(BaseModel):
     orient: bool = False
     overrides: Overrides | None = None
     conversion: Conversion | None = None
+    # Trancher pour plus tard, sans bobine : avec la matière du modèle, ou `material` s'il ne la dit pas.
+    save: bool = False
+    material: str | None = Field(None, max_length=20)
 
 
 NEW_PRINT = tr("une impression a été lancée")  # ce qui annule une extinction en attente
@@ -170,6 +174,10 @@ class Filament(BaseModel):
 class Move(BaseModel):
     axis: Literal["x", "y", "z"]
     distance: float = Field(ge=-50, le=50)
+
+
+class FileNames(BaseModel):
+    filenames: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(min_length=1, max_length=500)
 
 
 class Url(BaseModel):
@@ -493,8 +501,18 @@ def create_app(settings: Settings) -> FastAPI:
     def create_job(body: JobRequest) -> dict[str, Any]:
         request = body.model_dump()
         request["overrides"] = body.overrides.model_dump(exclude_none=True) if body.overrides else None
-        if body.trays is not None:
-            wanted = conversion.FAMILIES[body.conversion.material] if body.conversion else ()
+        wanted = conversion.FAMILIES[body.conversion.material] if body.conversion else ()
+        if body.save:
+            info, _ = jobs.model(body.model_id)
+            if info["kind"] == "3mf" and body.plate_index > info["plates"]:
+                raise AppError(tr("Ce projet contient {1} plateau(x)", info["plates"]))
+            used = info["used_filaments"][body.plate_index - 1] if info["kind"] == "3mf" else [0]
+            planned = trays.planned(info["filaments"], used or [0], wanted, body.material or "")
+            request["filaments"] = [t["preset"] for t in planned]
+            request["colours"] = [t["colour"] for t in planned] if all(t["colour"] for t in planned) else None
+            # Le TPU ne passe pas par le CANVAS : le slicer doit le savoir.
+            request["trays"] = planned if planned[0]["tray_id"] == DIRECT_TRAY else None
+        elif body.trays is not None:
             request["trays"] = trays.select(body.trays, wanted)
             request["filaments"] = [t["preset"] for t in request["trays"]]
             request["colours"] = [t["colour"] for t in request["trays"]]
@@ -529,9 +547,8 @@ def create_app(settings: Settings) -> FastAPI:
 
     @api.post("/jobs/{job_id}/upload")
     def upload_job(job_id: str) -> dict[str, Any]:
-        path, job = jobs.gcode(job_id)
-        plug.cancel(NEW_PRINT)
-        return send(path, job)
+        """Range la pièce sur l'imprimante, sans la lancer."""
+        return send(*jobs.gcode(job_id))
 
     @api.get("/jobs/{job_id}/launch")
     def prepare_launch(job_id: str) -> dict[str, Any]:
@@ -627,9 +644,57 @@ def create_app(settings: Settings) -> FastAPI:
     def move(body: Move) -> None:
         printer.move(body.axis, body.distance)
 
+    def forget(name: str) -> None:
+        """Ce fichier n'est plus sur l'imprimante : rien n'en reste ici."""
+        shapes.forget(name)
+        slicings.forget(name)
+        jobs.forget(name)
+
     @api.get("/printer/files")
     def files() -> list[dict[str, Any]]:
-        return [{**f, "slicing": slicings.get(f["filename"] or "")} for f in printer.files()]
+        # Relevés avant la liste : un fichier envoyé entre-temps n'est pas un fichier disparu.
+        known, working = jobs.originals.older(60), printer.working
+        found = printer.files()
+        there = {f["filename"] for f in found}
+        # Une liste vide peut venir d'une imprimante qui démarre à peine : on n'en conclut rien.
+        if there and len(found) < MAX_FILES and not working and not printer.working:
+            for name in known - there:  # supprimé depuis l'écran de l'imprimante
+                forget(name)
+        models = jobs.originals.models_by_name()
+        return [{
+            **f, "slicing": slicings.get(f["filename"] or ""), "original": f["filename"] in models,
+        } for f in found]
+
+    @api.get("/printer/files/{name}/model")
+    def file_model(name: str) -> dict[str, Any]:
+        """Le modèle d'origine, pour retrancher la pièce."""
+        info, plate_index = jobs.original(name)
+        return {"model": info, "plate_index": plate_index}
+
+    @api.post("/printer/files/delete")
+    def delete_files(body: FileNames) -> dict[str, Any]:
+        names = list(dict.fromkeys(body.filenames))
+        kept = printer.delete_files(names)
+        for name in names:
+            if name not in kept:
+                forget(name)
+        return {"kept": kept}
+
+    @api.get("/storage")
+    def storage() -> dict[str, Any]:
+        """La place prise sur l'imprimante et sur le serveur, en octets."""
+        on_printer = None
+        try:
+            on_printer = printer.disk() or {"used": sum(f["size"] or 0 for f in printer.files()), "total": None}
+        except AppError:
+            pass  # éteinte
+        used = 0
+        for path in settings.data_dir.rglob("*"):
+            try:
+                used += path.stat().st_size if path.is_file() else 0
+            except OSError:
+                pass  # effacé entre-temps
+        return {"printer": on_printer, "server": {"used": used, "free": shutil.disk_usage(settings.data_dir).free}}
 
     @api.get("/printer/files/{name}/thumbnail")
     def file_thumbnail(name: str) -> Response:
@@ -654,8 +719,7 @@ def create_app(settings: Settings) -> FastAPI:
     @api.delete("/printer/files/{name}", status_code=204)
     def delete_file(name: str) -> None:
         printer.delete_file(name)
-        shapes.forget(name)
-        slicings.forget(name)
+        forget(name)
 
     @api.get("/printer/history")
     def history() -> list[dict[str, Any]]:

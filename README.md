@@ -17,7 +17,12 @@
 | 3MF Bambu (MakerWorld) | Converti pour la Carbon 2 (voir plus bas) |
 | 3MF PrusaSlicer | Refusé, avec la raison : prends le STL |
 
-On choisit les **bobines**, jamais un type de filament : le serveur tranche avec le profil de ce qui est réellement chargé. Pour un modèle en couleurs, la bobine la plus proche de chaque couleur est proposée.
+Un modèle a deux boutons :
+
+- **Trancher et imprimer** : on choisit les bobines, et le serveur tranche avec le profil de ce qui est réellement chargé. Pour un modèle en couleurs, la bobine la plus proche de chaque couleur est proposée. À la fin, l'appli montre le plateau par la caméra et demande s'il est prêt.
+- **Trancher et sauvegarder** : aucune bobine à choisir ni à charger. La matière est celle du modèle, ou demandée s'il ne la dit pas ; le profil est celui d'une bobine chargée de cette matière, sinon le profil Elegoo standard. Le G-code est rangé sur l'imprimante, ou sur le téléphone si elle est éteinte ou occupée.
+
+Un G-code de l'onglet Fichiers s'imprime en choisissant ses bobines à ce moment-là. L'appli prévient si leur profil n'est pas celui du tranchage.
 
 Côté imprimante : lancement avec choix des bobines, pause, reprise, arrêt, températures, ventilateurs, vitesse, lumière, déplacements, changement de filament, fichiers, historique, timelapses et caméra.
 
@@ -91,12 +96,19 @@ Facultatif : une prise Zigbee2MQTT permet d'allumer et d'éteindre l'imprimante 
 
 Si la buse est chaude, le serveur coupe la chauffe et attend 50 °C, car l'arrêt de son ventilateur peut la boucher. Demandée pendant une impression, l'extinction attend la fin, puis que la buse soit à 50 °C et la chambre à 40 °C (90 minutes au plus pour la chambre). Lancer une autre impression l'annule. Un redémarrage du serveur oublie l'extinction en attente.
 
+### Fichiers
+
+- **Retrancher** rouvre le modèle d'un G-code. Le serveur garde donc ce modèle, avec son plateau, tant qu'un de ses G-codes est sur l'imprimante (`server/app/originals.py`). Il part avec le dernier, supprimé depuis l'appli ou, à la lecture suivante de la liste, depuis l'écran de l'imprimante. Une liste vide ou incomplète n'efface rien.
+- Garder le doigt appuyé sur un fichier en sélectionne plusieurs, à supprimer d'un coup. Celui en cours d'impression est laissé.
+- En haut, la place prise sur l'imprimante (commande 1048, seulement documentée par la communauté ; sans réponse, le poids des G-codes) et sur le serveur.
+- Grille ou liste, tri par date ou par nom : le choix est gardé sur le téléphone.
+
 ### Vue 3D
 
 Toucher l'image d'une pièce, dans « Imprimer », dans le suivi ou dans les fichiers de l'imprimante, l'ouvre en 3D. Le serveur prépare un petit fichier (`server/app/mesh.py`) que la page `android/app/src/main/assets/vue3d` dessine sur le téléphone, sans Internet.
 
-- Tant que le modèle est sur le serveur, donc pendant l'impression, la pièce est complète.
-- Quand l'impression va au bout, le modèle et la copie du G-code sont effacés. Il reste une version légère, d'environ 1 Mo au plus, dans `/data/shapes` (les 100 dernières). Supprimer le fichier de l'imprimante depuis l'appli l'efface aussi.
+- Jusqu'à la fin de l'impression, la pièce est complète.
+- Ensuite, la copie du G-code est effacée. Il reste une version légère, d'environ 1 Mo au plus, dans `/data/shapes` (les 100 dernières). Supprimer le fichier de l'imprimante depuis l'appli l'efface aussi.
 - Chaque G-code envoyé a son petit fichier texte dans `/data/slicings` (`server/app/slicings.py`) : filament, profil, couche, parois, remplissage, supports, températures. L'appli l'affiche avant de relancer un fichier. Il reste après l'impression et disparaît avec le fichier supprimé depuis l'appli.
 - Le nom du G-code finit par la matière : `Support_TPU.gcode`, `Support_PLA+PETG.gcode`.
 - Le modèle est gardé, parmi les 20 derniers, si l'impression est arrêtée, si le projet a plusieurs plateaux ou s'il a été tranché de nouveau depuis.
@@ -177,7 +189,7 @@ Toutes les routes `/api` demandent l'en-tête `Authorization: Bearer API_TOKEN`.
 | `POST /api/models` | Dépose un STL ou un 3MF (`file`) et décrit son contenu |
 | `GET /api/models/{id}/preview` | Image du modèle ; dessinée dans la couleur demandée (`colour`) si le fichier n'en contient pas, comme un STL |
 | `GET /api/models/{id}/trays` | Bobines proposées pour ce modèle |
-| `POST /api/jobs` | Lance un tranchage (`model_id`, `trays`, `plate`) |
+| `POST /api/jobs` | Lance un tranchage (`model_id`, `plate`, et `trays`, ou `save` avec `material` pour trancher sans bobine) |
 | `GET /api/jobs`, `GET` ou `DELETE /api/jobs/{id}` | Suivi des tranchages |
 | `GET /api/jobs/{id}/gcode`, `/thumbnail` | Résultat |
 | `GET` ou `POST /api/jobs/{id}/launch` | Conseils avant lancement, puis envoi et lancement |
@@ -188,6 +200,9 @@ Toutes les routes `/api` demandent l'en-tête `Authorization: Bearer API_TOKEN`.
 | `POST /api/printer/temperature`, `fan`, `light`, `speed`, `auto-refill` | Réglages |
 | `POST /api/printer/home` (`axes`), `move`, `unload` | Origine, déplacements, retrait du filament de la buse, machine au repos seulement |
 | `GET /api/printer/files`, `DELETE /api/printer/files/{nom}` | Fichiers |
+| `POST /api/printer/files/delete` (`filenames`) | Supprime plusieurs fichiers, renvoie ceux qui restent |
+| `GET /api/printer/files/{nom}/model` | Le modèle d'origine, pour retrancher |
+| `GET /api/storage` | Place prise sur l'imprimante et le serveur |
 | `GET /api/printer/files/{nom}/gcode` | Récupère un G-code, machine au repos seulement |
 | `GET /api/printer/history`, `timelapse` | Historique et vidéos |
 | `GET /api/camera/stream`, `snapshot` | Caméra (MJPEG, JPEG) |

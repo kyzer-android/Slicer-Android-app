@@ -3,25 +3,30 @@ package com.kyzer.slicer
 import com.kyzer.slicer.net.Api
 import com.kyzer.slicer.net.ApiError
 import com.kyzer.slicer.net.ModelTrays
+import com.kyzer.slicer.net.Storage
+import com.kyzer.slicer.net.Tray
+import com.kyzer.slicer.net.arranged
+import com.kyzer.slicer.net.otherProfile
 import com.kyzer.slicer.net.readConversion
 import com.kyzer.slicer.net.readFiles
-import com.kyzer.slicer.net.readJob
 import com.kyzer.slicer.net.readHistory
+import com.kyzer.slicer.net.readJob
 import com.kyzer.slicer.net.readModel
 import com.kyzer.slicer.net.readModelTrays
 import com.kyzer.slicer.net.readStatus
+import com.kyzer.slicer.net.readStorage
 import com.kyzer.slicer.net.readTray
 import com.kyzer.slicer.net.suits
 import com.kyzer.slicer.ui.absence
-import com.kyzer.slicer.ui.outdated
 import com.kyzer.slicer.ui.changeText
 import com.kyzer.slicer.ui.clock
 import com.kyzer.slicer.ui.duration
 import com.kyzer.slicer.ui.expected
 import com.kyzer.slicer.ui.fanDown
+import com.kyzer.slicer.ui.fanUp
 import com.kyzer.slicer.ui.materialText
 import com.kyzer.slicer.ui.otherNozzle
-import com.kyzer.slicer.ui.fanUp
+import com.kyzer.slicer.ui.outdated
 import com.kyzer.slicer.ui.present
 import com.kyzer.slicer.ui.pushProblem
 import com.kyzer.slicer.ui.shortStep
@@ -29,6 +34,7 @@ import com.kyzer.slicer.ui.speedText
 import com.kyzer.slicer.ui.videoText
 import com.kyzer.slicer.ui.waiting
 import com.kyzer.slicer.ui.warning
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -40,7 +46,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 class ReadersTest {
     @Before
@@ -262,6 +267,34 @@ class ReadersTest {
     @Test
     fun `un fichier sans couleurs demande une seule bobine`() {
         assertEquals(1, readFiles(JSONArray("""[{"filename":"a.gcode","colours":[]}]"""))[0].colours.size)
+    }
+
+    @Test
+    fun `les fichiers se rangent par date ou par nom`() {
+        val files = readFiles(JSONArray("""[{"filename":"b.gcode","created":5},{"filename":"C.gcode"},{"filename":"a.gcode","created":9,"original":true}]"""))
+        assertEquals(listOf("a.gcode", "b.gcode", "C.gcode"), files.arranged(byName = true).map { it.name })
+        assertEquals(listOf("a.gcode", "b.gcode", "C.gcode"), files.arranged(byName = false).map { it.name })
+        val older = files.map { if (it.name == "a.gcode") it.copy(created = 1) else it }
+        assertEquals(listOf("b.gcode", "a.gcode", "C.gcode"), older.arranged(byName = false).map { it.name })
+        assertEquals(listOf(false, false, true), files.map { it.original })
+    }
+
+    @Test
+    fun `une bobine au profil different est signalee`() {
+        fun file(filament: String) = readFiles(JSONArray("""[{"filename":"a.gcode","slicing":{"filament":"$filament"}}]"""))[0].slicing
+        fun spool(preset: String?) = Tray(0, "A1", true, false, "PLA", "", "", "", preset, false)
+        assertFalse(otherProfile(file("Elegoo PLA, Elegoo PETG"), spool("Elegoo PLA @ECC2")))
+        assertTrue(otherProfile(file("Elegoo PLA"), spool("Elegoo PLA Silk @ECC2")))
+        assertFalse(otherProfile(null, spool("Elegoo PLA @ECC2")))
+        assertFalse(otherProfile(file("Elegoo PLA"), spool(null)))
+    }
+
+    @Test
+    fun `la place occupee, imprimante eteinte ou muette`() {
+        val server = """"server":{"used":5,"free":7}"""
+        assertEquals(Storage(null, null, 5, 7), readStorage(JSONObject("""{"printer":null,$server}""")))
+        assertEquals(Storage(3, null, 5, 7), readStorage(JSONObject("""{"printer":{"used":3,"total":null},$server}""")))
+        assertEquals(Storage(3, 8_000_000_000, 5, 7), readStorage(JSONObject("""{"printer":{"used":3,"total":8000000000},$server}""")))
     }
 
     @Test

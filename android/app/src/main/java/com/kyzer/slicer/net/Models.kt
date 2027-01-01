@@ -204,7 +204,19 @@ data class Slicing(
     val conversion: String,
 )
 
-/** [slicing] est null si le fichier vient d'ailleurs que de l'appli, ou d'une version qui ne gardait rien. */
+/** La place prise, en octets. Sans [printerTotal], on ne connaît que le poids des G-codes ; sans [printerUsed], l'imprimante ne répond pas. */
+data class Storage(val printerUsed: Long?, val printerTotal: Long?, val serverUsed: Long, val serverFree: Long)
+
+fun readStorage(j: JSONObject): Storage {
+    val printer = j.optJSONObject("printer")
+    val server = j.getJSONObject("server")
+    return Storage(printer?.number("used")?.toLong(), printer?.number("total")?.toLong(), server.getLong("used"), server.getLong("free"))
+}
+
+/**
+ * [slicing] est null si le fichier vient d'ailleurs que de l'appli, ou d'une version qui ne gardait rien.
+ * [original] : le serveur a encore son modèle, la pièce peut donc être retranchée.
+ */
 data class PrinterFile(
     val name: String,
     val seconds: Int?,
@@ -213,7 +225,19 @@ data class PrinterFile(
     val created: Long?,
     val colours: List<ModelFilament>,
     val slicing: Slicing?,
+    val original: Boolean = false,
 )
+
+/** Par nom, ou les plus récents d'abord. Un fichier sans date passe à la fin. */
+fun List<PrinterFile>.arranged(byName: Boolean): List<PrinterFile> =
+    if (byName) sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }) else sortedByDescending { it.created ?: 0 }
+
+/** Le profil de cette bobine n'est pas celui du tranchage : les températures du fichier peuvent ne pas lui aller. */
+fun otherProfile(slicing: Slicing?, tray: Tray): Boolean {
+    val sliced = slicing?.filament.orEmpty()
+    val spool = tray.preset?.substringBefore(" @") ?: return false
+    return sliced.isNotEmpty() && spool !in sliced.split(", ")
+}
 
 data class HistoryEntry(
     val id: String,
@@ -415,6 +439,7 @@ fun readFiles(a: JSONArray) = a.items { f ->
         colours = f.optJSONArray("colours").items { ModelFilament(it.whole("tool") ?: 0, it.text("colour"), it.text("material")) }
             .ifEmpty { listOf(ModelFilament(0, "", "")) },
         slicing = f.optJSONObject("slicing")?.let(::readSlicing),
+        original = f.optBoolean("original"),
     )
 }
 

@@ -46,6 +46,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/*" />
                 <data android:mimeType="model/*" />
+                <data android:mimeType="binary/octet-stream" />
             </intent-filter>
             <!-- « Partager » un lien. Android ne permet pas de se limiter à certains sites : l'appli trie à l'ouverture. -->
             <intent-filter>
@@ -53,17 +54,85 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-            <!-- « Ouvrir avec » depuis un gestionnaire de fichiers -->
+            <!-- « Ouvrir avec ». Aucun type n'est sûr pour ces fichiers : ce sont ceux que donnent les navigateurs et les gestionnaires. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
+                <data android:scheme="file" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/sla" />
                 <data android:mimeType="application/vnd.ms-pki.stl" />
                 <data android:mimeType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml" />
+                <data android:mimeType="application/vnd.ms-3mfdocument" />
+                <data android:mimeType="application/3mf" />
+                <data android:mimeType="application/x-3mf" />
+                <data android:mimeType="application/stl" />
+                <data android:mimeType="application/x-stl" />
+                <data android:mimeType="application/x-navistyle" />
+                <data android:mimeType="application/netfabb" />
                 <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="binary/octet-stream" />
                 <data android:mimeType="model/*" />
+            </intent-filter>
+            <!-- Un type inconnu, mais une adresse qui finit par .3mf ou .stl. pathPattern s'arrête au premier point : il en faut un par point possible dans le nom. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="*/*" />
+                <data android:host="*" />
+                <data android:pathSuffix=".3mf" />
+                <data android:pathPattern=".*\\.3mf" />
+                <data android:pathPattern=".*\\..*\\.3mf" />
+                <data android:pathPattern=".*\\..*\\..*\\.3mf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.3mf" />
+                <data android:pathSuffix=".3MF" />
+                <data android:pathPattern=".*\\.3MF" />
+                <data android:pathPattern=".*\\..*\\.3MF" />
+                <data android:pathPattern=".*\\..*\\..*\\.3MF" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.3MF" />
+                <data android:pathSuffix=".stl" />
+                <data android:pathPattern=".*\\.stl" />
+                <data android:pathPattern=".*\\..*\\.stl" />
+                <data android:pathPattern=".*\\..*\\..*\\.stl" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.stl" />
+                <data android:pathSuffix=".STL" />
+                <data android:pathPattern=".*\\.STL" />
+                <data android:pathPattern=".*\\..*\\.STL" />
+                <data android:pathPattern=".*\\..*\\..*\\.STL" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.STL" />
+            </intent-filter>
+            <!-- La même chose, sans aucun type -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathSuffix=".3mf" />
+                <data android:pathPattern=".*\\.3mf" />
+                <data android:pathPattern=".*\\..*\\.3mf" />
+                <data android:pathPattern=".*\\..*\\..*\\.3mf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.3mf" />
+                <data android:pathSuffix=".3MF" />
+                <data android:pathPattern=".*\\.3MF" />
+                <data android:pathPattern=".*\\..*\\.3MF" />
+                <data android:pathPattern=".*\\..*\\..*\\.3MF" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.3MF" />
+                <data android:pathSuffix=".stl" />
+                <data android:pathPattern=".*\\.stl" />
+                <data android:pathPattern=".*\\..*\\.stl" />
+                <data android:pathPattern=".*\\..*\\..*\\.stl" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.stl" />
+                <data android:pathSuffix=".STL" />
+                <data android:pathPattern=".*\\.STL" />
+                <data android:pathPattern=".*\\..*\\.STL" />
+                <data android:pathPattern=".*\\..*\\..*\\.STL" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.STL" />
             </intent-filter>
         </activity>
 

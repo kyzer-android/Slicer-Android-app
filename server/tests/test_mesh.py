@@ -192,14 +192,15 @@ def test_original_then_light(linked: TestClient, fake: FakePrinter) -> None:
     assert unpack(shape(linked).content)[0]["colours"][0] == "#123456"
     linked.app.state.shapes.keep("piece1.gcode", jobs.light_shape(job))
 
+    # Imprimée, son modèle reste : elle peut être retranchée tant que son fichier est là.
     linked.app.state.alerts.on_complete("piece1.gcode")
-    assert not list(jobs.models.iterdir()) and not list(jobs.jobs.iterdir())
+    assert len(list(jobs.models.iterdir())) == 1 and not list(jobs.jobs.iterdir())
     assert shape(linked).content == gzip.decompress(light)
     linked.app.state.alerts.on_complete("inconnu.gcode")
 
     fake.files["piece1.gcode"] = {"filename": "piece1.gcode", "size": 1, "type": "file"}
     assert linked.delete("/api/printer/files/piece1.gcode").status_code == 204
-    assert shape(linked).status_code == 404
+    assert shape(linked).status_code == 404 and not list(jobs.models.iterdir())
 
 
 def test_original_is_kept_when_it_can_still_serve(linked: TestClient) -> None:
@@ -230,7 +231,8 @@ def test_stopped_print_keeps_the_original(linked: TestClient, fake: FakePrinter,
     model = add(linked, box(20, 20, 20), "b.stl")
     linked.post(f"/api/jobs/{sliced(linked, model, 'a')}/upload")
     play(40)
-    assert (jobs.models / model["id"]).is_dir()
+    assert (jobs.jobs / ("a" * 12)).is_dir()
     play(100)
-    wait_until(lambda: not (jobs.models / model["id"]).exists())
+    wait_until(lambda: not (jobs.jobs / ("a" * 12)).exists())
+    assert (jobs.models / model["id"]).is_dir()
     assert shape(linked).status_code == 200

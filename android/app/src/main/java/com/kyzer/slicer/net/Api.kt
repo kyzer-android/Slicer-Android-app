@@ -93,6 +93,21 @@ class Api(val base: String, private val token: String) {
         send("POST", "jobs/$job/launch", JSONObject().put("timelapse", timelapse).put("level", level).put("confirm", true), slow) { }
     }
 
+    /** Range la pièce sur l'imprimante, sans la lancer. */
+    suspend fun store(job: String) = send("POST", "jobs/$job/upload", client = slow) { }
+
+    /** Le modèle d'un G-code de l'imprimante et son plateau. */
+    suspend fun original(name: String): Pair<Model, Int> =
+        call(request("printer/files", listOf(name, "model")).build()) { JSONObject(it).let { j -> readModel(j.getJSONObject("model")) to j.getInt("plate_index") } }
+
+    /** Renvoie ceux que l'imprimante a gardés. */
+    suspend fun deleteFiles(names: Collection<String>): List<String> =
+        send("POST", "printer/files/delete", JSONObject().put("filenames", JSONArray(names)), slow) { j ->
+            j.getJSONArray("kept").let { kept -> (0 until kept.length()).map(kept::getString) }
+        }
+
+    suspend fun storage() = get("storage", ::readStorage)
+
     suspend fun files() = call(request("printer/files").build()) { readFiles(JSONArray(it)) }
     suspend fun history() = call(request("printer/history").build()) { readHistory(JSONArray(it)) }
     suspend fun deleteFile(name: String) = call(request("printer/files", listOf(name)).delete().build()) { }

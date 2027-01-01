@@ -397,7 +397,6 @@
     <string name="the_printer_is_busy">L\'imprimante est occupée : %1$s.</string>
     <string name="printer">Imprimante : %1$s.</string>
     <string name="save_the_g_code">Enregistrer le G-code</string>
-    <string name="start_the_print">Lancer l\'impression ?</string>
     <string name="time_of_filament_check_that_the_bed_is_empty">Durée %1$s, %2$s de filament. Vérifie que le plateau est vide, et que la face posée est %3$s.</string>
     <string name="the_textured_one">la texturée</string>
     <string name="the_smooth_one">la lisse</string>
@@ -467,4 +466,29 @@
     <string name="infill_2">Remplissage</string>
     <string name="conversion">Conversion</string>
     <string name="save_the_g_code_of">Enregistrer le G-code de %1$s</string>
+    <string name="slice_and_print">Trancher et imprimer</string>
+    <string name="slice_and_save">Trancher et sauvegarder</string>
+    <string name="in_which_material">Dans quelle matière ?</string>
+    <string name="stored_on_the_printer_as">Rangé sur l\'imprimante sous le nom « %1$s ». Tu choisiras la bobine au moment de l\'imprimer, depuis Fichiers.</string>
+    <string name="see_in_files">Voir dans Fichiers</string>
+    <string name="save_on_the_printer">Sauvegarder sur l\'imprimante</string>
+    <string name="is_the_bed_ready">Le plateau est-il prêt ?</string>
+    <string name="camera_view_of_the_bed">Le plateau, vu par la caméra</string>
+    <string name="select">Sélectionner</string>
+    <string name="kept_by_the_printer">Toujours sur l\'imprimante : %1$s</string>
+    <string name="opening_the_model">Ouverture du modèle…</string>
+    <string name="of_g_codes">%1$s de G-codes</string>
+    <string name="used_out_of">%1$s sur %2$s</string>
+    <string name="used_and_free">%1$s · %2$s libres</string>
+    <string name="files_count">%1$s fichiers</string>
+    <string name="sorted_by_name">Tri : nom</string>
+    <string name="newest_first">Tri : récents</string>
+    <string name="n_selected">%1$s sélectionnés</string>
+    <string name="one_selected">%1$s sélectionné</string>
+    <string name="delete_these_files">Supprimer ces %1$s fichiers ?</string>
+    <string name="they_will_be_deleted_with_their_models">Effacés de l\'imprimante, et leurs modèles du serveur s\'ils ne servent à aucun autre fichier. Une impression en cours n\'est pas touchée.</string>
+    <string name="its_model_too">\nSon modèle sera aussi effacé du serveur, sauf s\'il sert à un autre fichier.</string>
+    <string name="sliced_for_this_spool_uses">Tranché pour %1$s, mais %2$s est réglée sur %3$s. Le fichier garde ses températures : retranche-le si elles ne vont pas.</string>
+    <string name="n_0f_mb">%.0f Mo</string>
+    <string name="n_1f_gb">%.1f Go</string>
 </resources>

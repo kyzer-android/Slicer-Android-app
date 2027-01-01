@@ -40,6 +40,7 @@ class FakePrinter:
         self.start_works = True
         self.keep_deleted = False
         self.refuse_filament = False
+        self.disk: dict[str, int] = {}  # vide : la commande n'est pas reconnue
         self.busy = False  # occupée : un arrêt attend, sans réponse
         self.leveled = {"A", "B"}
         self.start_refusal = 0
@@ -175,6 +176,8 @@ class FakePrinter:
             return {**ok, "history_task_list": self.history}
         if method == 1044:
             return {**ok, "file_list": list(self.files.values())}
+        if method == 1048:
+            return {**ok, **self.disk} if self.disk else {"error_code": 1002}
         if method == 1045:
             return {**ok, "thumbnail": base64.b64encode(b"\x89PNG").decode()}
         if method == 1046:

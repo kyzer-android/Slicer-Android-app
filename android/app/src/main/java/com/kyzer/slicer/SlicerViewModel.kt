@@ -24,6 +24,7 @@ import com.kyzer.slicer.net.suits
 import com.kyzer.slicer.net.PrinterTest
 import com.kyzer.slicer.net.ServerSettings
 import com.kyzer.slicer.net.Status
+import com.kyzer.slicer.net.Storage
 import com.kyzer.slicer.net.Tray
 import com.kyzer.slicer.ui.outdated
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,9 @@ import java.io.File
 import java.io.OutputStream
 
 enum class Tab { Print, Monitor, Control, Files, Settings }
+
+/** Ce qu'on fera de la pièce une fois tranchée : l'imprimer, ou la garder pour plus tard. */
+enum class Goal { Print, Save }
 
 /** Un modèle en préparation, du fichier jusqu'au lancement. */
 data class Draft(
@@ -67,8 +71,18 @@ data class Draft(
     val launch: Launch? = null,
     val launchError: String? = null,
     val timelapse: Boolean = true,
+    /** « Trancher et imprimer » est choisi : on montre les bobines. */
+    val spools: Boolean = false,
+    /** Le but du tranchage [job]. */
+    val goal: Goal = Goal.Print,
+    /** « Le plateau est-il prêt ? » est affiché. */
+    val asking: Boolean = false,
+    /** Le G-code est rangé sur l'imprimante. */
+    val saved: Boolean = false,
 ) {
     val slots get() = model.slots(plateIndex)
+    /** Ni le modèle ni une conversion ne disent la matière : il faut la demander pour trancher sans bobine. */
+    val materialUnknown get() = conversion == null && slots.any { model.filaments.getOrNull(it)?.material.isNullOrEmpty() }
     val slicing get() = job != null && !job.done && !job.failed
     val ready get() = slots.all { slot -> trays?.trays?.any { it.id == chosen[slot] && it.loaded && it.preset != null } == true }
     /** Le filament ira droit à la tête, CANVAS débranché. */
@@ -173,6 +187,12 @@ data class Ui(
     val presets: Presets? = null,
     val files: List<PrinterFile>? = null,
     val history: List<HistoryEntry>? = null,
+    val storage: Storage? = null,
+    /** Les fichiers en grille plutôt qu'en liste. */
+    val filesGrid: Boolean = true,
+    val filesByName: Boolean = false,
+    /** Les fichiers cochés ; null hors de la sélection. */
+    val selection: Set<String>? = null,
     val reprint: Reprint? = null,
     /** Pourquoi l'imprimante veut être nivelée avant ce lancement ; l'appli le propose. */
     val leveling: String? = null,
@@ -232,7 +252,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (api == null) _ui.update { it.copy(tab = Tab.Settings) }
-        _ui.update { it.copy(favouritesGrid = prefs.favouritesGrid) }
+        _ui.update { it.copy(favouritesGrid = prefs.favouritesGrid, filesGrid = prefs.filesGrid, filesByName = prefs.filesByName) }
         // Les images que la 1.120 téléchargeait pour l'accueil.
         viewModelScope.launch(Dispatchers.IO) { File(app.filesDir, "sites").deleteRecursively() }
     }
@@ -244,7 +264,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ Général
 
     fun show(tab: Tab) {
-        _ui.update { it.copy(tab = tab) }
+        _ui.update { it.copy(tab = tab, selection = null) }
         when (tab) {
             Tab.Files -> refreshFiles()
             Tab.Settings -> refreshSettings()
@@ -353,12 +373,16 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             val model = api.upload(file, name) { percent -> _ui.update { it.copy(busy = if (percent < 100) tr(R.string.sending_to_the_server, percent) else tr(R.string.analyzing_the_model)) } }
             file.delete()
             pending = null
-            _ui.update { it.copy(draft = Draft(model, textured = textured)) }
-            loadTrays(api)
-            if (_ui.value.presets == null) api.presets().let { new -> _ui.update { it.copy(presets = new) } }
-            val standard = _ui.value.presets?.process.orEmpty().let { all -> all.firstOrNull { "Standard" in it.name } ?: all.firstOrNull() }
-            edit { it.copy(process = standard?.name.orEmpty()) }
+            prepare(api, Draft(model, textured = textured))
         }
+    }
+
+    private suspend fun prepare(api: Api, draft: Draft) {
+        _ui.update { it.copy(draft = draft) }
+        loadTrays(api)
+        if (_ui.value.presets == null) api.presets().let { new -> _ui.update { it.copy(presets = new) } }
+        val standard = _ui.value.presets?.process.orEmpty().let { all -> all.firstOrNull { "Standard" in it.name } ?: all.firstOrNull() }
+        edit { it.copy(process = standard?.name.orEmpty()) }
     }
 
     /** Un ZIP n'est pas un modèle : on ouvre celui qu'il contient, ou on laisse choisir. Renvoie vrai si c'en était un. */
@@ -634,7 +658,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     fun adjust(change: (Draft) -> Draft) {
         slicing?.cancel()
         // Les bobines ont pu changer depuis le tranchage : le choix automatique est refait.
-        edit { change(it).copy(job = null, launch = null, launchError = null).rechosen() }
+        edit { change(it).copy(job = null, launch = null, launchError = null, asking = false, saved = false).rechosen() }
     }
 
     /** Demande l'image de la pièce sans bloquer l'écran : dessiner un gros STL prend quelques secondes. */
@@ -660,18 +684,24 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun slice() {
+    /** [material] : celle d'une pièce tranchée sans bobine, si le modèle ne la dit pas. */
+    fun slice(goal: Goal, material: String = "") {
         val draft = _ui.value.draft ?: return
         slicing?.cancel()
-        slicing = act(tr(R.string.sending_to_the_slicer)) { api ->
+        val work = act(tr(R.string.sending_to_the_slicer)) { api ->
             val slots = draft.slots
-            // Une couleur déclarée mais inutilisée est envoyée vide.
-            val trays = JSONArray().apply {
-                val count = if (draft.model.project) draft.model.filaments.size else 1
-                repeat(count) { slot -> put(if (slot in slots) draft.chosen.getValue(slot) else JSONObject.NULL) }
+            val body = JSONObject().put("model_id", draft.model.id)
+            if (goal == Goal.Save) {
+                body.put("save", true)
+                if (material.isNotEmpty()) body.put("material", material)
+            } else {
+                // Une couleur déclarée mais inutilisée est envoyée vide.
+                body.put("trays", JSONArray().apply {
+                    val count = if (draft.model.project) draft.model.filaments.size else 1
+                    repeat(count) { slot -> put(if (slot in slots) draft.chosen.getValue(slot) else JSONObject.NULL) }
+                })
             }
-            val body = JSONObject().put("model_id", draft.model.id).put("trays", trays)
-                .put("plate", if (draft.textured) "textured" else "smooth").put("plate_index", draft.plateIndex)
+            body.put("plate", if (draft.textured) "textured" else "smooth").put("plate_index", draft.plateIndex)
             if (!draft.model.project) {
                 val overrides = JSONObject().put("supports", draft.supports)
                 if (draft.conversion == null) overrides.putNumbers(draft)
@@ -679,7 +709,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             }
             draft.conversion?.let { body.put("conversion", JSONObject().put("material", it.material).put("firmness", it.firmness).putNumbers(draft)) }
             var job = api.slice(body)
-            edit { it.copy(job = job, launch = null, launchError = null) }
+            edit { it.copy(job = job, launch = null, launchError = null, goal = goal, asking = false, saved = false) }
             _ui.update { it.copy(busy = null) }
             while (!job.done && !job.failed) {
                 delay(700)
@@ -690,7 +720,24 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
                 val picture = api.jobPicture(job.id)
                 edit { it.copy(picture = picture ?: it.picture) }
                 loadLaunch(api, job.id)
+                edit { it.copy(asking = it.launch != null && _ui.value.status?.idle == true) }
             }
+        }
+        slicing = work
+        if (goal == Goal.Save) viewModelScope.launch {
+            work?.join()
+            val done = _ui.value.draft
+            if (work?.isCancelled == false && done?.goal == Goal.Save && done.job?.done == true && _ui.value.status?.idle == true) store()
+        }
+    }
+
+    /** Range sur l'imprimante la pièce tranchée pour plus tard. */
+    fun store() {
+        val job = _ui.value.draft?.job ?: return
+        act(tr(R.string.sending_to_the_printer)) { api ->
+            api.store(job.id)
+            pieces.forget(job.gcodeName)
+            edit { if (it.job?.id == job.id) it.copy(saved = true) else it }
         }
     }
 
@@ -700,6 +747,7 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun loadLaunch(api: Api, job: String) {
+        if (_ui.value.draft?.goal == Goal.Save) return  // aucune bobine à vérifier
         try {
             val launch = api.launchAdvice(job)
             edit { it.copy(launch = launch, launchError = null) }
@@ -882,12 +930,58 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             api.files().let { new -> _ui.update { it.copy(files = new) } }
             api.history().let { new -> _ui.update { it.copy(history = new) } }
         }
+        act { api -> loadStorage(api) }
     }
 
-    fun deleteFile(file: PrinterFile) {
+    /** Un simple complément : son absence ne mérite pas un message. */
+    private suspend fun loadStorage(api: Api) {
+        val storage = try { api.storage() } catch (_: ApiError) { null }
+        _ui.update { it.copy(storage = storage) }
+    }
+
+    fun showFilesGrid(on: Boolean) {
+        prefs.filesGrid = on
+        _ui.update { it.copy(filesGrid = on) }
+    }
+
+    fun sortFiles(byName: Boolean) {
+        prefs.filesByName = byName
+        _ui.update { it.copy(filesByName = byName) }
+    }
+
+    /** Coche ou décoche un fichier ; le premier ouvre la sélection. */
+    fun toggleFile(name: String) = _ui.update { ui ->
+        val now = ui.selection.orEmpty()
+        ui.copy(selection = if (name in now) now - name else now + name)
+    }
+
+    fun endSelection() = _ui.update { it.copy(selection = null) }
+
+    fun deleteFile(file: PrinterFile) = delete(setOf(file.name))
+
+    fun deleteSelection() = delete(_ui.value.selection.orEmpty())
+
+    private fun delete(names: Set<String>) {
+        if (names.isEmpty()) return
         act(tr(R.string.deleting)) { api ->
-            api.deleteFile(file.name)
-            api.files().let { new -> _ui.update { it.copy(files = new) } }
+            val kept = api.deleteFiles(names)
+            api.files().let { new -> _ui.update { it.copy(files = new, selection = null) } }
+            if (kept.isNotEmpty()) _ui.update { it.copy(message = tr(R.string.kept_by_the_printer, kept.joinToString { name -> name.removeSuffix(".gcode") })) }
+            loadStorage(api)
+        }
+    }
+
+    /** Rouvre le modèle d'un G-code, comme si on venait de le charger. */
+    fun sliceAgain(file: PrinterFile) {
+        slicing?.cancel()
+        act(tr(R.string.opening_the_model)) { api ->
+            val (model, plate) = api.original(file.name)
+            val textured = api.status().textured
+            pending = null
+            _ui.update {
+                it.copy(tab = Tab.Print, reprint = null, selection = null, nozzleWanted = null, archive = null, browser = null, favouritesOpen = false, phoneOpen = false)
+            }
+            prepare(api, Draft(model, plateIndex = plate, textured = textured))
         }
     }
 

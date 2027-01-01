@@ -53,47 +53,61 @@ import kotlinx.coroutines.delay
 
 private const val RETRY_MS = 5_000L
 
+/** L'image en direct, ou pourquoi il n'y en a pas. */
+class CameraView {
+    var frame by mutableStateOf<Bitmap?>(null)
+    var error by mutableStateOf<String?>(null)
+}
+
+/**
+ * Le flux de la caméra, tant que cet élément est affiché.
+ *
+ * Il ne tourne que sous les yeux de l'utilisateur : changer d'écran ou quitter l'appli le coupe,
+ * et une coupure est suivie d'une nouvelle tentative.
+ */
+@Composable
+fun rememberCamera(api: Api?): CameraView {
+    val view = remember { CameraView() }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(api, owner) {
+        if (api == null) return@LaunchedEffect
+        // repeatOnLifecycle garde aussi l'affichage sur le fil de l'écran, alors que les images arrivent d'un autre.
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            view.frame = null
+            while (true) {
+                try {
+                    api.camera().collect {
+                        view.frame = it
+                        view.error = null
+                    }
+                } catch (e: ApiError) {
+                    view.error = e.message
+                    view.frame = null
+                }
+                delay(RETRY_MS)
+            }
+        }
+    }
+    return view
+}
+
 /**
  * La caméra, en tête du suivi et du contrôle. La croix la masque, une simple ligne la remplace alors.
- *
- * Elle ne tourne que sous les yeux de l'utilisateur : changer d'écran ou quitter l'appli la coupe,
- * et une coupure du flux est suivie d'une nouvelle tentative.
  * [job] : l'impression en cours, dont l'avancement s'affiche sur l'image en grand.
  */
 @Composable
 fun CameraTile(api: Api?, job: PrintJob?, shown: Boolean, onShow: (Boolean) -> Unit) {
     if (!shown) return CameraLine { onShow(true) }
     var full by remember { mutableStateOf(false) }
-    var frame by remember { mutableStateOf<Bitmap?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val owner = LocalLifecycleOwner.current
-    LaunchedEffect(api, owner) {
-        if (api == null) return@LaunchedEffect
-        // repeatOnLifecycle garde aussi l'affichage sur le fil de l'écran, alors que les images arrivent d'un autre.
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            frame = null
-            while (true) {
-                try {
-                    api.camera().collect {
-                        frame = it
-                        error = null
-                    }
-                } catch (e: ApiError) {
-                    error = e.message
-                    frame = null
-                }
-                delay(RETRY_MS)
-            }
-        }
-    }
-    val picture = frame
+    val camera = rememberCamera(api)
+    val picture = camera.frame
     Box(
         Modifier.fillMaxWidth().aspectRatio(if (picture == null) 16 / 9f else picture.width / picture.height.toFloat())
             .clip(MaterialTheme.shapes.medium).background(Palette.Card),
         Alignment.Center,
     ) {
         if (picture == null) {
-            Text(error ?: tr(R.string.opening_the_camera), Modifier.padding(horizontal = 48.dp), color = Palette.Muted, textAlign = TextAlign.Center)
+            Text(camera.error ?: tr(R.string.opening_the_camera), Modifier.padding(horizontal = 48.dp), color = Palette.Muted, textAlign = TextAlign.Center)
         } else {
             Image(
                 picture.asImageBitmap(), contentDescription = tr(R.string.camera_view_tap_to_enlarge),

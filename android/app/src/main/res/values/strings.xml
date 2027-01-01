@@ -397,7 +397,6 @@
     <string name="the_printer_is_busy">The printer is busy: %1$s.</string>
     <string name="printer">Printer: %1$s.</string>
     <string name="save_the_g_code">Save the G-code</string>
-    <string name="start_the_print">Start the print?</string>
     <string name="time_of_filament_check_that_the_bed_is_empty">Time %1$s, %2$s of filament. Check that the bed is empty, and that the side facing up is %3$s.</string>
     <string name="the_textured_one">the textured one</string>
     <string name="the_smooth_one">the smooth one</string>
@@ -467,4 +466,29 @@
     <string name="infill_2">Infill</string>
     <string name="conversion">Conversion</string>
     <string name="save_the_g_code_of">Save the G-code of %1$s</string>
+    <string name="slice_and_print">Slice and print</string>
+    <string name="slice_and_save">Slice and save</string>
+    <string name="in_which_material">In which material?</string>
+    <string name="stored_on_the_printer_as">Stored on the printer as “%1$s”. You\'ll choose the spool when you print it, from Files.</string>
+    <string name="see_in_files">See in Files</string>
+    <string name="save_on_the_printer">Save on the printer</string>
+    <string name="is_the_bed_ready">Is the bed ready?</string>
+    <string name="camera_view_of_the_bed">The bed, seen by the camera</string>
+    <string name="select">Select</string>
+    <string name="kept_by_the_printer">Still on the printer: %1$s</string>
+    <string name="opening_the_model">Opening the model…</string>
+    <string name="of_g_codes">%1$s of G-codes</string>
+    <string name="used_out_of">%1$s of %2$s</string>
+    <string name="used_and_free">%1$s · %2$s free</string>
+    <string name="files_count">%1$s files</string>
+    <string name="sorted_by_name">Sort: name</string>
+    <string name="newest_first">Sort: newest</string>
+    <string name="n_selected">%1$s selected</string>
+    <string name="one_selected">%1$s selected</string>
+    <string name="delete_these_files">Delete these %1$s files?</string>
+    <string name="they_will_be_deleted_with_their_models">Deleted from the printer, and their models from the server unless another file needs them. A print in progress is left alone.</string>
+    <string name="its_model_too">\nIts model will also be deleted from the server, unless another file needs it.</string>
+    <string name="sliced_for_this_spool_uses">Sliced for %1$s, but %2$s is set to %3$s. The file keeps its temperatures: slice it again if they don\'t suit.</string>
+    <string name="n_0f_mb">%.0f MB</string>
+    <string name="n_1f_gb">%.1f GB</string>
 </resources>

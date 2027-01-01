@@ -122,6 +122,12 @@ ENGLISH = {
         "This server version doesn't contain the app",
     "Connexion en cours":
         "Connecting",
+    "Choisis une matière":
+        "Choose a material",
+    "Aucun profil connu pour cette matière : {1}. Convertis la pièce dans une autre.":
+        "No known profile for this material: {1}. Convert the part to another one.",
+    "Le modèle de cette pièce n'est plus sur le serveur. Ouvre de nouveau son 3MF ou son STL.":
+        "This part's model is no longer on the server. Open its 3MF or STL again.",
     "Choisis une bobine":
         "Choose a spool",
     "Ce tranchage vient de la page de test":

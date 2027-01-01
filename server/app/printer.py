@@ -45,7 +45,8 @@ ATTRIBUTES, STATUS = 1001, 1002
 START, PAUSE, STOP, RESUME = 1020, 1021, 1022, 1023
 HOME, MOVE, TEMPERATURE, LIGHT, FAN, SPEED = 1026, 1027, 1028, 1029, 1030, 1031
 HISTORY, VIDEO = 1036, 1042
-FILES, FILE_THUMBNAIL, FILE_DETAIL, FILE_DELETE = 1044, 1045, 1046, 1047
+FILES, FILE_THUMBNAIL, FILE_DETAIL, FILE_DELETE, DISK = 1044, 1045, 1046, 1047, 1048
+MAX_FILES = 200  # lus en une fois
 UNLOAD, SET_FILAMENT = 2002, 2003
 AUTO_REFILL, CANVAS = 2004, 2005
 RENDER_TIMELAPSE = 1051
@@ -151,6 +152,7 @@ class Printer:
         self._wake = threading.Event()
         # Un seul envoi ou lancement à la fois, quel que soit le téléphone.
         self._operation = threading.Lock()
+        self._disk_noted = False
         self._thread: threading.Thread | None = None
 
     # ── Connexion ───────────────────────────────────────────────────────────
@@ -802,7 +804,7 @@ class Printer:
     # ── Fichiers et historique ──────────────────────────────────────────────
 
     def files(self) -> list[dict[str, Any]]:
-        listing = self.request(FILES, {"storage_media": "local", "offset": 0, "limit": 200}).get("file_list") or []
+        listing = self.request(FILES, {"storage_media": "local", "offset": 0, "limit": MAX_FILES}).get("file_list") or []
         files = [
             {
                 "filename": f.get("filename"), "size": f.get("size"), "created": f.get("create_time"),
@@ -832,6 +834,36 @@ class Printer:
             # Un « OK » ne prouve pas la suppression : seule la liste fait foi.
             if any(f["filename"] == name for f in self.files()):
                 raise AppError(tr("L'imprimante a gardé le fichier"), 502)
+
+    def delete_files(self, names: list[str]) -> list[str]:
+        """Efface plusieurs fichiers et renvoie ceux qui restent, dont celui en cours d'impression."""
+        with self.exclusive():
+            job = self.fresh().get("job")
+            for name in names:
+                if job and job["filename"] == name:
+                    continue
+                try:
+                    self.request(FILE_DELETE, {"storage_media": "local", "file_path": [name]})
+                except codes.Refused as err:
+                    LOG.warning("suppression de %s : %s", name, err)
+            left = {f["filename"] for f in self.files()}
+            return [name for name in names if name in left]
+
+    def disk(self) -> dict[str, int] | None:
+        """La mémoire de l'imprimante, en octets. Rien si elle ne sait pas répondre."""
+        found = self.request(DISK, {"storage_media": "local"}, check=False, slow=True)
+        total, free, used = (found.get(key) for key in ("total_bytes", "free_bytes", "used_bytes"))
+        if isinstance(total, int) and total > 0 and (isinstance(used, int) or isinstance(free, int)):
+            return {"used": used if isinstance(used, int) else total - free, "total": total}
+        if not self._disk_noted:
+            self._disk_noted = True
+            LOG.info("espace de l'imprimante inconnu, réponse : %s", found)
+        return None
+
+    @property
+    def working(self) -> bool:
+        """Un envoi, une suppression ou un lancement est en cours."""
+        return self._operation.locked()
 
     def history(self) -> list[dict[str, Any]]:
         results = {1: tr("Terminée"), 2: tr("Interrompue"), 3: tr("Interrompue"), 4: tr("En cours"), 5: tr("En pause")}

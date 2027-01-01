@@ -198,10 +198,10 @@ fun FavouritesScreen(ui: Ui, snackbar: SnackbarHostState, model: SlicerViewModel
     }
 }
 
-/** Toucher ouvre ; garder le doigt appuyé, avec une petite vibration, propose de ranger. */
+/** Toucher ouvre ; garder le doigt appuyé, avec une petite vibration, propose autre chose. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Modifier.touch(onHoldLabel: String, onHold: () -> Unit, onOpen: () -> Unit): Modifier {
+fun Modifier.touch(onHoldLabel: String, onHold: () -> Unit, onOpen: () -> Unit): Modifier {
     val haptic = LocalHapticFeedback.current
     return combinedClickable(
         role = Role.Button, onLongClickLabel = onHoldLabel,

@@ -13,7 +13,7 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 
-/** Adresse et jeton du serveur, la langue et l'affichage choisi pour les favoris, gardés dans l'espace privé de l'appli (jamais sauvegardé ailleurs). */
+/** Adresse et jeton du serveur, la langue et l'affichage choisi pour les favoris et les fichiers, gardés dans l'espace privé de l'appli (jamais sauvegardé ailleurs). */
 class Prefs(context: Context) {
     private val prefs = context.getSharedPreferences("serveur", Context.MODE_PRIVATE)
     var server: String
@@ -29,6 +29,12 @@ class Prefs(context: Context) {
     var favouritesGrid: Boolean
         get() = prefs.getBoolean("favoris-grille", false)
         set(value) = prefs.edit().putBoolean("favoris-grille", value).apply()
+    var filesGrid: Boolean
+        get() = prefs.getBoolean("fichiers-grille", true)
+        set(value) = prefs.edit().putBoolean("fichiers-grille", value).apply()
+    var filesByName: Boolean
+        get() = prefs.getBoolean("fichiers-par-nom", false)
+        set(value) = prefs.edit().putBoolean("fichiers-par-nom", value).apply()
 }
 
 /** Copie un fichier partagé dans le cache, avec un nom dont l'extension est sûre. */

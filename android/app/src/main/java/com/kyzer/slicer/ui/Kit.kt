@@ -129,10 +129,10 @@ fun Spool(colour: String, size: Dp, active: Boolean = false) = Canvas(Modifier.s
     drawCircle(Palette.Card, 10 * unit, centre, style = Stroke(2 * unit))
 }
 
-/** L'image d'une pièce, ou un cube si l'imprimante n'en a pas. [onClick] l'ouvre en 3D. */
+/** L'image d'une pièce, ou un cube si l'imprimante n'en a pas. [onClick] l'ouvre en 3D, [onHold] réagit au doigt laissé appuyé. */
 @Composable
-fun Piece(picture: Bitmap?, modifier: Modifier, description: String? = null, onClick: (() -> Unit)? = null) {
-    val touch = if (onClick == null) Modifier else Modifier.clickable(onClickLabel = tr(R.string.view_in_3d), role = Role.Button, onClick = onClick)
+fun Piece(picture: Bitmap?, modifier: Modifier, description: String? = null, onHold: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
+    val touch = if (onClick == null) Modifier else if (onHold != null) Modifier.touch(tr(R.string.select), onHold, onClick) else Modifier.clickable(onClickLabel = tr(R.string.view_in_3d), role = Role.Button, onClick = onClick)
     Box(modifier.background(if (picture == null) Palette.Control else Palette.Piece).then(touch), Alignment.Center) {
         if (picture == null) {
             Icon(painterResource(R.drawable.ic_print), contentDescription = null, Modifier.size(38.dp), tint = Color(0xFFA9A9B0))
@@ -374,6 +374,11 @@ fun duration(seconds: Int?): String {
 
 /** « 0:07 », pour une vidéo. */
 fun clock(seconds: Int): String = "${seconds / 60}:${"%02d".format(seconds % 60)}"
+
+/** Une place sur un disque : en Mo, puis en Go. */
+fun space(bytes: Long): String =
+    if (bytes < 1_000_000_000) String.format(Language.current.locale, tr(R.string.n_0f_mb), bytes / 1e6)
+    else String.format(Language.current.locale, tr(R.string.n_1f_gb), bytes / 1e9)
 
 fun megabytes(bytes: Long): String = String.format(Language.current.locale, tr(R.string.n_1f_mb), bytes / 1_000_000.0)
 

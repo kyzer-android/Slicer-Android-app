@@ -328,3 +328,18 @@ def test_slow_author_is_never_sped_up(real: TestClient) -> None:
     standard = real.app.state.jobs.presets.closest_process("0.2")
     assert config["travel_speed"] == standard["travel_speed"] and 200 < fastest <= float(standard["travel_speed"]) + 0.5
     assert more / top == pytest.approx(float(standard["top_solid_infill_flow_ratio"]), abs=0.01)
+
+
+def test_slicing_for_later_without_a_spool(real: TestClient) -> None:
+    """Un projet en quatre couleurs, un STL en TPU : aucune bobine, imprimante éteinte."""
+    data = bambu_project(paint=[1, 2, 3, 4, 2, 3], filament_type=["PETG"] * 4)
+    job, config = run(real, "boite.3mf", data, plate="textured", save=True, filaments=None)
+    assert job["state"] == "done", job.get("error")
+    assert job["tools"] == [0, 1, 2, 3] and job["gcode_name"] == "boite_PETG.gcode"
+    assert config["filament_colour"] == "#FFFFFF;#C12E1F;#000000;#A0A0A0"
+    assert job["details"]["nozzle"] == "250" and job["details"]["filament"] == "Elegoo PETG"
+    job, _ = run(real, "pied.stl", box(20, 20, 10), plate="textured", save=True, filaments=None, material="TPU", process="0.20mm Standard @Elegoo CC2 0.4 nozzle")
+    assert job["state"] == "done", job.get("error")
+    assert job["gcode_name"] == "pied_TPU.gcode" and job["details"]["bed"] == "35"
+    gcode = real.get(f"/api/jobs/{job['id']}/gcode").text
+    assert "CANVAS_SET_COLOR_TABLE T= CHANNEL=" in gcode

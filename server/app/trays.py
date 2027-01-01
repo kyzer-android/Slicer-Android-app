@@ -111,6 +111,42 @@ class Trays:
             raise AppError(tr("La bobine directe s'imprime seule, sans celles du CANVAS"), 409)
         return picked
 
+    def planned(
+        self, filaments: list[dict[str, Any]], used: list[int], materials: tuple[str, ...] = (), asked: str = "",
+    ) -> list[Tray]:
+        """Un filament par couleur, pour trancher sans choisir de bobine.
+
+        La matière est celle du modèle, ou `asked` s'il ne la dit pas. Le profil est
+        celui d'une bobine chargée de cette matière, sinon le profil Elegoo standard.
+        """
+        _, trays = self.current()
+        loaded = [t for t in trays if t["loaded"] and t["preset"]]
+
+        def plan(slot: int) -> Tray:
+            model = filaments[slot] if filaments else {"material": "", "colour": ""}
+            wanted = (model["material"] or asked).upper()
+            # Une pièce convertie en ABS/ASA accepte les deux.
+            allowed = materials if materials and wanted not in materials else (wanted,)
+            if not allowed[0]:
+                raise AppError(tr("Choisis une matière"))
+            direct = conversion.family(allowed[0]) == "TPU"
+            same = [t for t in loaded if t["material"].upper() in allowed and (t["tray_id"] == DIRECT_TRAY) == direct]
+            closest = min(same, key=lambda t: flush.distance(t["colour"], model["colour"]), default=None)
+            standard = ((m, self.presets.for_tray("ELEGOO", m, m)) for m in allowed)
+            material, preset = (closest["material"], closest["preset"]) if closest else next((f for f in standard if f[1]), (allowed[0], None))
+            if not preset:
+                raise AppError(tr("Aucun profil connu pour cette matière : {1}. Convertis la pièce dans une autre.", material), 409)
+            # Un projet garde ses couleurs : la purge en dépend. Un STL prend celle de la bobine.
+            colour = closest["colour"] if closest and (direct or not filaments) else model["colour"]
+            return {**(DIRECT if direct else {"tray_id": None}), "material": material, "colour": colour, "preset": preset, "unused": False}
+
+        found = {slot: plan(slot) for slot in used}
+        if len({t["tray_id"] for t in found.values()}) > 1:
+            raise AppError(tr("La bobine directe s'imprime seule, sans celles du CANVAS"), 409)
+        # Une couleur déclarée mais inutilisée prend le premier filament : le slicer en veut un par couleur.
+        first = found[min(found)]
+        return [found.get(slot) or {**first, "unused": True} for slot in range(len(filaments) or 1)]
+
     def suggest(self, filaments: list[dict[str, Any]], materials: tuple[str, ...] = ()) -> list[int | None]:
         """Pour chaque couleur du modèle, la bobine la plus ressemblante parmi celles de sa matière.
 

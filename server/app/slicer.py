@@ -30,6 +30,7 @@ from xml.etree import ElementTree
 from . import bambu, conversion, flush, mesh, project3mf, shape, slicings, thumbnail
 from .config import Settings
 from .errors import AppError
+from .originals import Originals
 from .presets import PresetStore
 from .printer import DIRECT_TRAY
 from .store import Store
@@ -120,6 +121,7 @@ class JobStore:
         self.jobs = settings.data_dir / "jobs"
         self.models.mkdir(parents=True, exist_ok=True)
         self.jobs.mkdir(parents=True, exist_ok=True)
+        self.originals = Originals(settings.data_dir)
         self._queue: queue.Queue[str] = queue.Queue()
         self._lock = threading.Lock()
         for job in self.list_jobs():
@@ -329,8 +331,38 @@ class JobStore:
         return self.jobs / job_id / "shape.gz"
 
     def sent(self, job_id: str) -> None:
-        """Ce tranchage est maintenant sur l'imprimante."""
+        """Ce tranchage est maintenant sur l'imprimante. Son modèle reste ici tant que le fichier y est."""
         self._update(job_id, sent=int(time.time()))
+        job = self.job(job_id)
+        before = self.originals.get(job["gcode_name"])
+        self.originals.keep(job["gcode_name"], job["request"]["model_id"], job["request"].get("plate_index", 1))
+        if before:
+            self._drop_unused(before["model_id"])  # un fichier du même nom vient d'être remplacé
+
+    def original(self, name: str) -> tuple[dict[str, Any], int]:
+        """Le modèle d'un G-code de l'imprimante et son plateau, pour le retrancher."""
+        found = self.originals.get(name)
+        if found is None or not (self.models / found["model_id"]).is_dir():
+            raise AppError(tr("Le modèle de cette pièce n'est plus sur le serveur. Ouvre de nouveau son 3MF ou son STL."), 404)
+        return self.model(found["model_id"])[0], found["plate_index"]
+
+    def forget(self, name: str) -> None:
+        """Ce fichier n'est plus sur l'imprimante : son modèle part avec lui, sauf s'il sert à un autre."""
+        found = self.originals.get(name)
+        self.originals.forget(name)
+        for job in self.list_jobs():
+            if job["gcode_name"] == name and job.get("sent"):
+                shutil.rmtree(self.jobs / job["id"], ignore_errors=True)
+        if found:
+            self._drop_unused(found["model_id"])
+
+    def _drop_unused(self, model_id: str) -> None:
+        mine = [j for j in self.list_jobs() if j["request"]["model_id"] == model_id]
+        if model_id in self.originals.models() or any(j["state"] in ("queued", "running") for j in mine):
+            return
+        shutil.rmtree(self.models / model_id, ignore_errors=True)
+        for job in mine:
+            shutil.rmtree(self.jobs / job["id"], ignore_errors=True)
 
     def _printed_as(self, name: str) -> dict[str, Any] | None:
         """Le dernier tranchage envoyé à l'imprimante sous ce nom."""
@@ -348,10 +380,11 @@ class JobStore:
             return None
 
     def finished(self, name: str) -> None:
-        """La pièce est imprimée : le modèle et la copie du G-code ne servent plus.
+        """La pièce est imprimée : la copie du G-code ne sert plus.
 
-        Un projet à plusieurs plateaux est gardé, pour imprimer les suivants. Un
-        modèle tranché de nouveau depuis aussi.
+        Le modèle non plus, si aucun fichier de l'imprimante n'en vient. Un projet
+        à plusieurs plateaux est gardé, pour imprimer les suivants. Un modèle
+        tranché de nouveau depuis aussi.
         """
         job = self._printed_as(name)
         if job is None:
@@ -364,10 +397,10 @@ class JobStore:
         except AppError:
             return
         if info["plates"] == 1 and all(j["created"] <= job["created"] for j in others):
-            shutil.rmtree(self.models / model_id, ignore_errors=True)
             for old in others:
                 shutil.rmtree(self.jobs / old["id"], ignore_errors=True)
-        LOG.info("pièce imprimée, original effacé : %s", name)
+            self._drop_unused(model_id)
+        LOG.info("pièce imprimée : %s", name)
 
     # ── Exécution ───────────────────────────────────────────────────────────
 
@@ -568,11 +601,10 @@ class JobStore:
         """Garde les plus récents, sans toucher à ce qui sert encore."""
         jobs = self.list_jobs()
         active = [j for j in jobs if j["state"] in ("queued", "running")]
-        busy = {j["id"] for j in active} | {j["request"]["model_id"] for j in active}
-        folders = sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True)
+        busy = {j["id"] for j in active} | {j["request"]["model_id"] for j in active} | self.originals.models()
+        folders = sorted((p for p in root.iterdir() if p.is_dir() and p.name not in busy), key=lambda p: p.stat().st_mtime, reverse=True)
         for folder in folders[self.settings.keep_jobs:]:
-            if folder.name not in busy:
-                shutil.rmtree(folder, ignore_errors=True)
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 # ── Lecture du G-code ───────────────────────────────────────────────────────

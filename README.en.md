@@ -17,7 +17,12 @@
 | Bambu 3MF (MakerWorld) | Converted for the Carbon 2 (see below) |
 | PrusaSlicer 3MF | Refused, with the reason: use the STL |
 
-You choose **spools**, never a filament type: the server slices with the profile of what is actually loaded. For a color model, the closest spool to each color is suggested.
+A model has two buttons:
+
+- **Slice and print**: you choose the spools, and the server slices with the profile of what is actually loaded. For a color model, the closest spool to each color is suggested. At the end, the app shows the bed through the camera and asks whether it is ready.
+- **Slice and save**: no spool to choose or load. The material is the model's, or asked for if the model doesn't say; the profile is that of a loaded spool of this material, otherwise the standard Elegoo profile. The G-code is stored on the printer, or on the phone if the printer is off or busy.
+
+A G-code in the Files tab is printed by choosing its spools at that moment. The app warns you if their profile isn't the one used for slicing.
 
 On the printer side: start with a choice of spools, pause, resume, stop, temperatures, fans, speed, light, movements, filament change, files, history, timelapses and camera.
 
@@ -90,12 +95,19 @@ Optional: a Zigbee2MQTT plug lets you turn the printer on and off from Monitor. 
 
 If the nozzle is hot, the server turns off the heating and waits for 50 °C, because stopping its fan can clog it. When requested during a print, turning off waits for the end, then for the nozzle to be at 50 °C and the chamber at 40 °C (90 minutes at most for the chamber). Starting another print cancels it. Restarting the server forgets a pending request.
 
+### Files
+
+- **Slice again** reopens the model of a G-code. The server therefore keeps this model, with its plate, as long as one of its G-codes is on the printer (`server/app/originals.py`). It goes away with the last one, deleted in the app or, the next time the list is read, on the printer's own screen. An empty or incomplete list deletes nothing.
+- Touch and hold a file to select several, and delete them at once. The one being printed is left alone.
+- At the top, the space used on the printer (command 1048, only documented by the community; without an answer, the weight of the G-codes) and on the server.
+- Grid or list, sorted by date or by name: the choice is kept on the phone.
+
 ### 3D view
 
 Tapping the picture of a part, in “Print”, in Monitor or in the printer's files, opens it in 3D. The server prepares a small file (`server/app/mesh.py`) that the `android/app/src/main/assets/vue3d` page draws on the phone, without the Internet.
 
-- As long as the model is on the server, and so during the print, the part is complete.
-- When the print completes, the model and the copy of the G-code are deleted. A light version remains, of about 1 MB at most, in `/data/shapes` (the last 100). Deleting the file from the printer in the app deletes it too.
+- Until the end of the print, the part is complete.
+- Then the copy of the G-code is deleted. A light version remains, of about 1 MB at most, in `/data/shapes` (the last 100). Deleting the file from the printer in the app deletes it too.
 - Every G-code sent has its own small text file in `/data/slicings` (`server/app/slicings.py`): filament, profile, layer, walls, infill, supports, temperatures. The app shows it before printing a file again. It stays after the print and goes away with the file deleted in the app.
 - The G-code name ends with the material: `Support_TPU.gcode`, `Support_PLA+PETG.gcode`.
 - The model is kept, among the last 20, if the print is stopped, if the project has several plates or if it has been sliced again since.
@@ -176,7 +188,7 @@ Every `/api` route requires the `Authorization: Bearer API_TOKEN` header. Reads 
 | `POST /api/models` | Uploads an STL or a 3MF (`file`) and describes its content |
 | `GET /api/models/{id}/preview` | Picture of the model; drawn in the requested color (`colour`) if the file contains none, like an STL |
 | `GET /api/models/{id}/trays` | Spools suggested for this model |
-| `POST /api/jobs` | Starts slicing (`model_id`, `trays`, `plate`) |
+| `POST /api/jobs` | Starts slicing (`model_id`, `plate`, and `trays`, or `save` with `material` to slice without a spool) |
 | `GET /api/jobs`, `GET` or `DELETE /api/jobs/{id}` | Slicing progress |
 | `GET /api/jobs/{id}/gcode`, `/thumbnail` | Result |
 | `GET` or `POST /api/jobs/{id}/launch` | Advice before starting, then upload and start |
@@ -187,6 +199,9 @@ Every `/api` route requires the `Authorization: Bearer API_TOKEN` header. Reads 
 | `POST /api/printer/temperature`, `fan`, `light`, `speed`, `auto-refill` | Settings |
 | `POST /api/printer/home` (`axes`), `move`, `unload` | Homing, movements, removing the filament from the nozzle, only with the machine idle |
 | `GET /api/printer/files`, `DELETE /api/printer/files/{name}` | Files |
+| `POST /api/printer/files/delete` (`filenames`) | Deletes several files, returns those that remain |
+| `GET /api/printer/files/{name}/model` | The original model, to slice again |
+| `GET /api/storage` | Space used on the printer and the server |
 | `GET /api/printer/files/{name}/gcode` | Gets a G-code back, only while the printer is idle |
 | `GET /api/printer/history`, `timelapse` | History and videos |
 | `GET /api/camera/stream`, `snapshot` | Camera (MJPEG, JPEG) |
