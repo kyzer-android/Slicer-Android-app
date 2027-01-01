@@ -46,7 +46,9 @@ The pictures and logos of the home tiles are in the app: nothing is requested fr
 
 ### Files on the phone
 
-“Open a file from the phone” lists the STL files, the 3MF files and the ZIP files that contain some, most recent first. Android can't filter by extension, so the app asks once for “All files access” and only uses it for this list. “Look elsewhere” opens Android's file picker (Drive, other apps). Before Android 11, only that picker exists.
+“Open a file from the phone” lists the STL files, the 3MF files and the ZIP files that contain some, most recent first. Android can't filter by extension, so the app asks once for “All files access” and only uses it for this list and for the fallback below. “Look elsewhere” opens Android's file picker (Drive, other apps). Before Android 11, only that picker exists.
+
+**Opening or sharing a file** from another app (Solid Explorer...): if the address received can't be opened, the app looks for the same file on the phone, by its path and then by its name. Otherwise, the message gives Android's reason and the app it came from. An app that Android hides from this one goes in `<queries>` in the manifest.
 
 ### Projects made for another printer
 
@@ -98,10 +100,10 @@ If the nozzle is hot, the server turns off the heating and waits for 50 °C, bec
 ### Files
 
 - **Slice again** reopens the model of a G-code. The server therefore keeps this model, with its plate, as long as one of its G-codes is on the printer (`server/app/originals.py`). It goes away with the last one, deleted in the app or, the next time the list is read, on the printer's own screen. An empty or incomplete list deletes nothing.
-- Touch and hold a file to select several, and delete them at once. The one being printed is left alone.
+- Touch and hold a file to select several, and download or delete them at once. The one being printed is not deleted; a download that stops keeps the remaining ones ticked.
 - At the top, the space used on the printer (command 1048, only documented by the community; without an answer, the weight of the G-codes) and on the server.
 - Grid or list, sorted by date, name or size: the choice is kept on the phone. The size counts the G-code and the model kept on the server.
-- Tapping a part's name opens its page: space used, slicing settings and, if its model is still there, what the creator wrote in the 3MF (author, description, license, photos...), with the dimensions of everything placed on the plate (`server/app/details.py`).
+- Tapping a part's name opens its page, with “Print” and “Slice again”: space used, slicing settings and, if its model is still there, what the creator wrote in the 3MF (author, description, license, photos...), with the dimensions of everything placed on the plate (`server/app/details.py`).
 
 ### 3D view
 

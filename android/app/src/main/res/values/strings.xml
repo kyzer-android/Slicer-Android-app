@@ -88,7 +88,6 @@
     <string name="gray">Gray</string>
     <string name="light_gray">Light gray</string>
     <string name="black">Black</string>
-    <string name="cant_open_this_file">Can\'t open this file</string>
     <string name="cant_read_this_file">Can\'t read this file</string>
     <string name="android_refuses_access_to_this_file_open_it">Android refuses access to this file. Open it from the app.</string>
     <string name="the_format_isnt_supported_choose_the_3mf_or">The .%1$s format isn\'t supported. Choose the 3MF or the STL.</string>
@@ -296,7 +295,7 @@
     <string name="my_files">My files</string>
     <string name="look_elsewhere">Look elsewhere</string>
     <string name="no_stl_or_3mf_on_this_phone_look_elsewhere">No STL or 3MF on this phone. “Look elsewhere” also opens Drive and other apps.</string>
-    <string name="to_show_only_your_stl_and_3mf_files_the_app">To show only your STL and 3MF files, the app needs access to all files. It only uses it for this list.</string>
+    <string name="to_show_only_your_stl_and_3mf_files_the_app">To show only your STL and 3MF files, the app needs access to all files. It only uses it for this list, and to find a file shared by another app when it can\'t be opened.</string>
     <string name="android_opens_its_settings_turn_on_the">Android opens its settings: turn on the switch, then come back here. You only need to do it once.</string>
     <string name="allow">Allow</string>
     <string name="folder">Folder %1$s</string>
@@ -511,4 +510,10 @@
     <string name="license">License</string>
     <string name="description">Description</string>
     <string name="planned_for">Made for</string>
+    <string name="planned_material">Planned material</string>
+    <string name="which_file_do_you_want_to_open">Several files have this name. Which one do you want to open?</string>
+    <string name="saving_n_of">Saving… %1$s / %2$s</string>
+    <string name="g_codes_saved_in_downloads_folder">%1$s G-codes saved in Downloads, folder %2$s</string>
+    <string name="saved_before_stopping">Saved: %1$s of %2$s. Stopped at “%3$s”: %4$s</string>
+    <string name="save_the_chosen_g_codes">Save the chosen G-codes</string>
 </resources>

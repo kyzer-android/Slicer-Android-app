@@ -88,7 +88,6 @@
     <string name="gray">Gris</string>
     <string name="light_gray">Gris clair</string>
     <string name="black">Noir</string>
-    <string name="cant_open_this_file">Impossible d\'ouvrir ce fichier</string>
     <string name="cant_read_this_file">Impossible de lire ce fichier</string>
     <string name="android_refuses_access_to_this_file_open_it">Android refuse l\'accès à ce fichier. Ouvre-le depuis l\'appli.</string>
     <string name="the_format_isnt_supported_choose_the_3mf_or">Le format .%1$s n\'est pas pris en charge. Choisis le 3MF ou le STL.</string>
@@ -296,7 +295,7 @@
     <string name="my_files">Mes fichiers</string>
     <string name="look_elsewhere">Chercher ailleurs</string>
     <string name="no_stl_or_3mf_on_this_phone_look_elsewhere">Aucun STL ni 3MF sur ce téléphone. « Chercher ailleurs » ouvre aussi Drive et les autres applis.</string>
-    <string name="to_show_only_your_stl_and_3mf_files_the_app">Pour ne montrer que tes STL et 3MF, l\'appli a besoin de l\'accès à tous les fichiers. Elle ne s\'en sert que pour cette liste.</string>
+    <string name="to_show_only_your_stl_and_3mf_files_the_app">Pour ne montrer que tes STL et 3MF, l\'appli a besoin de l\'accès à tous les fichiers. Elle ne s\'en sert que pour cette liste, et pour retrouver un fichier partagé par une autre appli quand il ne s\'ouvre pas.</string>
     <string name="android_opens_its_settings_turn_on_the">Android ouvre ses réglages : active l\'interrupteur, puis reviens ici. C\'est à faire une seule fois.</string>
     <string name="allow">Autoriser</string>
     <string name="folder">Dossier %1$s</string>
@@ -511,4 +510,10 @@
     <string name="license">Licence</string>
     <string name="description">Description</string>
     <string name="planned_for">Prévu pour</string>
+    <string name="planned_material">Matière prévue</string>
+    <string name="which_file_do_you_want_to_open">Plusieurs fichiers portent ce nom. Lequel ouvrir ?</string>
+    <string name="saving_n_of">Enregistrement… %1$s / %2$s</string>
+    <string name="g_codes_saved_in_downloads_folder">%1$s G-codes enregistrés dans Téléchargements, dossier %2$s</string>
+    <string name="saved_before_stopping">Enregistrés : %1$s sur %2$s. Arrêt sur « %3$s » : %4$s</string>
+    <string name="save_the_chosen_g_codes">Enregistrer les G-codes choisis</string>
 </resources>

@@ -36,6 +36,24 @@ object PhoneFiles {
         )?.use { while (it.moveToNext()) it.getString(0)?.let(paths::add) }
         phoneModels(paths.map(::File))
     }
+
+    /** Un fichier partagé dont l'adresse ne s'ouvre pas : celui de ce chemin, sinon tous ceux de ce nom. */
+    suspend fun find(context: Context, shared: String, name: String): List<PhoneFile> {
+        if (!allowed()) return emptyList()
+        @Suppress("DEPRECATION") val root = Environment.getExternalStorageDirectory().path
+        val exact = withContext(Dispatchers.IO) { phonePath(shared, root)?.let { phoneModels(listOf(File(it))) } }
+        return exact?.ifEmpty { null } ?: list(context).filter { it.file.name.equals(name, ignoreCase = true) }
+    }
+}
+
+/** Le vrai chemin, que beaucoup d'applis laissent dans l'adresse qu'elles donnent. Jamais en dehors du stockage partagé. */
+fun phonePath(shared: String, root: String): String? {
+    val path = when {
+        "/storage/" in shared -> "/storage/" + shared.substringAfter("/storage/")
+        "primary:" in shared -> "$root/" + shared.substringAfterLast("primary:")
+        else -> return null
+    }
+    return path.takeIf { ".." !in it.split('/') }
 }
 
 /** Les plus récents d'abord. Un ZIP n'est gardé que s'il contient un modèle. */

@@ -11,6 +11,7 @@ import com.kyzer.slicer.net.FileSort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.OutputStream
 
@@ -38,20 +39,29 @@ class Prefs(context: Context) {
         set(value) = prefs.edit().putString("fichiers-tri", value.name).apply()
 }
 
+/** L'adresse donnée par une autre appli ne s'ouvre pas. [name] est le nom du fichier, s'il est connu. */
+class Unopened(val name: String, val error: ApiError) : Exception(error.message)
+
 /** Copie un fichier partagé dans le cache, avec un nom dont l'extension est sûre. */
 suspend fun importFile(context: Context, uri: Uri): Pair<File, String> = withContext(Dispatchers.IO) {
+    var name = uri.lastPathSegment ?: "piece"
+    // La raison d'Android et l'appli d'origine : sans elles, on ne peut rien chercher.
+    fun unopened(text: Int, e: Exception) =
+        Unopened(name.substringAfterLast('/'), ApiError("${tr(text)} (${uri.authority ?: uri.scheme} : ${(e.message ?: e.javaClass.simpleName).take(300)})"))
     try {
-        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: uri.lastPathSegment ?: "piece"
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }?.let { name = it }
         val file = File(context.cacheDir, "modele")
-        val input = context.contentResolver.openInputStream(uri) ?: throw ApiError(tr(R.string.cant_open_this_file))
+        val input = context.contentResolver.openInputStream(uri) ?: throw FileNotFoundException()
         input.use { source -> file.outputStream().use(source::copyTo) }
         val head = file.inputStream().use { stream -> ByteArray(2).also { stream.read(it) } }
         file to modelName(name, head)
-    } catch (_: IOException) {
-        throw ApiError(tr(R.string.cant_read_this_file))
-    } catch (_: SecurityException) {
-        throw ApiError(tr(R.string.android_refuses_access_to_this_file_open_it))
+    } catch (e: IOException) {
+        throw unopened(R.string.cant_read_this_file, e)
+    } catch (e: SecurityException) {
+        throw unopened(R.string.android_refuses_access_to_this_file_open_it, e)
+    } catch (e: RuntimeException) {
+        throw unopened(R.string.cant_read_this_file, e) // une erreur de l'autre appli arrive telle quelle ici
     }
 }
 

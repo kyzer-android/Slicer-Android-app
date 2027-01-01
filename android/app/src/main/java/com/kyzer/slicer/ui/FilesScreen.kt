@@ -161,10 +161,11 @@ private fun SpaceLine(label: String, part: Float?, detail: String) = Row(
 private fun SelectionBar(selection: Set<String>, ui: Ui, model: SlicerViewModel) {
     var deleting by remember { mutableStateOf(false) }
     BackHandler(onBack = model::endSelection)
-    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Text(if (selection.size > 1) tr(R.string.n_selected, selection.size) else tr(R.string.one_selected, selection.size), Modifier.weight(1f))
         TextButton(model::endSelection) { Text(tr(R.string.cancel)) }
-        TextButton({ deleting = true }, enabled = selection.isNotEmpty() && ui.busy == null) { Text(tr(R.string.delete)) }
+        SmallIcon(R.drawable.ic_download, tr(R.string.save_the_chosen_g_codes), selection.isNotEmpty() && canSave(ui), model::saveSelection)
+        SmallIcon(R.drawable.ic_trash, tr(R.string.delete), selection.isNotEmpty() && ui.busy == null) { deleting = true }
     }
     if (deleting) {
         ConfirmDialog(
@@ -185,17 +186,27 @@ private fun FileTile(file: PrinterFile, ui: Ui, model: SlicerViewModel) =
             if (ui.filesGrid) {
                 Column {
                     Piece(picture, Modifier.fillMaxWidth().height(132.dp), onHold = hold) { model.viewFile(file.name, picture) }
-                    FileText(file, Modifier.fillMaxWidth().touch(tr(R.string.select), hold, open).padding(start = 12.dp, end = 12.dp, top = 10.dp), dated = false)
-                    FileButtons(file, ui, model)
-                    if (file.original) SliceAgainButton(file, ui, model, Modifier.fillMaxWidth())
+                    Column(Modifier.fillMaxWidth().touch(tr(R.string.select), hold, open).padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 2.dp)) {
+                        FileName(file)
+                        FileNumbers(file)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            FileColours(file, Modifier.weight(1f))
+                            FileIcons(file, ui, model)
+                        }
+                    }
                 }
             } else {
-                Column {
-                    Row(Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                        Piece(picture, Modifier.size(64.dp).clip(MaterialTheme.shapes.medium), onHold = hold) { model.viewFile(file.name, picture) }
-                        FileText(file, Modifier.weight(1f).touch(tr(R.string.select), hold, open), dated = true)
+                Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Piece(picture, Modifier.size(64.dp).clip(MaterialTheme.shapes.medium), onHold = hold) { model.viewFile(file.name, picture) }
+                    Column(Modifier.weight(1f).touch(tr(R.string.select), hold, open), Arrangement.spacedBy(5.dp)) {
+                        FileName(file)
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FileNumbers(file, Modifier.weight(1f))
+                            FileColours(file)
+                        }
+                        Muted(file.created?.let { SimpleDateFormat("d MMMM, HH:mm", Language.current.locale).format(Date(it * 1000)) } ?: tr(R.string.unknown_date))
                     }
-                    FileButtons(file, ui, model) { if (file.original) SliceAgainButton(file, ui, model) }
+                    Column { FileIcons(file, ui, model) }
                 }
             }
             ui.selection?.let { selection ->
@@ -216,43 +227,35 @@ private fun FileTile(file: PrinterFile, ui: Ui, model: SlicerViewModel) =
     }
 
 @Composable
-private fun FileText(file: PrinterFile, modifier: Modifier, dated: Boolean) = Column(modifier, Arrangement.spacedBy(5.dp)) {
-    Text(file.name.removeSuffix(".gcode"), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            "${duration(file.seconds)} · ${grams(file.grams)}", Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        file.colours.filter { it.colour.isNotEmpty() }.take(4).forEach { Swatch(it.colour) }
-    }
-    if (dated) Muted(file.created?.let { SimpleDateFormat("d MMMM, HH:mm", Language.current.locale).format(Date(it * 1000)) } ?: tr(R.string.unknown_date))
+private fun FileName(file: PrinterFile) = Text(file.name.removeSuffix(".gcode"), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+@Composable
+private fun FileNumbers(file: PrinterFile, modifier: Modifier = Modifier) = Text(
+    "${duration(file.seconds)} · ${grams(file.grams)}", modifier,
+    style = MaterialTheme.typography.bodyMedium, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+)
+
+@Composable
+private fun FileColours(file: PrinterFile, modifier: Modifier = Modifier) = Row(modifier, Arrangement.spacedBy(3.dp)) {
+    file.colours.filter { it.colour.isNotEmpty() }.take(4).forEach { Swatch(it.colour) }
 }
 
-/** [more] : un bouton de plus à côté d'« Imprimer », quand il y a la place. */
+/** Télécharger et supprimer. Imprimer et retrancher sont dans la fiche. */
 @Composable
-private fun FileButtons(file: PrinterFile, ui: Ui, model: SlicerViewModel, more: @Composable () -> Unit = {}) {
+private fun FileIcons(file: PrinterFile, ui: Ui, model: SlicerViewModel) {
     var deleting by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        // L'imprimante ne donne aucun fichier pendant qu'elle travaille.
-        val idle = ui.busy == null && ui.status?.idle == true
-        // Tout doit tenir dans une demi-largeur de téléphone.
-        Row(Modifier.weight(1f)) {
-            TextButton({ model.prepareReprint(file) }, enabled = idle, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text(tr(R.string.print), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            more()
-        }
-        IconButton({ model.saveFile(file) }, Modifier.size(40.dp), enabled = idle) {
-            Icon(
-                painterResource(R.drawable.ic_download), tr(R.string.save_the_g_code_of, file.name.removeSuffix(".gcode")), Modifier.size(20.dp),
-                tint = if (idle) Palette.Muted else Palette.Muted.copy(alpha = 0.4f),
-            )
-        }
-        IconButton({ deleting = true }, Modifier.size(40.dp), enabled = ui.busy == null) {
-            Icon(painterResource(R.drawable.ic_trash), tr(R.string.delete_2, file.name.removeSuffix(".gcode")), Modifier.size(20.dp), tint = Palette.Muted)
-        }
-    }
+    val name = file.name.removeSuffix(".gcode")
+    SmallIcon(R.drawable.ic_download, tr(R.string.save_the_g_code_of, name), canSave(ui)) { model.saveFile(file) }
+    SmallIcon(R.drawable.ic_trash, tr(R.string.delete_2, name), ui.busy == null) { deleting = true }
     if (deleting) DeleteDialog(file, model) { deleting = false }
+}
+
+/** L'imprimante ne donne aucun fichier pendant qu'elle travaille. */
+private fun canSave(ui: Ui) = ui.busy == null && ui.status?.idle == true
+
+@Composable
+private fun SmallIcon(icon: Int, label: String, enabled: Boolean, onClick: () -> Unit) = IconButton(onClick, Modifier.size(36.dp), enabled) {
+    Icon(painterResource(icon), label, Modifier.size(20.dp), tint = if (enabled) Palette.Muted else Palette.Muted.copy(alpha = 0.4f))
 }
 
 @Composable
@@ -339,12 +342,6 @@ private fun ModelFacts(d: ModelDetails) {
     }
     if (d.description.isNotEmpty()) Section(tr(R.string.description)) { Text(d.description, style = MaterialTheme.typography.bodyMedium) }
 }
-
-@Composable
-private fun SliceAgainButton(file: PrinterFile, ui: Ui, model: SlicerViewModel, modifier: Modifier = Modifier) =
-    TextButton({ model.sliceAgain(file) }, modifier, enabled = ui.busy == null, contentPadding = PaddingValues(horizontal = 8.dp)) {
-        Text(tr(R.string.slice_again), maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
 
 @Composable
 private fun HistoryTile(entry: HistoryEntry, ui: Ui, model: SlicerViewModel) =

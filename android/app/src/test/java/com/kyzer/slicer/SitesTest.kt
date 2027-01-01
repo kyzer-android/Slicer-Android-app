@@ -67,6 +67,16 @@ class SitesTest {
     }
 
     @Test
+    fun `le vrai chemin d'un fichier partage`() {
+        val root = "/storage/emulated/0"
+        assertEquals("$root/Download/a b.3mf", phonePath("/storage/emulated/0/Download/a b.3mf", root))
+        assertEquals("/storage/1234-ABCD/x.stl", phonePath("/root/storage/1234-ABCD/x.stl", root))
+        assertEquals("$root/Download/x.3mf", phonePath("/document/primary:Download/x.3mf", root))
+        assertNull(phonePath("/files/L3N0b3Jh/x.3mf", root))
+        assertNull(phonePath("/storage/../data/data/autre/x.3mf", root))
+    }
+
+    @Test
     fun `une archive donne ses modeles, un 3MF n'en est pas une`() {
         assertNull(modelsIn(zip("piece.3mf", "[Content_Types].xml", "3D/3dmodel.model")))
         assertNull(modelsIn(File(temporary.root, "cube.stl").apply { writeText("solid") }))

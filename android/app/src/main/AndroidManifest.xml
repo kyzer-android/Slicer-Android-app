@@ -11,8 +11,10 @@
     <!-- Liste des STL et 3MF du téléphone : Android ne sait pas trier par extension. Demandée seulement en ouvrant cette liste. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
-    <!-- Trouver l'installateur d'Android, pour lui confier la mise à jour -->
     <queries>
+        <!-- Depuis Android 11, une appli qui n'est pas nommée ici peut rester cachée : les fichiers qu'elle partage sont alors introuvables. -->
+        <package android:name="pl.solidexplorer2" />
+        <!-- Trouver l'installateur d'Android, pour lui confier la mise à jour -->
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data

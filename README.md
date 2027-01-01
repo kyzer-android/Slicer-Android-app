@@ -46,7 +46,9 @@ Les images et les logos des tuiles de l'accueil sont dans l'appli : rien n'est d
 
 ### Fichiers du téléphone
 
-« Ouvrir un fichier du téléphone » liste les STL, les 3MF et les ZIP qui en contiennent, les plus récents d'abord. Android ne sait pas trier par extension : l'appli demande donc une fois « Accès à tous les fichiers », et ne s'en sert que pour cette liste. « Chercher ailleurs » ouvre le sélecteur d'Android (Drive, autres applis). Avant Android 11, seul ce sélecteur existe.
+« Ouvrir un fichier du téléphone » liste les STL, les 3MF et les ZIP qui en contiennent, les plus récents d'abord. Android ne sait pas trier par extension : l'appli demande donc une fois « Accès à tous les fichiers », et ne s'en sert que pour cette liste et pour le secours ci-dessous. « Chercher ailleurs » ouvre le sélecteur d'Android (Drive, autres applis). Avant Android 11, seul ce sélecteur existe.
+
+**Ouvrir ou partager un fichier** depuis une autre appli (Solid Explorer...) : si l'adresse reçue ne s'ouvre pas, l'appli cherche le même fichier sur le téléphone, par son chemin puis par son nom. Sinon, le message donne la raison d'Android et l'appli d'origine. Une appli que Android cache à celle-ci s'ajoute dans `<queries>` du manifeste.
 
 ### Projets faits pour une autre imprimante
 
@@ -99,10 +101,10 @@ Si la buse est chaude, le serveur coupe la chauffe et attend 50 °C, car l'arrê
 ### Fichiers
 
 - **Retrancher** rouvre le modèle d'un G-code. Le serveur garde donc ce modèle, avec son plateau, tant qu'un de ses G-codes est sur l'imprimante (`server/app/originals.py`). Il part avec le dernier, supprimé depuis l'appli ou, à la lecture suivante de la liste, depuis l'écran de l'imprimante. Une liste vide ou incomplète n'efface rien.
-- Garder le doigt appuyé sur un fichier en sélectionne plusieurs, à supprimer d'un coup. Celui en cours d'impression est laissé.
+- Garder le doigt appuyé sur un fichier en sélectionne plusieurs, à télécharger ou à supprimer d'un coup. Celui en cours d'impression n'est pas supprimé ; un téléchargement interrompu laisse cochés ceux qui restent.
 - En haut, la place prise sur l'imprimante (commande 1048, seulement documentée par la communauté ; sans réponse, le poids des G-codes) et sur le serveur.
 - Grille ou liste, tri par date, par nom ou par taille : le choix est gardé sur le téléphone. La taille compte le G-code et le modèle gardé sur le serveur.
-- Toucher le nom d'une pièce ouvre sa fiche : place occupée, réglages du tranchage et, si son modèle est encore là, ce que le créateur a écrit dans le 3MF (auteur, description, licence, photos...), avec les dimensions de l'ensemble posé sur le plateau (`server/app/details.py`).
+- Toucher le nom d'une pièce ouvre sa fiche, avec « Imprimer » et « Retrancher » : place occupée, réglages du tranchage et, si son modèle est encore là, ce que le créateur a écrit dans le 3MF (auteur, description, licence, photos...), avec les dimensions de l'ensemble posé sur le plateau (`server/app/details.py`).
 
 ### Vue 3D
 

@@ -1,6 +1,7 @@
 package com.kyzer.slicer.ui
 
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.kyzer.slicer.Draft
 import com.kyzer.slicer.Goal
+import com.kyzer.slicer.Language
 import com.kyzer.slicer.PhoneFiles
 import com.kyzer.slicer.R
 import com.kyzer.slicer.Site
@@ -66,6 +68,8 @@ import com.kyzer.slicer.net.Model
 import com.kyzer.slicer.net.ModelFilament
 import com.kyzer.slicer.net.Tray
 import com.kyzer.slicer.tr
+import java.text.SimpleDateFormat
+import java.util.Date
 
 @Composable
 fun PrintScreen(ui: Ui, model: SlicerViewModel) {
@@ -97,8 +101,17 @@ fun PrintScreen(ui: Ui, model: SlicerViewModel) {
             ui.archive?.let { archive ->
                 PickDialog(tr(R.string.which_model_do_you_want_to_open), archive.models, null, { it.substringAfterLast('/') }, model::closeArchive, model::pickModel)
             }
+            ui.sameName?.let { files ->
+                PickDialog(
+                    tr(R.string.which_file_do_you_want_to_open), files, null,
+                    { "${tr(R.string.folder, it.folder)} · ${megabytes(it.size)} · ${SimpleDateFormat("d MMMM yyyy", Language.current.locale).format(Date(it.modified))}" },
+                    model::closeSameName,
+                ) { model.open(Uri.fromFile(it.file)) }
+            }
         } else {
             ModelSection(draft, ui, model)
+            // Le choix des bobines le dit déjà.
+            if (!draft.spools) MaterialSection(draft)
             draft.model.creator?.let { CreatorSection(it, draft, ui) }
             if (!draft.model.project) StlSection(draft, ui, model)
             draft.conversion?.let { ConversionSection(it, draft, ui, model) }
@@ -202,6 +215,24 @@ private fun ModelSection(draft: Draft, ui: Ui, model: SlicerViewModel) {
             }
             if (picking) {
                 PickDialog(tr(R.string.plate), (1..draft.model.plates).toList(), draft.plateIndex, { tr(R.string.plate_2, it) }, { picking = false }) { picking = false; model.choosePlate(it) }
+            }
+        }
+    }
+}
+
+/** La matière voulue par le créateur, pour chaque couleur de ce plateau. */
+@Composable
+private fun MaterialSection(draft: Draft) = Section(tr(R.string.planned_material)) {
+    draft.slots.forEach { slot ->
+        val filament = draft.model.filaments.getOrNull(slot)
+        val name = filament?.name.orEmpty()
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            filament?.colour?.ifEmpty { null }?.let { Swatch(it, 20.dp) }
+            Column(Modifier.weight(1f)) {
+                // Un filament connu dit déjà sa matière.
+                val known = filament?.material.isNullOrEmpty() && name.isNotEmpty() && draft.conversion == null
+                Text(if (known) name else materialText(draft, slot).replaceFirstChar { it.titlecase() })
+                if (name.isNotEmpty() && !known) Muted(name)
             }
         }
     }

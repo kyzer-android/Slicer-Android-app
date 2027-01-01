@@ -223,6 +223,8 @@ data class Ui(
     /** Les favoris en grille d'images plutôt qu'en liste. */
     val favouritesGrid: Boolean = false,
     val archive: Archive? = null,
+    /** Plusieurs fichiers du téléphone portent le nom de celui qu'on a partagé : on laisse choisir. */
+    val sameName: List<PhoneFile>? = null,
     /** Les modèles du téléphone ; null tant qu'ils ne sont pas lus. */
     val phoneFiles: List<PhoneFile>? = null,
     val phoneOpen: Boolean = false,
@@ -370,10 +372,26 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         slicing?.cancel()
-        _ui.update { it.copy(tab = Tab.Print, draft = null, nozzleWanted = null, archive = null) }
+        _ui.update { it.copy(tab = Tab.Print, draft = null, nozzleWanted = null, archive = null, sameName = null) }
         act(tr(R.string.reading_the_file)) { api ->
             pending = uri
-            val (file, name) = importFile(getApplication(), uri)
+            val (file, name) = try {
+                importFile(getApplication(), uri)
+            } catch (e: Unopened) {
+                val found = PhoneFiles.find(getApplication(), uri.path.orEmpty(), e.name)
+                if (found.size > 1) {
+                    pending = null
+                    _ui.update { it.copy(sameName = found) }
+                    return@act
+                }
+                val real = Uri.fromFile(found.firstOrNull()?.file ?: throw e.error)
+                pending = real
+                try {
+                    importFile(getApplication(), real)
+                } catch (_: Unopened) {
+                    throw e.error
+                }
+            }
             if (unpack(file)) return@act
             val textured = api.status().textured
             val model = api.upload(file, name) { percent -> _ui.update { it.copy(busy = if (percent < 100) tr(R.string.sending_to_the_server, percent) else tr(R.string.analyzing_the_model)) } }
@@ -382,6 +400,8 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
             prepare(api, Draft(model, textured = textured))
         }
     }
+
+    fun closeSameName() = _ui.update { it.copy(sameName = null) }
 
     private suspend fun prepare(api: Api, draft: Draft) {
         _ui.update { it.copy(draft = draft) }
@@ -1024,6 +1044,25 @@ class SlicerViewModel(app: Application) : AndroidViewModel(app) {
         act(tr(R.string.saving)) { api ->
             save(getApplication(), file.name, "application/octet-stream", video = false) { api.saveFile(file.name, it) }
             _ui.update { it.copy(message = tr(R.string.g_code_saved_in_downloads_folder, APP_FOLDER)) }
+        }
+    }
+
+    /** L'un après l'autre. Au premier échec on s'arrête : ceux qui restent sont toujours cochés. */
+    fun saveSelection() {
+        val names = _ui.value.selection.orEmpty().toList()
+        if (names.isEmpty()) return
+        act(tr(R.string.saving)) { api ->
+            names.forEachIndexed { done, name ->
+                if (names.size > 1) _ui.update { it.copy(busy = tr(R.string.saving_n_of, done + 1, names.size)) }
+                try {
+                    save(getApplication(), name, "application/octet-stream", video = false) { api.saveFile(name, it) }
+                } catch (e: ApiError) {
+                    throw if (names.size == 1) e else ApiError(tr(R.string.saved_before_stopping, done, names.size, name.removeSuffix(".gcode"), e.message))
+                }
+                _ui.update { it.copy(selection = it.selection?.minus(name)?.ifEmpty { null }) }
+            }
+            val message = if (names.size > 1) tr(R.string.g_codes_saved_in_downloads_folder, names.size, APP_FOLDER) else tr(R.string.g_code_saved_in_downloads_folder, APP_FOLDER)
+            _ui.update { it.copy(message = message) }
         }
     }
 
